@@ -1,8 +1,10 @@
 {
-  "title": "Implementation plan",
-  "acceptance": null,
+  "title": "Sudoku implementation plan",
+  "acceptance": "Puzzles with exactly one solution, graded by the reasoning they need, and hints that explain themselves.",
   "phases": {
     "0": "Repository and tooling",
+    "1": "Engine",
+    "2": "Window",
     "99": "Manual, operator only"
   }
 }
