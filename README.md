@@ -7,7 +7,7 @@ A program for Windows and, later, Impossible OS, built on Impossible SDK. Status
 Clone Impossible SDK beside this folder at the commit in `sdk.json`, then run this in Windows or WSL:
 
 ```
-python ../ImpossibleSDK/tools/app_build.py .
+python ../SDK/tools/app_build.py .
 ```
 
 `engine/` has no window and calls no Windows function. `src/` is the program around it.

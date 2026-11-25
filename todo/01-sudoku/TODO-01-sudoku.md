@@ -56,7 +56,7 @@ Exact solving and counting of solutions, fast, with a budget.
 - [ ] Refuse an impossible grid with the squares that clash. Done when: the table passes. Cheaper substitute: a plain no.
 - [ ] Commit: `engine: solver`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 2. Human techniques
 
@@ -76,7 +76,7 @@ The reasoning steps people use, each with its proof, from singles to chains.
 - [ ] Return each step with its reason and its squares. Done when: a test rebuilds the conclusion from the squares alone. Cheaper substitute: a name.
 - [ ] Commit: `engine: human techniques`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 3. Generator and grades
 
@@ -96,7 +96,7 @@ Puzzles from a seed, with symmetry, one solution and a grade from the hardest st
 - [ ] Reach a wanted grade within a budget or say so. Done when: each grade is reached for 100 seeds. Cheaper substitute: the nearest grade, silently.
 - [ ] Commit: `engine: generator and grades`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 4. Grid window
 
@@ -120,7 +120,7 @@ Enter, note, check and undo, by pointer, touch and keyboard, with hints that sho
 - [ ] Show a hint in steps: where, why, what. Done when: the three steps are read back by the test. Cheaper substitute: filling it in.
 - [ ] Commit: `sudoku: the grid`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
 
 ## 5. Settings and what is kept
 
@@ -144,7 +144,7 @@ The puzzle in progress, times and choices is kept between runs in the user's fol
 - [ ] Show the settings and their effect at once. Done when: each setting has a test that reads it back. Cheaper substitute: a restart to apply.
 - [ ] Commit: `settings and what is kept`
 
-**Test checkpoint:** `python3 ../ImpossibleSDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
 
 ## Verification
 
