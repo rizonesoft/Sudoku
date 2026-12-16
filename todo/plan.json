@@ -6,5 +6,29 @@
     "1": "Engine",
     "2": "Window",
     "99": "Manual, operator only"
+  },
+  "needs": [
+    "windows-host",
+    "arm64-host",
+    "display-session",
+    "office",
+    "libreoffice",
+    "store-account",
+    "attended",
+    "owner-decision",
+    "third-party",
+    "operator"
+  ],
+  "probes": {
+    "windows-host": [
+      "python3",
+      "tools/windows_host.py",
+      "windows"
+    ],
+    "display-session": [
+      "python3",
+      "tools/windows_host.py",
+      "desktop"
+    ]
   }
 }

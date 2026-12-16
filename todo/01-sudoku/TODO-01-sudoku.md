@@ -118,6 +118,7 @@ Enter, note, check and undo, by pointer, touch and keyboard, with hints that sho
 - [ ] Draw the grid, notes and highlights in `src/grid.c`. Done when: reference frames match at 100 to 300 percent. Cheaper substitute: numbers only.
 - [ ] Enter numbers and notes with undo. Done when: a random script matches a plain model. Cheaper substitute: no notes.
 - [ ] Show a hint in steps: where, why, what. Done when: the three steps are read back by the test. Cheaper substitute: filling it in.
+- [ ] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one. The SDK refuses a program that declares more than it uses (2026-12-16).
 - [ ] Commit: `sudoku: the grid`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
