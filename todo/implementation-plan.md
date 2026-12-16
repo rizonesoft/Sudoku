@@ -18,13 +18,13 @@ Sections: 3 | Checklist items: 12
 
 ### Phase 2: Window
 
-Sections: 2 | Checklist items: 9
+Sections: 2 | Checklist items: 16
 
-| Status | Reference  | Deliverable               | Needs                         | Items |
-| ------ | ---------- | ------------------------- | ----------------------------- | ----- |
-| [ ]    | D01 T01 §4 | Grid window               | windows-host, display-session | 5     |
-| [ ]    | D01 T01 §5 | Settings and what is kept | windows-host, display-session | 4     |
+| Status | Reference  | Deliverable                                    | Needs                         | Items |
+| ------ | ---------- | ---------------------------------------------- | ----------------------------- | ----- |
+| [ ]    | D01 T01 §4 | Windows 11 window and Sudoku grid pixel parity | windows-host, display-session | 11    |
+| [ ]    | D01 T01 §5 | Settings and restored Sudoku state             | windows-host, display-session | 5     |
 
 Progress: 0/5 verified sections, 1 ready to run now.
 
-Checklist: 0/21 items completed (includes Commit items).
+Checklist: 0/28 items completed (includes Commit items).

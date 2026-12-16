@@ -15,7 +15,8 @@ title: "TODO-01 -- Sudoku"
 ## Inputs
 
 - Impossible SDK `docs/specs/2026-11-23-interface-and-apps-design.md`: where a feature belongs.
-- `sdk.json`: the SDK commit. Windows use Impossible UI as its controls arrive, and the window sample's drawing until then.
+- `sdk.json` pins the shared Impossible UI implementation.
+- [Approved Sudoku contract](../../design/SPEC.md), [interactive preview](../../design/sudoku.html) and [state references](../../design/frames/).
 
 
 ## Outcome
@@ -35,8 +36,8 @@ title: "TODO-01 -- Sudoku"
 | 1 | §1 | Solver | -- | [ ] |
 | 2 | §2 | Human techniques | §1 | [ ] |
 | 3 | §3 | Generator and grades | §2 | [ ] |
-| 4 | §4 | Grid window | §3 | [ ] |
-| 5 | §5 | Settings and what is kept | §4 | [ ] |
+| 4 | §4 | Windows 11 window and Sudoku grid pixel parity | §3 | [ ] |
+| 5 | §5 | Settings and restored Sudoku state | §4 | [ ] |
 
 ## 1. Solver
 
@@ -98,42 +99,50 @@ Puzzles from a seed, with symmetry, one solution and a grade from the hardest st
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
-## 4. Grid window
+## 4. Windows 11 window and Sudoku grid pixel parity
 
 Enter, note, check and undo, by pointer, touch and keyboard, with hints that show their reason.
 
 **Phase:** 2
 **Needs:** windows-host, display-session
 **Surface:** yes
-**Fidelity:** WinUI's controls and spacing through Impossible UI; own drawing only where the program is its own picture.
-**Job:** think, and be helped only as much as wanted.
-**Treatment:** WinUI's controls through Impossible UI where there are controls; its own drawing elsewhere.
-**Chrome:** title bar, grid, number pad and one menu.
+**Fidelity:** `design/SPEC.md` Grid and controls, Interaction and recovery and Pixel acceptance, `design/frames/playing-dark.png` and companion states.
+**Job:** Solve by touch, pointer or keyboard and reveal only the requested hint step.
+**Treatment:** Preserve approved Sudoku controls, Selenium UI and SDK symbols inside the SDK window.
+**Chrome:** SDK Windows 11 window per `design/SPEC.md` Windows 11 window contract. Retain approved app controls.
 
 **Build order:**
 
 1. Write `src/main.c`. Done when: a recorded game gives the expected frames
 2. Walk it by keyboard alone. Done when: the walk in `tests/` passes.
 
+3. Integrate the delivered SDK title bar. Done when: the client, caption and assembled window pass the Windows 11 window contract in `design/SPEC.md`.
+
+- [ ] Adopt the verified SDK D05 T01 §27 delivery in `sdk.json` and the window host per `design/SPEC.md`. Done when: one SDK caption owns every window, the approved app controls retain their design and the theme actions clear drag and system buttons at every tested DPI. Cheaper substitute: a preview title drawn inside the client.
+- [ ] Test the Windows 11 window contract in `tools/check_frames.py` per `design/SPEC.md`. Done when: independently referenced client, chrome and assembled captures pass, a shifted seam or duplicate caption fails and native resize, focus, caption commands and DPI changes work. Cheaper substitute: checking content only.
 - [ ] Draw the grid, notes and highlights in `src/grid.c`. Done when: reference frames match at 100 to 300 percent. Cheaper substitute: numbers only.
 - [ ] Enter numbers and notes with undo. Done when: a random script matches a plain model. Cheaper substitute: no notes.
 - [ ] Show a hint in steps: where, why, what. Done when: the three steps are read back by the test. Cheaper substitute: filling it in.
 - [ ] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one. The SDK refuses a program that declares more than it uses (2026-12-16).
+- [ ] Verify the approved preview via `python3 design/check_preview.py` per `design/SPEC.md` Pixel acceptance. Done when: all 11 SDK symbols and 20 browser fixtures match. Cheaper substitute: a single screenshot.
+- [ ] Wire `src/grid.c` per `design/SPEC.md` Grid and controls. Done when: fixed clues, selection, matching digits, errors, peer notes, erase, undo, redo, focus and the progress count survive identical keyboard, touch and pointer walks. Cheaper substitute: digits only.
+- [ ] Exercise the clock and dialogs in `src/main.c` per `design/SPEC.md` Interaction and recovery. Done when: pause hides the grid, resume preserves time, replacement can be cancelled, and completion and undo change clock state correctly. Cheaper substitute: a continuously running clock.
+- [ ] Implement native fixture comparisons in `tools/check_frames.py` per `design/SPEC.md` Pixel acceptance. Done when: all 20 assembled targets match the committed candidate and missing, wrong-size and single-pixel mutations fail with evidence. Cheaper substitute: browser-only verification.
 - [ ] Commit: `sudoku: the grid`
 
-**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --actual build/native-frames` against fresh native captures and require zero differences per `design/SPEC.md`.
 
-## 5. Settings and what is kept
+## 5. Settings and restored Sudoku state
 
 The puzzle in progress, times and choices is kept between runs in the user's folder, safely.
 
 **Phase:** 2
 **Needs:** windows-host, display-session
 **Surface:** yes
-**Fidelity:** WinUI's controls and spacing through Impossible UI; own drawing only where the program is its own picture.
-**Job:** think, and be helped only as much as wanted.
-**Treatment:** WinUI's controls through Impossible UI where there are controls; its own drawing elsewhere.
-**Chrome:** title bar, grid, number pad and one menu.
+**Fidelity:** `design/SPEC.md` Grid and controls, Interaction and recovery and Pixel acceptance, `design/frames/notes-light.png` and companion states.
+**Job:** Resume the same puzzle with its notes, clock and preferences intact.
+**Treatment:** Preserve approved Sudoku controls, Selenium UI and SDK symbols inside the SDK window.
+**Chrome:** SDK Windows 11 window per `design/SPEC.md` Windows 11 window contract. Retain approved app controls.
 
 **Build order:**
 
@@ -143,9 +152,10 @@ The puzzle in progress, times and choices is kept between runs in the user's fol
 - [ ] Save with a version and a checksum in `src/store.c`. Done when: killing the program at any moment leaves the old or the new file. Cheaper substitute: writing in place.
 - [ ] Set a damaged file aside and start. Done when: every cut-off prefix of the file starts cleanly. Cheaper substitute: deleting it.
 - [ ] Show the settings and their effect at once. Done when: each setting has a test that reads it back. Cheaper substitute: a restart to apply.
+- [ ] Restore both themes and the Playing and Notes fixtures in `src/store.c` per `design/SPEC.md` Interaction and recovery. Done when: restart preserves puzzle, entries, notes, grade, focus, elapsed time and preferences, and reset or a clean profile restores no demo data. Cheaper substitute: saving digits alone.
 - [ ] Commit: `settings and what is kept`
 
-**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted. Run `python3 tools/check_frames.py --actual build/native-frames` against fresh native captures and require zero differences per `design/SPEC.md`.
 
 ## Verification
 
