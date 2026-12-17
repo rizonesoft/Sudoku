@@ -82,6 +82,7 @@ class Play(unittest.TestCase):
         cls.lib.game_message.restype = c.c_char_p
         cls.lib.game_check.restype = Check
         cls.lib.game_tick.argtypes = [c.POINTER(Game), c.c_uint64]
+        cls.lib.game_pause.argtypes = [c.POINTER(Game), c.c_int, c.c_uint64]
         cls.lib.game_edit.argtypes = [c.POINTER(Game), c.c_int, c.c_uint, c.c_uint64]
 
     def setUp(self):
@@ -168,10 +169,21 @@ class Play(unittest.TestCase):
                 self.fail((n, i, a, d, result, actual))
 
     def test_history(self):
-        states = [bytes(self.b)]
+        states = []
+        empty = [i for i, v in enumerate(GRID) if not v]
+        rng = random.Random(413)
         for n in range(1100):
-            self.assertEqual(self.edit(COLOUR), CHANGED)
+            self.b.selected = i = rng.choice(empty)
             states.append(bytes(self.b))
+            if n % 3 == 0:
+                a, d = COLOUR, 0
+            elif self.b.grid[i]:
+                a, d = ERASE, 0
+            else:
+                a, d = (PLACE if n % 3 == 1 else NOTE), rng.randrange(1, 10)
+            self.assertEqual(self.edit(a, d), CHANGED)
+        states.append(bytes(self.b))
+        self.assertEqual(len(set(states)), 1101)
         for state in reversed(states[100:-1]):
             self.assertEqual(self.edit(UNDO), CHANGED)
             self.assertEqual(bytes(self.b), state)
@@ -181,6 +193,7 @@ class Play(unittest.TestCase):
             self.assertEqual(bytes(self.b), state)
         self.assertEqual(self.edit(REDO), SAME)
         self.edit(UNDO)
+        self.b.selected = 0
         for a, d in [(PLACE, 1), (ERASE, 0), (NOTE, 5), (REMOVE, 4)]:
             self.assertEqual(self.edit(a, d), FIXED)
         self.assertEqual(
@@ -222,6 +235,16 @@ class Play(unittest.TestCase):
         self.edit(UNDO)
         self.assertEqual(bytes(self.b), filled)
 
+    def test_row_only(self):
+        for i in (1, 4):
+            self.b.selected = i
+            self.assertEqual(self.edit(PLACE, 2), CHANGED)
+        for i in (1, 4):
+            self.assertEqual({j for j in PEERS[i] if self.b.grid[j] == 2}, {1, 4} - {i})
+            self.assertTrue(self.lib.game_clash(self.ptr, i))
+        self.edit(UNDO)
+        self.assertFalse(self.lib.game_clash(self.ptr, 1))
+
     def test_feedback(self):
         for i in (8, 72, 10):
             self.b.selected = i
@@ -244,8 +267,13 @@ class Play(unittest.TestCase):
         self.assertEqual((check.wrong, check.first, self.b.selected), (2, 1, 1))
         self.edit(UNDO)
         self.edit(UNDO)
-        self.edit(PLACE, ANSWER[self.b.selected])
+        self.assertEqual(self.edit(PLACE, ANSWER[self.b.selected]), CHANGED)
         self.assertEqual(self.lib.game_check(self.ptr).wrong, 0)
+
+    def test_long_pause(self):
+        self.edit(FILL, 0, 1)
+        self.lib.game_pause(self.ptr, 1, 2**34 + 3)
+        self.assertEqual(self.g.elapsed, 2**34 + 2)
 
     def test_clock(self):
         for auto in (0, 1):
