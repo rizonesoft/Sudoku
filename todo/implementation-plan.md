@@ -20,7 +20,7 @@ Sections: 8 | Checklist items: 47
 
 | Status | Reference  | Deliverable                    | Needs | Items |
 | ------ | ---------- | ------------------------------ | ----- | ----- |
-| [ ]    | D01 T01 §1 | Solver                         | none  | 5     |
+| [x]    | D01 T01 §1 | Solver                         | none  | 5     |
 | [ ]    | D01 T01 §2 | Human techniques               | none  | 7     |
 | [ ]    | D01 T01 §3 | Generator and five levels      | none  | 6     |
 | [ ]    | D01 T01 §4 | Puzzle of the day              | none  | 4     |
@@ -68,6 +68,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 3     |
 
-Progress: 1/27 verified sections, 2 ready to run now.
+Progress: 2/27 verified sections, 4 ready to run now.
 
-Checklist: 10/156 items completed (includes Commit items).
+Checklist: 11/156 items completed (includes Commit items).

@@ -32,7 +32,7 @@ title: "TODO-01 -- Sudoku"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Solver | -- | [ ] |
+| 1 | §1 | Solver | -- | [x] |
 | 2 | §2 | Human techniques | §1 | [ ] |
 | 3 | §3 | Generator and five levels | §2 | [ ] |
 | 4 | §4 | Puzzle of the day | §3 | [ ] |
@@ -84,9 +84,12 @@ Count to two in a single solve. Charge a node per visited board including the ro
 - [x] Count up to two solutions. Done when: puzzles with none, one and many are told apart. Cheaper substitute: the first solution.
 - [x] Name the squares that clash in an impossible grid. Done when: the table passes. Cheaper substitute: a plain no.
 - [x] Stop at the budget and say so. Done when: an empty grid and a hostile one both return in time. Cheaper substitute: running on.
-- [ ] Commit: `engine: solver`
+- [x] Commit: `engine: solver`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §1 | 7f4d445119b508df71802d11fa2404d8f453ed1c
+> **Review:** `docs/reviews/d01-t01-s1.json`
 
 ## 2. Human techniques
 
