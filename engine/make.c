@@ -139,7 +139,18 @@ MakeStatus stock_take(Stock *s, int level, Puzzle *out) {
         return MAKE_INVALID;
     if (!s->count[level])
         return MAKE_EMPTY;
-    *out = s->slots[level][0];
+    const Puzzle *p = &s->slots[level][0];
+    if (p->level != level)
+        return MAKE_INVALID;
+    for (int i = 0; i < 40; i++)
+        if (!p->grid[i] != !p->grid[80 - i])
+            return MAKE_INVALID;
+    SolveResult r;
+    int peak;
+    solve(p->grid, SOLVE_BUDGET, &r);
+    if (r.status != SOLVE_UNIQUE || grade(p->grid, DEFAULT_WORK, &peak) != MAKE_OK || peak != level)
+        return MAKE_INVALID;
+    *out = *p;
     if (--s->count[level])
         s->slots[level][0] = s->slots[level][1];
     return MAKE_OK;

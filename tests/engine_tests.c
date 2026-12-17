@@ -73,6 +73,13 @@ static int generation(void) {
     w.attempts = 1;
     if (make(0, EASY, w, &p) != MAKE_EXHAUSTED || make(2, MASTER, DEFAULT_WORK, &p) != MAKE_OK)
         return 37;
+    Puzzle before = p;
+    w.nodes = 356;
+    if (make(0, MEDIUM, w, &p) != MAKE_EXHAUSTED || p.seed != before.seed || p.level != before.level)
+        return 43;
+    for (int i = 0; i < 81; i++)
+        if (p.grid[i] != before.grid[i])
+            return 44;
     int peak = -1;
     w = DEFAULT_WORK;
     w.chains = 0;
@@ -108,6 +115,10 @@ static int generation(void) {
         if (stock_take(&stock, i, &p) != MAKE_EMPTY)
             return 36;
     }
+    stock.count[EASY] = 1;
+    stock.slots[EASY][0].grid[0] = 255;
+    if (stock_take(&stock, EASY, &p) != MAKE_INVALID || p.seed != 9 || stock.count[EASY] != 1)
+        return 45;
     return 0;
 }
 

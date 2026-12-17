@@ -107,6 +107,15 @@ class Generator(unittest.TestCase):
                 )
             self.assertEqual(self.lib.stock_take(c.byref(s), level, c.byref(p)), 5)
             self.assertEqual(self.lib.stock_idle(c.byref(s), level), 0)
+            original = bytes(s.slots[level][0])
+            next_seed = s.next
             s.next -= 1
             self.assertEqual(self.lib.stock_idle(c.byref(s), level), 6)
             self.assertEqual(s.count[level], 1)
+            self.assertEqual(s.next, next_seed)
+            self.assertEqual(bytes(s.slots[level][0]), original)
+            self.assertEqual(self.lib.stock_idle(c.byref(s), level), 0)
+            self.assertEqual(self.lib.stock_take(c.byref(s), level, c.byref(p)), 0)
+            self.assertEqual(bytes(p), original)
+            self.assertEqual(self.lib.stock_take(c.byref(s), level, c.byref(p)), 0)
+            self.assertEqual((p.seed, p.level), (next_seed, level))
