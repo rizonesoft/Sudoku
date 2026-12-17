@@ -34,7 +34,7 @@ title: "TODO-01 -- Sudoku"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Solver | -- | [x] |
 | 2 | §2 | Human techniques | §1 | [x] |
-| 3 | §3 | Generator and five levels | §2 | [ ] |
+| 3 | §3 | Generator and five levels | §2 | [x] |
 | 4 | §4 | Puzzle of the day | §3 | [ ] |
 | 5 | §5 | Entering one's own puzzle | §3 | [ ] |
 | 6 | §6 | Moves, notes and colours | §1 | [ ] |
@@ -154,9 +154,12 @@ A level is named by the reasoning it needs, never by the number of clues.
 - [x] Never need a guess. Done when: every puzzle is finished by `engine/techniques.c` alone. Cheaper substitute: search.
 - [x] Keep a stock of two puzzles for each level, made while the program is idle. Done when: New puzzle receives one within 50 ms at every level and §18 checks the visible frame. Cheaper substitute: waiting.
 - [x] Reach Master within 3 seconds when the stock is empty, or show that it is being made. Done when: the 99th of 100 seeds is in time. Cheaper substitute: an easier one in silence.
-- [ ] Commit: `engine: generator and five levels`
+- [x] Commit: `engine: generator and five levels`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §3 | 191bb476f10711ac71499c3d385f88e8544edd3d
+> **Review:** `docs/reviews/d01-t01-s3.json`
 
 ## 4. Puzzle of the day
 

@@ -22,7 +22,7 @@ Sections: 8 | Checklist items: 47
 | ------ | ---------- | ------------------------------ | ----- | ----- |
 | [x]    | D01 T01 §1 | Solver                         | none  | 5     |
 | [x]    | D01 T01 §2 | Human techniques               | none  | 7     |
-| [ ]    | D01 T01 §3 | Generator and five levels      | none  | 6     |
+| [x]    | D01 T01 §3 | Generator and five levels      | none  | 6     |
 | [ ]    | D01 T01 §4 | Puzzle of the day              | none  | 4     |
 | [ ]    | D01 T01 §5 | Entering one's own puzzle      | none  | 4     |
 | [ ]    | D01 T01 §6 | Moves, notes and colours       | none  | 8     |
@@ -68,6 +68,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 3     |
 
-Progress: 4/27 verified sections, 2 ready to run now.
+Progress: 5/27 verified sections, 4 ready to run now.
 
-Checklist: 28/157 items completed (includes Commit items).
+Checklist: 29/157 items completed (includes Commit items).
