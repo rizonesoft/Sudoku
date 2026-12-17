@@ -41,7 +41,7 @@ title: "TODO-01 -- Sudoku"
 | 7 | §7 | Hints in three steps | §2, §6 | [ ] |
 | 8 | §8 | Statistics and the kept puzzle | §6, §4 | [ ] |
 | 9 | §9 | Native frames and layouts against the design | -- | [x] |
-| 10 | §10 | Selenium UI and the colours of the contract | §9 | [ ] |
+| 10 | §10 | Selenium UI and the colours of the contract | §9 | [x] |
 | 11 | §11 | Window, first row and foot | §9, §10, §3 | [ ] |
 | 12 | §12 | Windows 11 title bar | §11 | [ ] |
 | 13 | §13 | Grid | §11, §6 | [ ] |
@@ -318,9 +318,12 @@ Measure the approved page in Chromium for every character and size, including Li
 - [x] Write the colours and gradients of `design/SPEC.md` "Colours" for dark, light and contrast in `src/colours.c`. Done when: a test finds no colour value in any other file of `src/`. Cheaper substitute: a colour where it is used.
 - [x] Draw the window's surface over Mica, opaque when transparency is off and solid when inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
 - [x] Apply the system's theme, contrast and accent snapshots while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
-- [ ] Commit: `window: typeface, colours and surface`
+- [x] Commit: `window: typeface, colours and surface`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §10 | 409fdd66f1e8ca0b7fed38278d05dffa0e65fc00
+> **Review:** `docs/reviews/d01-t01-s10.json`
 
 ## 11. Window, first row and foot
 
