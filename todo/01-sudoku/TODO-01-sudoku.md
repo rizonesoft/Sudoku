@@ -61,8 +61,13 @@ title: "TODO-01 -- Sudoku"
 | 27 | §27 | The operator's look | §26 | [ ] |
 
 ## 1. Solver
+> **Started:** 2026-12-17T03:02:39Z
 
 Exact solving and counting of solutions, fast, with a budget.
+
+**Corrected 2026-12-17:** The plan review found undefined results, work limits and fixtures. Use 81 row-major bytes (zero empty, 1 to 9 given), reject any other value before shifting, and report all zero-based indices sharing a repeated nonzero digit in any unit. Test rows, columns, boxes, overlap, disjoint clashes and a duplicate-free contradiction with no clash. Never change the input.
+
+Count to two in a single solve. Charge a node per visited board including the root and forced placements. Stop before exceeding the caller limit, with a distinct exhausted result even after one answer. Verify zero, one and multiple solutions, every clue and unit, invalid bytes, depth 81 and exhaustion before and after the first answer. Use iterative fixed storage under 2 KiB and a default 100,000 nodes per puzzle. The seeded hard set measures search branches, separate from human grades in §3. Run the independent comparison in the SDK tests and verify targeted logic mutations for propagation, counting, clashes and budget fail at runtime.
 
 **Phase:** 1
 **Needs:** none
@@ -71,8 +76,9 @@ Exact solving and counting of solutions, fast, with a budget.
 
 **Build order:**
 
-1. Write `engine/solve.c`. Done when: a known hard set is solved.
-2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
+1. Create the reproducible corpus with `tools/make_hard.py` and an independent plain recursive search in the host tests. Done when: 10,000 distinct unique boards require at least five branch points each in the reference search.
+2. Declare the result and grid in `engine/solve.h` and add `engine/solve.c` to both targets in `CMakeLists.txt`. Done when: the known hard set is solved.
+3. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
 - [ ] Solve by constraint propagation and search in `engine/solve.c`. Done when: 10,000 hard puzzles made by `tools/make_hard.py` are solved within the node budget and agree with a plain search. Cheaper substitute: plain search.
 - [ ] Count up to two solutions. Done when: puzzles with none, one and many are told apart. Cheaper substitute: the first solution.
