@@ -33,7 +33,7 @@ title: "TODO-01 -- Sudoku"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Solver | -- | [x] |
-| 2 | §2 | Human techniques | §1 | [ ] |
+| 2 | §2 | Human techniques | §1 | [x] |
 | 3 | §3 | Generator and five levels | §2 | [ ] |
 | 4 | §4 | Puzzle of the day | §3 | [ ] |
 | 5 | §5 | Entering one's own puzzle | §1 | [ ] |
@@ -120,9 +120,12 @@ Test every rule with positive and near-miss fixtures, including line orientation
 - [x] Write simple colouring and chains up to 12 links. Done when: the same test passes. Cheaper substitute: trial and error.
 - [x] Return each step with its kind, its reason and its squares. Done when: a test rebuilds the conclusion from the squares alone. Cheaper substitute: a name.
 - [x] Give the easiest step first. Done when: no step is given while an easier one exists. Cheaper substitute: any.
-- [ ] Commit: `engine: human techniques`
+- [x] Commit: `engine: human techniques`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §2 | c2384144e58c9354ac606d83f63d8b7ba7a7ca2f
+> **Review:** `docs/reviews/d01-t01-s2.json`
 
 ## 3. Generator and five levels
 
