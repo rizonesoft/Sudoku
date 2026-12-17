@@ -292,8 +292,13 @@ The design is in `design/`. This is the tool that will judge the built program. 
 > **Review:** `docs/reviews/d01-t01-s9.json`
 
 ## 10. Selenium UI and the colours of the contract
+> **Started:** 2026-12-17T03:18:23Z
 
 One typeface and one table of colours, so that no page brings its own.
+
+**Corrected 2026-12-17:** The plan review identified incomplete measurement and appearance tests and a dependency on the later window. Exercise the production modules in a Windows test program linked by `CMakeLists.txt` alongside Sudoku, using SDK appearance snapshots. The window delivers live snapshots in §11, playing preserves the game in §15 and settings restore the override in §21. Test missing faces, wrong palette entries, incorrect composition and ignored changes independently.
+
+Measure the approved page in Chromium for every character and size, including Light, and verify actual embedded glyphs, line heights and tabular digits. Check all colour roles, alphas, stops and named SDK resources independently. Contrast overrides explicit choice, which overrides system theme. Refresh system accent slots without changing fixed colours. Check transitions into and out of contrast on the next draw. Active Mica uses 80 percent over a known background, active opaque or refused backdrop uses the complete gradient, and inactive uses the solid base. Compare the whole gradient.
 
 **Phase:** 2
 **Needs:** display-session
@@ -311,8 +316,8 @@ One typeface and one table of colours, so that no page brings its own.
 
 - [ ] Embed Selenium UI Light, Regular, Semibold and Bold from Impossible Fonts with its licence in `assets/fonts/`. Done when: the advance of every character in `design/layout.json` is within a quarter pixel of the page's. Cheaper substitute: a system font.
 - [ ] Write the colours and gradients of `design/SPEC.md` "Colours" for dark, light and contrast in `src/colours.c`. Done when: a test finds no colour value in any other file of `src/`. Cheaper substitute: a colour where it is used.
-- [ ] Draw the window's surface over Mica, and whole when transparency is off or the window is inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
-- [ ] Follow the system's theme, contrast and accent while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
+- [ ] Draw the window's surface over Mica, opaque when transparency is off and solid when inactive, in `src/surface.c`. Done when: both forms equal the contract's fill at 20 points. Cheaper substitute: a flat grey.
+- [ ] Apply the system's theme, contrast and accent snapshots while running in `src/colours.c`. Done when: each change is in the next frame and nothing typed or played is lost. Cheaper substitute: a restart.
 - [ ] Commit: `window: typeface, colours and surface`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
@@ -332,7 +337,7 @@ The frame of every state.
 
 **Build order:**
 
-1. Write `src/window.c`. Done when: the row and foot of Playing are right.
+1. Deliver live appearance changes to the §10 renderer and write `src/window.c`. Done when: the row and foot of Playing are right.
 2. Walk it by keyboard. Done when: the order of focus is the contract's.
 
 - [ ] Lay out the window by `design/SPEC.md` "Layout" in `src/window.c`. Done when: the size equals `design/layout.json` with and without a message. Cheaper substitute: a fixed window.
@@ -427,6 +432,8 @@ Six tools, nine digits, and how many of each are left.
 **Test checkpoint:** `python3 tools/check_native.py "Playing" "All notes" "Colours and lock" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
 
 ## 15. Playing by pointer, touch and keyboard
+
+Verify that a live appearance change preserves the typed and played state (§10).
 
 Every key the help names, and nothing that surprises.
 
@@ -586,6 +593,8 @@ Two dialogs to read.
 **Test checkpoint:** `python3 tools/check_native.py "Statistics" "How to play" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
 
 ## 21. Settings
+
+Verify that a theme override from §10 survives restart and leaving contrast mode.
 
 Each setting acts at once and is kept.
 
