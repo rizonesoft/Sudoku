@@ -1,0 +1,69 @@
+#pragma once
+#include <font.h>
+#include <gradient.h>
+
+typedef enum { FOLLOW_WINDOWS, USE_LIGHT, USE_DARK } Preference;
+typedef enum {
+    DIALOG_TOP,
+    FLYOUT,
+    FRAME,
+    CYAN,
+    ORANGE,
+    KEY,
+    KEY2,
+    HOT,
+    LINE,
+    SQUARE,
+    GRID_LINE,
+    BLOCK,
+    PEER,
+    MATCH,
+    PICK,
+    WARN,
+    PRIMARY,
+    SECONDARY,
+    TERTIARY,
+    DISABLED,
+    SUBTLE_SECONDARY,
+    SUBTLE_TERTIARY,
+    CONTROL,
+    CONTROL_SECONDARY,
+    CONTROL_TERTIARY,
+    STROKE,
+    STROKE_SECONDARY,
+    STRONG_STROKE,
+    ALT_FILL,
+    BASE,
+    CARD,
+    CARD_STROKE,
+    DIVIDER,
+    FLYOUT_STROKE,
+    SURFACE_STROKE,
+    SMOKE,
+    ACTION_TOP,
+    ACTION_BOTTOM,
+    ACTION_TEXT,
+    ROLE_COUNT
+} Role;
+
+typedef struct {
+    im_palette palette;
+    uint32_t colour[ROLE_COUNT];
+    im_gradient_stop background[3];
+    bool transparency;
+} Style;
+
+void appearance(Style *style, const im_appearance *system, Preference preference);
+/* Render the window background as premultiplied ARGB for the SDK's backdrop buffer. */
+void surface_draw(im_surface *dest, const Style *style, bool active, bool mica);
+typedef enum { LIGHT_FACE, REGULAR, SEMIBOLD, BOLD, FACE_COUNT } Face;
+typedef struct {
+    im_font face[FACE_COUNT];
+} Typeface;
+typedef struct {
+    Face face;
+    int size, line_height;
+} TextStyle;
+extern const TextStyle body, small, heading, dialog_heading;
+bool typeface_init(Typeface *fonts);
+im_fixed advance(const im_font *font, uint32_t codepoint, im_fixed size, bool tabular);

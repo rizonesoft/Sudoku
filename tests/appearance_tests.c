@@ -1,0 +1,159 @@
+#include <impossible/base.h>
+#include "style.h"
+
+static void hex(char *out, uint32_t n) {
+    for (int i = 7; i >= 0; --i) {
+        out[i] = "0123456789abcdef"[n & 15];
+        n >>= 4;
+    }
+}
+
+static bool values(const uint32_t *v, int count) {
+    char line[1024];
+    for (int i = 0; i < count; ++i) {
+        hex(line + 9 * i, v[i]);
+        line[9 * i + 8] = ' ';
+    }
+    line[9 * count - 1] = '\n';
+    line[9 * count] = 0;
+    return im_print(line);
+}
+
+static void *allocate(void *ctx, size_t size) {
+    (void)ctx;
+    return im_alloc(size);
+}
+static void *resize(void *ctx, void *ptr, size_t old_size, size_t size) {
+    void *next = allocate(ctx, size);
+    if (next && ptr) {
+        memcpy(next, ptr, old_size < size ? old_size : size);
+        im_free(ptr);
+    }
+    return next;
+}
+static void release(void *ctx, void *ptr, size_t size) {
+    (void)ctx;
+    (void)size;
+    im_free(ptr);
+}
+
+static bool specimen(im_surface *dest, const Style *style) {
+    static Typeface fonts;
+    if (!typeface_init(&fonts))
+        return false;
+    im_allocator allocator = {allocate, resize, release, NULL};
+
+    for (int i = 0; i < FACE_COUNT; ++i) {
+        im_font *font = &fonts.face[i];
+        im_fixed x = 10 * IM_ONE;
+        for (const char *p = "Sudoku"; *p; ++p) {
+            if (!im_font_draw_glyph(dest, allocator, font, im_font_glyph_index(font, *p), x,
+                                    (25 + i * 30) * IM_ONE, 18 * IM_ONE, style->colour[PRIMARY]))
+                return false;
+            x += advance(font, *p, 18 * IM_ONE, false);
+        }
+    }
+    return true;
+}
+
+static int metrics(void) {
+    static Typeface fonts;
+    if (!typeface_init(&fonts))
+        return 1;
+    if (small.size != 12 || small.line_height != 16 || body.size != 14 || body.line_height != 20 ||
+        heading.size != 18 || heading.line_height != 24 || dialog_heading.size != 20 ||
+        dialog_heading.line_height != 28)
+        return 2;
+    for (int i = 0; i < FACE_COUNT; ++i) {
+        im_font *font = &fonts.face[i];
+        uint32_t widths[97];
+        for (int j = 0; j < 97; ++j) {
+            int code = j == 95 ? 183 : j == 96 ? 8230 : j + 32;
+            widths[j] = advance(font, code, IM_ONE, false);
+            if (!widths[j])
+                return 3;
+        }
+        for (int d = '1'; d <= '9'; ++d)
+            if (advance(font, d, 16 * IM_ONE, true) != advance(font, '0', 16 * IM_ONE, true))
+                return 4;
+        if (!values(widths, 97))
+            return 5;
+    }
+    return 0;
+}
+
+int im_main(void) {
+    if (im_has_argument(L"--advances"))
+        return metrics();
+    im_appearance system;
+    im_appearance_defaults(&system);
+    Style style;
+    appearance(&style, &system, USE_LIGHT);
+    if (style.palette.theme != IM_LIGHT)
+        return 6;
+    uint32_t cyan = style.colour[CYAN];
+    system.palette.slot[IM_SLOT_ACCENT] ^= 123;
+    appearance(&style, &system, USE_LIGHT);
+    if (style.palette.slot[IM_SLOT_ACCENT] != system.palette.slot[IM_SLOT_ACCENT] ||
+        style.colour[CYAN] != cyan)
+        return 7;
+    system.palette.theme = IM_LIGHT;
+    appearance(&style, &system, USE_DARK);
+    if (style.palette.theme != IM_DARK)
+        return 13;
+    system.palette.theme = IM_CONTRAST;
+    for (int i = 0; i < IM_SLOT_COUNT; ++i)
+        system.palette.slot[i] = 0xff000000u + i;
+    system.palette.slot[IM_SLOT_COLOR_WINDOW] = 0xff0c2238;
+    appearance(&style, &system, USE_LIGHT);
+    if (style.palette.theme != IM_CONTRAST ||
+        style.colour[PICK] != system.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] ||
+        style.colour[DISABLED] != system.palette.slot[IM_SLOT_COLOR_GRAY_TEXT] || style.transparency)
+        return 8;
+    static const char slots[] = "wwthhbbhtwttwwht tttgwwbbbtttwwwttttw bbs";
+    const char *slot = slots;
+    for (int i = 0; i < ROLE_COUNT; ++i) {
+        while (*slot == ' ')
+            ++slot;
+        if (!*slot)
+            return 14;
+        int index = *slot == 'w'   ? IM_SLOT_COLOR_WINDOW
+                    : *slot == 't' ? IM_SLOT_COLOR_WINDOW_TEXT
+                    : *slot == 'g' ? IM_SLOT_COLOR_GRAY_TEXT
+                    : *slot == 'h' ? IM_SLOT_COLOR_HIGHLIGHT
+                    : *slot == 's' ? IM_SLOT_COLOR_BUTTON_TEXT
+                                   : IM_SLOT_COLOR_BUTTON_FACE;
+        if (style.colour[i] != system.palette.slot[index])
+            return 15 + i;
+        ++slot;
+    }
+    if (!im_has_argument(L"--contrast")) {
+        system.palette.theme = IM_DARK;
+        appearance(&style, &system, USE_LIGHT);
+        if (style.palette.theme != IM_LIGHT || style.colour[CYAN] != cyan)
+            return 9;
+        if (im_has_argument(L"--palette")) {
+            for (int i = 0; i < 2; ++i) {
+                system.palette.theme = i ? IM_LIGHT : IM_DARK;
+                appearance(&style, &system, FOLLOW_WINDOWS);
+                if (!values(style.colour, ROLE_COUNT))
+                    return 10;
+            }
+            return 0;
+        }
+        system.palette.theme =
+            im_has_argument(L"--light") || im_has_argument(L"--light-mica") ? IM_LIGHT : IM_DARK;
+        system.transparency_enabled = im_has_argument(L"--light-mica") || im_has_argument(L"--dark-mica") ||
+                                      im_has_argument(L"--refused") || im_has_argument(L"--inactive");
+        appearance(&style, &system, FOLLOW_WINDOWS);
+    }
+    static uint32_t pixels[90 * 132];
+    im_surface dst = {.pixels = pixels, .width = 90, .height = 132, .stride = 90, .scale = IM_ONE};
+    surface_draw(&dst, &style, !im_has_argument(L"--inactive"), !im_has_argument(L"--refused"));
+    if (im_has_argument(L"--type") && !specimen(&dst, &style))
+        return 12;
+    for (int i = 0; i < 132; ++i)
+        if (!values(pixels + 90 * i, 90))
+            return 11;
+    return 0;
+}
