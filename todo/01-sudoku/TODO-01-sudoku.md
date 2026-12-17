@@ -114,12 +114,12 @@ Test every rule with positive and near-miss fixtures, including line orientation
 1. Write `engine/techniques.c`. Done when: every step agrees with the solver.
 2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
-- [ ] Write naked and hidden singles, pairs and triples in `engine/techniques.c`. Done when: no step ever removes a right digit over 100,000 grids. Cheaper substitute: singles only.
-- [ ] Write pointing and box-line steps. Done when: the same test passes. Cheaper substitute: leaving them to search.
-- [ ] Write X-wing, swordfish, XY-wing and XYZ-wing. Done when: the same test passes and each is found in a grid made for it. Cheaper substitute: fish only.
-- [ ] Write simple colouring and chains up to 12 links. Done when: the same test passes. Cheaper substitute: trial and error.
-- [ ] Return each step with its kind, its reason and its squares. Done when: a test rebuilds the conclusion from the squares alone. Cheaper substitute: a name.
-- [ ] Give the easiest step first. Done when: no step is given while an easier one exists. Cheaper substitute: any.
+- [x] Write naked and hidden singles, pairs and triples in `engine/techniques.c`. Done when: no step ever removes a right digit over 100,000 grids. Cheaper substitute: singles only.
+- [x] Write pointing and box-line steps. Done when: the same test passes. Cheaper substitute: leaving them to search.
+- [x] Write X-wing, swordfish, XY-wing and XYZ-wing. Done when: the same test passes and each is found in a grid made for it. Cheaper substitute: fish only.
+- [x] Write simple colouring and chains up to 12 links. Done when: the same test passes. Cheaper substitute: trial and error.
+- [x] Return each step with its kind, its reason and its squares. Done when: a test rebuilds the conclusion from the squares alone. Cheaper substitute: a name.
+- [x] Give the easiest step first. Done when: no step is given while an easier one exists. Cheaper substitute: any.
 - [ ] Commit: `engine: human techniques`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

@@ -2,6 +2,7 @@
 #include <impossible/base.h>
 #include "engine.h"
 #include "solve.h"
+#include "techniques.h"
 
 static int clashes(int a, int b, int c, int d) {
     uint8_t grid[81] = {0};
@@ -20,6 +21,33 @@ static int clashes(int a, int b, int c, int d) {
         if (result.clash[i] != (i == a || i == b || i == c || i == d))
             return 0;
     return 1;
+}
+
+static int techniques(void) {
+    Logic s;
+    Step p;
+    const uint8_t empty[81] = {0};
+    if (logic_init(&s, empty) != READY)
+        return 20;
+    s.mask[0] = s.mask[1] = 6;
+    s.mask[2] = 14;
+    if (logic_next(&s, &p, CHAIN_BUDGET) != DEDUCTION || p.kind != NAKED_PAIR || p.target != 2 ||
+        p.digits != 6 || p.action != 6 || p.unit || p.length != 2 || p.cells[0] != 0 || p.cells[1] != 1)
+        return 21;
+    p.action = 8;
+    if (logic_apply(&s, &p, CHAIN_BUDGET) != INVALID_STATE || s.mask[2] != 14)
+        return 22;
+    p.action = 6;
+    if (logic_apply(&s, &p, CHAIN_BUDGET) != READY || s.mask[2] != 8)
+        return 23;
+    if (logic_next(&s, &p, CHAIN_BUDGET) != DEDUCTION || p.kind != NAKED_SINGLE || p.target != 2 ||
+        p.action != 8)
+        return 24;
+    if (logic_apply(&s, &p, CHAIN_BUDGET) != READY || s.grid[2] != 3 || s.mask[2] || (s.mask[8] & 8))
+        return 25;
+    if (logic_apply(&s, &p, CHAIN_BUDGET) != INVALID_STATE)
+        return 26;
+    return 0;
 }
 
 int im_main(void) {
@@ -85,5 +113,5 @@ int im_main(void) {
     for (int i = 0; i < 81; ++i)
         if (r.clash[i])
             return 12;
-    return 0;
+    return techniques();
 }
