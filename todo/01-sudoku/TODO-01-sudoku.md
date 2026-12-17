@@ -193,8 +193,15 @@ One puzzle for a date, the same for everyone, without the internet.
 > **Review:** `docs/reviews/d01-t01-s4.json`
 
 ## 5. Entering one's own puzzle
+> **Started:** 2026-12-17T05:54:48Z
 
 A puzzle from a newspaper, checked before it is played.
+
+**Corrected 2026-12-17:** The plan left uncertain results, paste fixtures and integration unspecified. Expose `engine/own.h` to §19, link `engine/own.c` in the shared CMake engine and run checks in the native test executable.
+
+- Validate the 81 bytes without mutation. Forward every §1 clash index for live entry. Test overlapping and disjoint duplicates in all units, correction and a contradiction with no clash. Use the exact Start messages in design/SPEC.md and design/sudoku.html. Empty has multiple solutions. Reject invalid data and exhausted search before or after one answer separately.
+- Publish a playable solution and difficulty only for SOLVE_UNIQUE followed by successful §3 grading. Refuse already complete, unsupported logic, invalid grading and exhausted grading distinctly while preserving input. Compare 200 distinct puzzles per level and plant runtime faults in each behaviour.
+- Parse at most 4096 ASCII bytes with explicit length. Count exactly 81 digits or dots. Zero and dot are empty. Ignore only space, tab, CR and LF. Reject short, extra, oversized or invalid text including embedded null with specific reasons, preserving output. Require at least 20 exact table cases across compact, separated, mixed, blank, line-ending, boundary and refusal forms.
 
 **Phase:** 1
 **Needs:** none
