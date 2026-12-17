@@ -329,7 +329,6 @@ class Fixture {
             else:
                 with self.assertRaisesRegex(ValueError, "exited with " + str(code)):
                     native.launch(program, state, "dark", self.base, 2)
-            self.assertLess(time.monotonic() - start, 12)
             ids = (self.base / "fixture.exe.ids").read_text()
             self.assertRegex(ids, r"^\d+ \d+$")
             shell = Path(
@@ -351,5 +350,6 @@ class Fixture {
                     + ids.replace(" ", ",")
                     + " -ErrorAction SilentlyContinue) { exit 1 }; exit 0",
                 ],
-                8,
+                max(0, start + 12 - time.monotonic()),
             )
+            self.assertLess(time.monotonic() - start, 12)
