@@ -263,6 +263,7 @@ The design is in `design/`. This is the tool that will judge the built program. 
 - Fail nonzero naming state and theme on launch, exit, scratch or read errors. Test success followed by missing, corrupt or partial output and valid output followed by a failing exit. Retry in new scratch. Remove temporary captures on exit.
 - On Windows exercise a hanging fixture with a child and record both PIDs. Verify both gone after timeout and bounded cleanup. Use a short deadline in tests and 30 seconds normally.
 - For a rejected image verify a readable difference PNG in scratch with the changed pixel marked. Report missing or unreadable inputs and failed difference writes explicitly.
+- **Corrected 2026-12-17:** Check the absolute box before cropping a shifted subtree. Test PNG truncation after pixel data, concurrent isolated outputs, links and FIFOs for both files, a crashed Windows parent with surviving child, launch and allocation errors, locked reads, full disks and failed difference writes. Require bounded cleanup and named errors.
 
 **Build order:**
 
