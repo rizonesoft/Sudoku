@@ -73,6 +73,7 @@ class Draft(unittest.TestCase):
         for text, expected in valid_forms():
             self.assertEqual(self.lib.own_parse(text, len(text), draft), PARSED)
             self.assertEqual(bytes(draft), expected)
+        draft = CELLS(*ANSWER)
         messages = {
             SHORT: b"The grid has fewer than 81 squares.",
             EXTRA: b"The grid has more than 81 squares.",
