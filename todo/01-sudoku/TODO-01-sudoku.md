@@ -270,11 +270,11 @@ The design is in `design/`. This is the tool that will judge the built program. 
 1. Write `tools/check_native.py`. Done when: it refuses a wrong frame.
 2. Run the design's own check. Done when: every state matches.
 
-- [ ] Run `python3 design/check_design.py` and `--symbols` from a clean checkout. Done when: all 28 frames and their layouts match and every symbol is the SDK's. Cheaper substitute: one screenshot.
-- [ ] Write `tools/check_native.py <state...>`, which runs the program once for each state and theme with `--design-state <state> --theme <theme> --out <folder>`, joins what it wrote and calls `design/check_design.py --candidate`, with `--below-title` and `--within` passed on. Done when: a stand-in program that copies the design's own frames and layout passes. Cheaper substitute: comparing with its own last frame.
-- [ ] Stop a run that hangs, with its children, after 30 seconds. Done when: a stand-in that sleeps is reported by state and leaves no process. Cheaper substitute: waiting.
-- [ ] Refuse what is missing or wrong. Done when: a missing state, a wrong size, an element moved by a pixel, an erased text and a colour three steps off each fail by name in `tests/test_check_native.py`. Cheaper substitute: a score.
-- [ ] Write the difference picture of a failed state to the scratch folder. Done when: its path is in the output. Cheaper substitute: a plain no.
+- [x] Run `python3 design/check_design.py` and `--symbols` from a clean checkout. Done when: all 28 frames and their layouts match and every symbol is the SDK's. Cheaper substitute: one screenshot.
+- [x] Write `tools/check_native.py <state...>`, which runs the program once for each state and theme with `--design-state <state> --theme <theme> --out <folder>`, joins what it wrote and calls `design/check_design.py --candidate`, with `--below-title` and `--within` passed on. Done when: a stand-in program that copies the design's own frames and layout passes. Cheaper substitute: comparing with its own last frame.
+- [x] Stop a run that hangs, with its children, after 30 seconds. Done when: a stand-in that sleeps is reported by state and leaves no process. Cheaper substitute: waiting.
+- [x] Refuse what is missing or wrong. Done when: a missing state, a wrong size, an element moved by a pixel, an erased text and a colour three steps off each fail by name in `tests/test_check_native.py`. Cheaper substitute: a score.
+- [x] Write the difference picture of a failed state to the scratch folder. Done when: its path is in the output. Cheaper substitute: a plain no.
 - [ ] Commit: `tools: native frames and layouts against the design`
 
 **Test checkpoint:** `python3 design/check_design.py` prints that all frames and layouts match, and `python3 -m unittest tests.test_check_native` passes.

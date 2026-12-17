@@ -1,0 +1,280 @@
+"""Exercise the capture boundary with one independently emitted theme per process."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DESIGN = ROOT / "design"
+SCRIPT = ROOT / "tools/check_native.py"
+FIXTURE = """#!/usr/bin/env python3
+import argparse, json, os, shutil, sys, time, subprocess
+from pathlib import Path
+parser = argparse.ArgumentParser()
+parser.add_argument('--design-state', required=True)
+parser.add_argument('--theme', choices=['dark','light'], required=True)
+parser.add_argument('--out', type=Path, required=True)
+a = parser.parse_args()
+s, t, out = a.design_state, a.theme, a.out
+base = Path(__file__).parent
+key = s+'-'+t
+with (base/'calls').open('a') as f:
+    print(key, out, file=f)
+mode = os.environ['FAULT']
+if mode == 'hang':
+    child = subprocess.Popen([sys.executable,'-c','import time; time.sleep(40)'])
+    (base/'pids').write_text(f'{os.getpid()} {child.pid}')
+    time.sleep(40)
+d = Path('design')
+png = out/(key+'.png')
+layout = out/'layout.json'
+one = json.loads((d/'layout.json').read_text())[s]
+items = one['items']
+for item in items:
+    for field in ('ink','fill'):
+        item[field] = item[field][int(t=='light')]
+if mode == t: items[3]['box'][0] += 1
+if mode in ('ink','fill') and t=='light': items[0][mode]='bad'
+if mode == 'title': items[1]['box'][0]+=1
+if mode == 'move': items[3]['box'][0]+=1
+if mode == 'shift':
+    x,y,w,h = items[12]['box']
+    for item in items:
+        a,b,c,e=item['box']
+        if x<=a and y<=b and a+c<=x+w+.5 and b+e<=y+h+.5: item['box'][0]+=1
+layout.write_text(json.dumps({s:one}))
+if mode == 'missing': sys.exit()
+source=d/'frames'/png.name
+shutil.copy(source,png)
+if mode in ('link','fifo','linkjson','fifojson'):
+    p=layout if mode.endswith('json') else png
+    p.unlink()
+    if mode.startswith('link'): p.symlink_to(source.resolve())
+    else: os.mkfifo(p)
+if mode=='exit': sys.exit(7)
+if mode=='short': png.write_bytes(png.read_bytes()[:-12])
+if mode=='bad': layout.write_text('{')
+if mode in ('erase','colour','size','bar','inside'):
+    from PIL import Image
+    im=Image.open(source).convert('RGB')
+    if mode=='erase': im.paste(im.getpixel((16,40)),(16,40,52,64))
+    if mode=='bar': im.paste('red',(0,0,100,30))
+    if mode=='inside': im.paste('red',(80,180,120,220))
+    if mode=='colour': im=im.point(lambda n:min(255,n+3))
+    if mode=='size': im=im.crop((0,0,451,657))
+    im.save(png)
+"""
+
+
+@unittest.skipUnless(
+    os.name == "posix"
+    and importlib.util.find_spec("PIL")
+    and importlib.util.find_spec("numpy"),
+    "WSL capture tests",
+)
+class Capture(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.app = self.base / "stand in"
+        self.app.write_text(FIXTURE)
+        self.app.chmod(0o700)
+
+    def check(self, mode="", args=("Playing",), ok=False):
+        run = subprocess.run(
+            [sys.executable, SCRIPT, "--program", self.app, *args],
+            check=False,
+            cwd=ROOT,
+            env=dict(os.environ, FAULT=mode, TMPDIR=str(self.base)),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        self.assertEqual(run.returncode == 0, ok, run.stdout)
+        if not ok:
+            self.assertIn("playing", run.stdout)
+        return run.stdout
+
+    def test_calls(self):
+        calls = self.base / "calls"
+        for states in (["Playing", "All notes"], []):
+            self.check(args=states, ok=True)
+            names = (
+                ["playing", "all-notes"]
+                if states
+                else json.loads((DESIGN / "layout.json").read_text())
+            )
+            self.assertCountEqual(
+                [r.split()[0] for r in calls.read_text().splitlines()],
+                [s + "-" + t for s in names for t in ("dark", "light")],
+            )
+            calls.unlink()
+        self.check(args=["playing-unknown"])
+        self.assertFalse(calls.exists())
+
+    def test_refusals(self):
+        self.check(ok=True)
+        for mode in ["exit", "missing", "short", "bad", "size", "dark", "light", "move", "erase", "colour", "ink", "fill", "link", "fifo", "linkjson", "fifojson"]:
+            with self.subTest(mode=mode):
+                output = self.check(mode)
+                if mode == "colour":
+                    from PIL import Image
+
+                    path = Path(
+                        next(
+                            r
+                            for r in output.splitlines()
+                            if r.startswith("Difference: ")
+                        )[12:]
+                    )
+                    self.assertEqual(path.parent, self.base)
+                    with Image.open(path) as image:
+                        self.assertEqual(image.getpixel((80, 180)), (3, 3, 3))
+        self.check(ok=True)
+
+    def test_regions(self):
+        for flags in (["--below-title"], ["--within", "Sudoku grid"]):
+            args = ["Playing", *flags]
+            self.check("title", args, True)
+            self.check("bar", args, True)
+            for mode in ("size", "inside", "shift"):
+                self.check(mode, args)
+        for name in ("unknown", "symbol"):
+            self.check(args=["Playing", "--within", name])
+
+    def test_parallel(self):
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda _: self.check(ok=True), range(2)))
+        paths = [
+            line.split(" ", 1)[1]
+            for line in (self.base / "calls").read_text().splitlines()
+        ]
+        self.assertEqual(len(set(paths)), 4)
+        self.assertFalse(any(Path(p).exists() for p in paths))
+
+    def test_errors(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+
+        from tools import check_native as native
+
+        for target, error in [
+            ("tempfile.TemporaryDirectory", OSError("scratch full")),
+            ("launch", OSError("launch failed")),
+            ("ordinary", PermissionError("locked output")),
+            ("Path.write_text", OSError("disk full")),
+            ("differences", OSError("difference write failed")),
+        ]:
+            stream = io.StringIO()
+            with (
+                self.subTest(target=target),
+                patch("tools.check_native." + target, side_effect=error),
+                patch.object(
+                    sys, "argv", ["checker", "--program", str(self.app), "Playing"]
+                ),
+                patch.dict(os.environ, FAULT="colour"),
+                contextlib.redirect_stderr(stream),
+            ):
+                self.assertEqual(native.main(), 1)
+                self.assertIn("playing", stream.getvalue())
+                self.assertIn(str(error), stream.getvalue())
+
+    def test_hang(self):
+        from unittest.mock import patch
+
+        from tools import check_native as native
+
+        with (
+            patch.dict(os.environ, FAULT="hang"),
+            self.assertRaises(subprocess.TimeoutExpired),
+        ):
+            native.launch(self.app, "playing", "dark", self.base, 1)
+        for pid in (self.base / "pids").read_text().split():
+            status = Path("/proc") / pid / "stat"
+            if status.exists():
+                self.assertEqual(status.read_text().split()[2], "Z")
+
+    @unittest.skipUnless(
+        "microsoft" in os.uname().release.lower() if hasattr(os, "uname") else False,
+        "requires WSL",
+    )
+    def test_windows_job(self):
+        import time
+
+        from tools import check_native as native
+
+        compiler = Path(
+            subprocess.check_output(
+                [
+                    "wslpath",
+                    "-u",
+                    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
+                ],
+                text=True,
+            ).strip()
+        )
+        source = self.base / "fixture.cs"
+        program = self.base / "fixture.exe"
+        source.write_text("""
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Threading;
+class Fixture {
+    static int Main(string[] args) {
+        if (args.Length == 0) { Thread.Sleep(40000); return 0; }
+        var self = Process.GetCurrentProcess();
+        var child = Process.Start(new ProcessStartInfo(self.MainModule.FileName) {
+            UseShellExecute=false, CreateNoWindow=true
+        });
+        File.WriteAllText(Path.Combine(args[5],"ids"), self.Id+" "+child.Id);
+        if (args[1]=="playing") Thread.Sleep(40000);
+        return 7;
+    }
+}
+""")
+        native.run(
+            [
+                compiler,
+                "/nologo",
+                "/out:" + native.windows(program),
+                native.windows(source),
+            ],
+            20,
+        )
+        for state, code in [("playing", 124), ("hint", 7)]:
+            start = time.monotonic()
+            with self.assertRaisesRegex(ValueError, "exited with " + str(code)):
+                native.launch(program, state, "dark", self.base, 2)
+            self.assertLess(time.monotonic() - start, 12)
+            ids = (self.base / "ids").read_text()
+            self.assertRegex(ids, r"^\d+ \d+$")
+            shell = Path(
+                subprocess.check_output(
+                    [
+                        "wslpath",
+                        "-u",
+                        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+                    ],
+                    text=True,
+                ).strip()
+            )
+            native.run(
+                [
+                    shell,
+                    "-NoProfile",
+                    "-Command",
+                    "if (Get-Process -Id "
+                    + ids.replace(" ", ",")
+                    + " -ErrorAction SilentlyContinue) { exit 1 }; exit 0",
+                ],
+                8,
+            )

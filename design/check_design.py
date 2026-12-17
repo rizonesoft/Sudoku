@@ -277,6 +277,9 @@ def main():
             faults.append(f"{key}: was not drawn")
             continue
         frame, drawn, layout = references[key], got[key], want[state]
+        if drawn.shape != frame.shape:
+            faults.append(f"{key}: frame is {drawn.shape}, expected {frame.shape}")
+            continue
         if some:
             drawn, _ = part(drawn, layout, args.below_title, args.within)
             frame, layout = part(frame, layout, args.below_title, args.within)
@@ -287,6 +290,17 @@ def main():
         if not only or state in only:
             first, second = want[state], layouts.get(state)
             if some and second:
+                if first["size"] != second["size"]:
+                    faults.append(f"{state}: wrong window size {second['size']}")
+                    continue
+                if args.within:
+                    def anchor(one):
+                        return {"size": one["size"], "items": [i for i in one["items"] if i["name"] == args.within]}
+
+                    fault = compare_layout(anchor(first), anchor(second))
+                    if fault:
+                        faults.append(f"{state}: {fault}")
+                        continue
                 blank = references[f"{state}-{THEMES[0]}"]
                 first, second = (part(blank, one, args.below_title, args.within)[1] for one in (first, second))
             fault = compare_layout(first, second)
