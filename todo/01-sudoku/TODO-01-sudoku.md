@@ -36,7 +36,7 @@ title: "TODO-01 -- Sudoku"
 | 2 | §2 | Human techniques | §1 | [x] |
 | 3 | §3 | Generator and five levels | §2 | [x] |
 | 4 | §4 | Puzzle of the day | §3 | [x] |
-| 5 | §5 | Entering one's own puzzle | §3 | [ ] |
+| 5 | §5 | Entering one's own puzzle | §3 | [x] |
 | 6 | §6 | Moves, notes and colours | §1 | [x] |
 | 7 | §7 | Hints in three steps | §2, §6 | [ ] |
 | 8 | §8 | Statistics and the kept puzzle | §6, §4 | [ ] |
@@ -216,9 +216,12 @@ A puzzle from a newspaper, checked before it is played.
 - [x] Check a typed grid in `engine/own.c`. Done when: none, one and many solutions, two alike and an empty grid each get the contract's answer. Cheaper substitute: accepting all.
 - [x] Read a grid from pasted text of 81 signs, with dots, zeros, spaces or lines. Done when: the table of 20 forms passes and other text is refused with a reason. Cheaper substitute: typing only.
 - [x] Name its level. Done when: it agrees with the generator's for 1,000 puzzles. Cheaper substitute: none.
-- [ ] Commit: `engine: entering one's own puzzle`
+- [x] Commit: `engine: entering one's own puzzle`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §5 | b3101b5bc51e970b8ed3fe981d426bbbba4f1dca
+> **Review:** `docs/reviews/d01-t01-s5.json`
 
 ## 6. Moves, notes and colours
 > **Started:** 2026-12-17T04:36:49Z
