@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "solve.h"
 #include "techniques.h"
+#include "make.h"
 
 static int clashes(int a, int b, int c, int d) {
     uint8_t grid[81] = {0};
@@ -47,6 +48,66 @@ static int techniques(void) {
         return 25;
     if (logic_apply(&s, &p, CHAIN_BUDGET) != INVALID_STATE)
         return 26;
+    return 0;
+}
+
+static int generation(void) {
+    static const char expected[LEVELS][82] = {
+        "600000400000000016009560320000004030500328001090600000034096200250000000001000007",
+        "800005070760000000045006000000400500051090740009007000000800490000000061010900003",
+        "620700040004001709700000060000009207000107000502400000060000005407800300090006072",
+        "080100000000020406670090108060700300300000001005009070403070065708030000000004030",
+        "070006000006000000100009304002010706080907050704030800503100007000000900000400010",
+    };
+    Stock stock;
+    stock_init(&stock, 0);
+    Puzzle p = {0};
+    if (make(0, LEVELS, DEFAULT_WORK, &p) != MAKE_INVALID || stock_take(&stock, EASY, &p) != MAKE_EMPTY)
+        return 30;
+    Work w = DEFAULT_WORK;
+    w.attempts = 0;
+    if (make(0, EASY, w, &p) != MAKE_EXHAUSTED || p.grid[0])
+        return 31;
+    w = DEFAULT_WORK;
+    w.nodes = 1;
+    w.attempts = 1;
+    if (make(0, EASY, w, &p) != MAKE_EXHAUSTED || make(2, MASTER, DEFAULT_WORK, &p) != MAKE_OK)
+        return 37;
+    int peak = -1;
+    w = DEFAULT_WORK;
+    w.chains = 0;
+    if (grade(p.grid, w, &peak) != MAKE_EXHAUSTED || peak != -1)
+        return 38;
+    w = DEFAULT_WORK;
+    w.steps = 1;
+    if (grade(p.grid, w, &peak) != MAKE_EXHAUSTED || peak != -1)
+        return 39;
+    w.steps = 730;
+    if (make(1, EASY, w, &p) != MAKE_INVALID || p.seed != 2)
+        return 40;
+    uint8_t empty[81] = {0};
+    if (grade(empty, DEFAULT_WORK, &peak) != MAKE_STALLED)
+        return 41;
+    empty[0] = empty[1] = 1;
+    if (grade(empty, DEFAULT_WORK, &peak) != MAKE_INVALID)
+        return 42;
+    for (int i = 0; i < LEVELS; i++) {
+        if (stock_idle(&stock, i) != MAKE_OK || stock_idle(&stock, i) != MAKE_OK ||
+            stock_idle(&stock, i) != MAKE_FULL)
+            return 32;
+        for (int j = 0; j < 2; j++) {
+            if (stock_take(&stock, i, &p) != MAKE_OK || p.seed != 2u * i + j || p.level != i)
+                return 33;
+            int level;
+            if (grade(p.grid, DEFAULT_WORK, &level) != MAKE_OK || level != i)
+                return 34;
+            for (int k = 0; k < 81; k++)
+                if (!p.grid[k] != !p.grid[80 - k] || (!j && p.grid[k] != expected[i][k] - '0'))
+                    return 35;
+        }
+        if (stock_take(&stock, i, &p) != MAKE_EMPTY)
+            return 36;
+    }
     return 0;
 }
 
@@ -113,5 +174,6 @@ int im_main(void) {
     for (int i = 0; i < 81; ++i)
         if (r.clash[i])
             return 12;
-    return techniques();
+    int rc = techniques();
+    return rc ? rc : generation();
 }

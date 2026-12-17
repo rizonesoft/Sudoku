@@ -149,11 +149,11 @@ A level is named by the reasoning it needs, never by the number of clues.
 1. Write `engine/make.c`. Done when: every puzzle has one solution and its level.
 2. Time it. Done when: each level is in its budget.
 
-- [ ] Make puzzles from a seed with symmetry in `engine/make.c`. Done when: 10,000 puzzles have exactly one solution and the same seed gives the same puzzle on every machine. Cheaper substitute: removing at random.
-- [ ] Set the levels: Easy needs singles, Medium pairs, Hard pointing and boxes, Expert wings and fish, Master chains. Done when: 1,000 puzzles of each level need a step of their own level and none above it. Cheaper substitute: counting clues.
-- [ ] Never need a guess. Done when: every puzzle is finished by `engine/techniques.c` alone. Cheaper substitute: search.
-- [ ] Keep a stock of two puzzles for each level, made while the program is idle. Done when: New puzzle shows one within 50 ms at every level. Cheaper substitute: waiting.
-- [ ] Reach Master within 3 seconds when the stock is empty, or show that it is being made. Done when: the 99th of 100 seeds is in time. Cheaper substitute: an easier one in silence.
+- [x] Make puzzles from a seed with symmetry in `engine/make.c`. Done when: 10,000 puzzles have exactly one solution and the same seed gives the same puzzle on every machine. Cheaper substitute: removing at random.
+- [x] Set the levels: Easy needs singles, Medium pairs, Hard pointing and boxes, Expert wings and fish, Master chains. Done when: 1,000 puzzles of each level need a step of their own level and none above it. Cheaper substitute: counting clues.
+- [x] Never need a guess. Done when: every puzzle is finished by `engine/techniques.c` alone. Cheaper substitute: search.
+- [x] Keep a stock of two puzzles for each level, made while the program is idle. Done when: New puzzle receives one within 50 ms at every level and §18 checks the visible frame. Cheaper substitute: waiting.
+- [x] Reach Master within 3 seconds when the stock is empty, or show that it is being made. Done when: the 99th of 100 seeds is in time. Cheaper substitute: an easier one in silence.
 - [ ] Commit: `engine: generator and five levels`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
