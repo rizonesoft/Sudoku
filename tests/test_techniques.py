@@ -78,6 +78,11 @@ class Techniques(unittest.TestCase):
         k, t, u, d = p.kind, p.target, p.unit, p.digits
         w = p.cells[: p.length]
         self.assertEqual(len(w), len(set(w)))
+        self.assertTrue(all(i < 81 and not s.grid[i] and s.mask[i] for i in w))
+        self.assertLess(u, 27)
+        if k >= 10:
+            self.assertEqual(u, 0)
+        self.assertFalse(d & ~ALL)
         m = s.mask
         self.assertTrue(m[t] and d and p.action)
         self.assertFalse(p.action & ~m[t])
@@ -119,6 +124,8 @@ class Techniques(unittest.TestCase):
             line = (lambda i: i // 9) if u < 9 else (lambda i: i % 9)
             cross = (lambda i: i % 9) if u < 9 else (lambda i: i // 9)
             rows = set(map(line, w))
+            self.assertEqual(u, min(rows) + (0 if u < 9 else 9))
+            self.assertTrue(all(sum(line(i) == r for i in w) >= 2 for r in rows))
             cols = set(map(cross, w))
             self.assertEqual(len(rows), k - 6)
             self.assertEqual(len(cols), k - 6)
@@ -196,6 +203,28 @@ class Techniques(unittest.TestCase):
             m[0], m[3], m[27] = 6, 10, 12
         return s
 
+    def test_bad_proofs(self):
+        s = self.initial(bytes([3]) + bytes(80))
+        s.mask[1] = 6
+        p = Step(kind=2, target=2, length=2, digits=6, action=6)
+        p.cells[1] = 1
+        with self.assertRaises(AssertionError):
+            self.proof(s, p)
+        s = self.fixture(8)
+        self.assertEqual(self.lib.logic_find(c.byref(s), 8, c.byref(p), 8192), 3)
+        p.unit = 8
+        with self.assertRaises(AssertionError):
+            self.proof(s, p)
+
+    def test_ties(self):
+        for k, expected in [(0, (1, [1])), (2, (2, [0, 1])), (8, (9, [0, 3, 27, 30]))]:
+            s = self.fixture(k)
+            if k == 0:
+                s.mask[0], s.mask[1], s.mask[7] = ALL, 4, 8
+            p = Step()
+            self.assertEqual(self.lib.logic_find(c.byref(s), k, c.byref(p), 8192), 3)
+            self.assertEqual((p.target, p.cells[: p.length]), expected)
+
     def test_each_rule(self):
         for k in range(14):
             for transposed in [False, True]:
@@ -226,8 +255,8 @@ class Techniques(unittest.TestCase):
                                 break
                     else:
                         s.mask[0] = ALL
-                    self.assertNotEqual(
-                        self.lib.logic_find(c.byref(s), k, c.byref(p), 8192), 3
+                    self.assertEqual(
+                        self.lib.logic_find(c.byref(s), k, c.byref(p), 8192), 2
                     )
 
     def test_chain_bound(self):
@@ -244,6 +273,7 @@ class Techniques(unittest.TestCase):
                 s.mask[a] = bits[i] | bits[i + 1]
             p = Step()
             self.assertEqual(self.lib.logic_find(c.byref(s), 13, c.byref(p), 0), 4)
+            self.assertEqual(self.lib.logic_find(c.byref(s), 13, c.byref(p), 1), 4)
             result = self.lib.logic_find(c.byref(s), 13, c.byref(p), 8192)
             if length == 13:
                 self.assertEqual(result, 3)
