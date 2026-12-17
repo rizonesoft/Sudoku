@@ -409,8 +409,20 @@ Measure the approved page in Chromium for every character and size, including Li
 > **Review:** `docs/reviews/d01-t01-s10.json`
 
 ## 11. Window, first row and foot
+> **Started:** 2026-12-17T07:12Z
+
+**Corrected 2026-12-17:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-17T07:12:11Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s11-chain1.md`.
 
 The frame of every state.
+
+**Corrected 2026-12-17:** The initial plan omitted startup, command dispatch, a footer mode, capture failures and proof of live rendering. Apply these checks from design/SPEC.md and design/sudoku.html lines 247 to 261.
+
+- Wire src/main.c, src/window.c and CMake to a normal interactive SDK window. Verify launch, repaints, close and nonzero failures on startup or drawing errors. Exercise theme, contrast, activation, transparency, refused backdrop and DPI changes on the next paint. Adopt a green SDK with D07 T01 §22 (Heliograph 1797491544057994-3129c9) for activation. Test fixed capture separately.
+- Compare the row, reserved grid, tools, digits, message and footer before, during and after messages at heights 656 and 752. Keep the grid still. Bind the heading to all grades, Puzzle of the day and Your puzzle. Show elapsed minutes and seconds with fixed digit advances, including rollover, stopped time, idle updates and visibility (§15 clock, §21 setting).
+- Verify focus both ways in Difficulty, Pause, New puzzle, More order. Show focus for keyboard only. Check hover, press, cancellation, release outside, disable and re-enable. Skip disabled Pause when solved or entering. Deliver commands once for keyboard, mouse, pen and touch. §§17 to 19 own their actions.
+- Show Solved, Your own puzzle, locked digit, Writing notes or selected row and column in that order of precedence. Count occupied cells for progress out of 81 and own-puzzle count, empty cells for remaining. Test entry, erase, notes, lock, undo, redo, completion and a wrong full grid.
+- Build a separate capture target for Playing. Reject invalid, duplicate, incomplete or unknown switches, themes or states and any capture options in the release target without writing. Use a fresh caller-owned output directory as in tools/check_native.py. Refuse collisions, locked or inaccessible targets, short writes and full disks with nonzero status and no stale success. Verify repeated output in both themes at 100 and 150 percent desktop scale.
+- Run tools/check_native.py playing --program with --within separately for each implemented control, timer and footer component in both themes. Check actual SDK icon identities, sizes and ink. Plant separate text, box, colour, missing ink, symbol substitution and progress faults. §§12 to 22 own the remaining surfaces and states.
 
 **Phase:** 2
 **Needs:** display-session
@@ -419,7 +431,7 @@ The frame of every state.
 **Job:** see at once how the puzzle stands.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. Capture arguments may be malformed. Output may be inaccessible, locked, occupied or full and writes may be partial.
 
 **Build order:**
 
@@ -428,7 +440,7 @@ The frame of every state.
 
 - [ ] Lay out the window by `design/SPEC.md` "Layout" in `src/window.c`. Done when: the size equals `design/layout.json` with and without a message. Cheaper substitute: a fixed window.
 - [ ] Draw level, time, pause, New puzzle and More in the first row. Done when: each digit keeps its place and every level's name fits. Cheaper substitute: moving digits.
-- [ ] Draw place, progress and squares to go in the foot. Done when: each of the contract's four texts appears when it should. Cheaper substitute: one text.
+- [ ] Draw place, progress and squares to go in the foot. Done when: each of the contract's five texts appears when it should. Cheaper substitute: one text.
 - [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion, transparency off, 96 DPI and grey text smoothing verified in capture mode, and leave its per-theme frame and element list as §9 specifies in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
 - [ ] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
 - [ ] Draw symbols with the SDK's icon control from the pinned SDK. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: copied outlines.
