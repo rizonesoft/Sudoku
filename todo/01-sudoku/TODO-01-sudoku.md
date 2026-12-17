@@ -22,7 +22,7 @@ title: "TODO-01 -- Sudoku"
 
 - Every puzzle has one solution, needs its level's reasoning and never a guess.
 - Every state of `design/` passes against the built program in both themes.
-- A puzzle, its settings and its statistics survive a restart and a damaged file.
+- A puzzle, settings and statistics survive a restart. Preserve damaged bytes separately and start clean per design/SPEC.md Keeping.
 
 **Adjacency:** list=not-applicable (there is one puzzle, not a collection); document=not-applicable (nothing is printed or sent); settings=applicable @ D01 T01 §21; reporting=applicable @ D01 T01 §20; notifications=not-applicable (a game never interrupts); permissions=not-applicable (it reads and writes only its own file in the user's folder); audit=not-applicable (no shared record exists); exchange=not-applicable (no data is worth moving); reverse=applicable @ D01 T01 §6
 
@@ -293,13 +293,23 @@ Where, why, what. A hint never gives more than was asked.
 > **Review:** `docs/reviews/d01-t01-s7.json`
 
 ## 8. Statistics and the kept puzzle
+> **Started:** 2026-12-17T06:51Z
+
+**Corrected 2026-12-17:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-17T06:51:33Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s8-chain1.md`.
 
 What is counted, and the bytes that keep it.
+
+**Corrected 2026-12-17:** The original checklist omitted failure handling, version compatibility and credit rules. The Outcome now reflects the approved clean start after damage. Use the following contract.
+
+- Count each puzzle session once, including after redo and restart. A fresh puzzle starts uncredited. All origins count by grade. Fill and wrong-entry warnings are hint-free, first disclosure is not. Keep integer milliseconds, floor the average and distinguish no records. Check 500 completions across all levels against an independent model, including duplicates, undo, restored games, older dates, midnight, missed days and streaks through §4.
+- Link the shared engine codec in CMake. Bound lengths, validate checksum, fields, puzzle identity, clues, grades, dates, history including undo and redo, selection, logical progress, settings, elapsed time, usage, credit and statistics before publishing. Exercise wrap, branching and subsequent hints. Rebase the clock stopped until play resumes. Refuse every truncated prefix and invalid data even with recomputed checksum. Exercise 100,000 random files. Retain compatible unknown fields byte for byte. Protect incompatible versions from quarantine and replacement. Plant counting, validation and preservation faults separately.
+- Use the SDK user's local Sudoku folder and one stable save file from any working directory. SDK D07 T01 §23 is requested in Heliograph 1797490285981216-11292f. Link the adapter in the app and native tests. Serialize read, classification and quarantine or final replacement under its crash-released path guard, with distinct staging names. Re-read inside the guard to protect future versions and merge only unknown fields, never game data. Publish on close. Test two actual processes, overlapping reads and writes and both close orders against exact winning snapshots.
+- Distinguish missing, damaged, incompatible and transient failures. Preserve previous bytes and retry on folder, read, access, sharing, allocation, full disk, write, flush or replace errors. Never replace damage until safely moved without overwrite to .damaged or a numbered sibling. Verify repeated starts, collisions and move failure. Test uninterrupted saves, first save and replacement under 200 kills at actual write, flush and rename boundaries, verifying complete bytes and successful subsequent saves. Include real file recovery, forward compatibility, restored gameplay and planted replacement and recovery faults in SDK tests. §22 owns visible notifications.
 
 **Phase:** 1
 **Needs:** none
 **Surface:** no
-**Threat model:** the file can be missing, cut short, damaged, read-only or written by a newer version; two copies of the program can run; the program can be killed during a write.
+**Threat model:** Untrusted files can be missing, truncated, corrupt, oversized, locked, read-only, inaccessible or from a newer version. Allocation, directory creation, reading, writing, flush, replacement and quarantine can fail, including full disk. Two processes can race and either can die at any point during a save. The portable engine uses bounded storage, no system calls and no floating point.
 
 **Build order:**
 
@@ -702,7 +712,7 @@ Close the window in the middle of a puzzle and find it there again.
 **Job:** go on where one stopped.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** the file can be missing, cut short, damaged, read-only or written by a newer version; two copies of the program can run; the program can be killed during a write.
+**Threat model:** Untrusted files can be missing, truncated, corrupt, oversized, locked, read-only, inaccessible or from a newer version. Allocation, directory creation, reading, writing, flush, replacement and quarantine can fail, including full disk. Two processes can race and either can die at any point during a save. The portable engine uses bounded storage, no system calls and no floating point.
 
 **Build order:**
 
@@ -710,6 +720,7 @@ Close the window in the middle of a puzzle and find it there again.
 2. Break the file. Done when: the program starts.
 
 - [ ] Keep puzzle, entries, notes, colours, steps, clock and place of the window after each move and first hint disclosure in `src/store_file.c`. Done when: a killed program comes back with the last move and can undo it, restoring hint usage and logical progress even without placement and both daily dates and streak state without duplicate credit. Cheaper substitute: on closing only.
+- [ ] Report storage outcomes in `src/store_file.c`. Done when: one notice per quarantined file, incompatible saves protected, failed saves visibly unsaved and retry after recovery verified. Cheaper substitute: silence.
 - [ ] Come back with the clock stopped. Done when: it starts with the next move. Cheaper substitute: running at once.
 - [ ] Start a new player with an Easy puzzle. Done when: no demo entry and no demo time is ever there. Cheaper substitute: the fixture.
 - [ ] Bring the window back inside a screen that is still there. Done when: a removed monitor never hides it. Cheaper substitute: the old place.
