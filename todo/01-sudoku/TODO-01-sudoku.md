@@ -80,10 +80,10 @@ Count to two in a single solve. Charge a node per visited board including the ro
 2. Declare the result and grid in `engine/solve.h` and add `engine/solve.c` to both targets in `CMakeLists.txt`. Done when: the known hard set is solved.
 3. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
-- [ ] Solve by constraint propagation and search in `engine/solve.c`. Done when: 10,000 hard puzzles made by `tools/make_hard.py` are solved within the node budget and agree with a plain search. Cheaper substitute: plain search.
-- [ ] Count up to two solutions. Done when: puzzles with none, one and many are told apart. Cheaper substitute: the first solution.
-- [ ] Name the squares that clash in an impossible grid. Done when: the table passes. Cheaper substitute: a plain no.
-- [ ] Stop at the budget and say so. Done when: an empty grid and a hostile one both return in time. Cheaper substitute: running on.
+- [x] Solve by constraint propagation and search in `engine/solve.c`. Done when: 10,000 hard puzzles made by `tools/make_hard.py` are solved within the node budget and agree with a plain search. Cheaper substitute: plain search.
+- [x] Count up to two solutions. Done when: puzzles with none, one and many are told apart. Cheaper substitute: the first solution.
+- [x] Name the squares that clash in an impossible grid. Done when: the table passes. Cheaper substitute: a plain no.
+- [x] Stop at the budget and say so. Done when: an empty grid and a hostile one both return in time. Cheaper substitute: running on.
 - [ ] Commit: `engine: solver`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
