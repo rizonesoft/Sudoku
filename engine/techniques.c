@@ -214,6 +214,12 @@ static int wings(const Logic *s, Step *p) {
 
 /* Conjugate pairs force opposite colours. A colour seeing itself is
    false everywhere. A candidate seeing both colours is false as well. */
+static int colour_step(Step *p, int target, unsigned d, int n, const uint8_t *list, const uint8_t *colour) {
+    for (int i = 0; i < n; i++)
+        p->side[i] = colour[list[i]];
+    return emit(p, target, d, d, 0, n, list);
+}
+
 static int colouring(const Logic *s, Step *p) {
     for (unsigned d = 2; d <= 512; d *= 2) {
         uint8_t colour[81] = {0};
@@ -254,7 +260,7 @@ static int colouring(const Logic *s, Step *p) {
                 for (int i = 0; i < n; ++i)
                     for (int j = 0; j < i; ++j)
                         if (peer(list[i], list[j]) && colour[list[i]] == colour[list[j]])
-                            return emit(p, list[i], d, d, 0, n, list);
+                            return colour_step(p, list[i], d, n, list, colour);
                 for (int t = 0; t < 81; ++t)
                     if (s->mask[t] & d) {
                         unsigned seen = 0;
@@ -262,7 +268,7 @@ static int colouring(const Logic *s, Step *p) {
                             if (peer(t, list[i]))
                                 seen |= colour[list[i]];
                         if (seen == 3)
-                            return emit(p, t, d, d, 0, n, list);
+                            return colour_step(p, t, d, n, list, colour);
                     }
             }
     }
@@ -358,7 +364,7 @@ LogicStatus logic_apply(Logic *s, const Step *p, uint32_t budget) {
         expected.unit != p->unit || expected.length != p->length)
         return INVALID_STATE;
     for (int j = 0; j < p->length; ++j)
-        if (p->cells[j] != expected.cells[j])
+        if (p->cells[j] != expected.cells[j] || p->side[j] != expected.side[j])
             return INVALID_STATE;
     int t = p->target;
     if (p->kind <= HIDDEN_SINGLE) {

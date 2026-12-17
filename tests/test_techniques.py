@@ -37,6 +37,7 @@ class Step(c.Structure):
         ("cells", c.c_uint8 * 81),
         ("digits", c.c_uint16),
         ("action", c.c_uint16),
+        ("side", c.c_uint8 * 81),
     ]
 
 
@@ -163,6 +164,7 @@ class Techniques(unittest.TestCase):
                 parents = {colours[j] for j in colours if {i, j} in links}
                 self.assertEqual(len(parents), 1)
                 colours[i] = 1 - parents.pop()
+            self.assertEqual(p.side[: p.length], [colours[i] + 1 for i in w])
             same = any(i in PEERS[t] and colours[i] == colours.get(t) for i in w)
             both = {colours[i] for i in w if i in PEERS[t]} == {0, 1}
             self.assertTrue(same or both)

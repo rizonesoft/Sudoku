@@ -33,6 +33,7 @@ typedef enum { INVALID_STATE = -2, CONTRADICTION = -1, READY, SOLVED, STALLED, D
 typedef struct {
     uint8_t kind, target, unit, length, cells[81];
     uint16_t digits, action;
+    uint8_t side[81]; /* Parallel to cells, 1 or 2 for colouring, zero otherwise. */
 } Step;
 #define CHAIN_BUDGET 8192u
 

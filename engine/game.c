@@ -1,7 +1,9 @@
 #include "game_internal.h"
 
-SolveStatus game_init(Game *g, const uint8_t clues[81]) {
-    if (!g || !clues)
+SolveStatus game_init(Game *g, const uint8_t clues[81]) { return game_resume(g, clues, 0); }
+
+SolveStatus game_resume(Game *g, const uint8_t clues[81], unsigned hint_used) {
+    if (!g || !clues || hint_used > 1)
         return SOLVE_INVALID;
     SolveResult r;
     solve(clues, SOLVE_BUDGET, &r);
@@ -15,7 +17,7 @@ SolveStatus game_init(Game *g, const uint8_t clues[81]) {
         if (!clues[i])
             g->board.solved = 0;
     }
-    g->hint_used = 0;
+    g->hint_used = hint_used;
     g->board.selected = 0;
     g->head = g->cursor = g->used = 0;
     g->elapsed = g->last = 0;
@@ -137,7 +139,7 @@ static Move apply(const Game *g, Position *p, Action a, unsigned d) {
         return UNCHANGED;
     /* Removing a premise invalidates earlier deductions. Adding a correct
        digit can only narrow the candidate sets. */
-    if (p->grid[i])
+    if (p->grid[i] && p->grid[i] == g->answer[i])
         for (int j = 0; j < 81; j++)
             p->excluded[j] = 0;
     p->grid[i] = d;

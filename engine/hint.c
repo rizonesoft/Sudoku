@@ -34,16 +34,22 @@ static void digits(Text *t, unsigned mask) {
             first = 0;
         }
 }
-static void cells(Text *t, const Step *p) {
+static void group(Text *t, const Step *p, int side) {
+    int first = 1;
     for (int i = 0; i < p->length; i++) {
-        if (i)
+        if (side && p->side[i] != side)
+            continue;
+        if (!first)
             put(t, ", ");
+        first = 0;
         put(t, "r");
         number(t, p->cells[i] / 9 + 1);
         put(t, "c");
         number(t, p->cells[i] % 9 + 1);
     }
 }
+
+static void cells(Text *t, const Step *p) { group(t, p, 0); }
 
 int hint_reason(const Logic *s, const Step *p, char text[HINT_TEXT]) {
     if (!text)
@@ -113,16 +119,22 @@ int hint_reason(const Logic *s, const Step *p, char text[HINT_TEXT]) {
         put(&t, k == XY_WING ? " into one of the other two." : " into one of the three.");
         put(&t, k == XY_WING ? " The target sees both of them." : " The target sees all three.");
     } else if (k == COLOURING) {
-        int inside = 0;
+        int side = 0;
         for (int i = 0; i < p->length; i++)
             if (p->cells[i] == p->target)
-                inside = 1;
+                side = p->side[i];
         put(&t, "For ");
         digits(&t, p->action);
-        put(&t, ", linked pairs alternate in ");
-        cells(&t, p);
-        put(&t, inside ? ". Two squares on the target's side clash, so that side is false."
-                       : ". The target sees both sides, so either choice rules it out.");
+        put(&t, ", each linked pair needs one true square. Side A has ");
+        group(&t, p, 1);
+        put(&t, ". Side B has ");
+        group(&t, p, 2);
+        put(&t, ". ");
+        if (side) {
+            put(&t, side == 1 ? "Two squares on side A clash" : "Two squares on side B clash");
+            put(&t, ", so that side is false.");
+        } else
+            put(&t, "The target sees both sides, so either choice rules it out.");
     } else {
         put(&t, "Follow the two choices in each square along ");
         cells(&t, p);
@@ -168,6 +180,9 @@ static HintStatus deduction(const Game *g, Hint *h, Logic *logic, Step *step, ui
         if (g->clues[i] && (g->clues[i] != g->board.grid[i] || g->clues[i] != g->answer[i]))
             return clear(h, HINT_CONTRADICTION);
     }
+    Logic answer;
+    if (logic_init(&answer, g->answer) != SOLVED)
+        return clear(h, HINT_INVALID);
     Check check = game_errors(g);
     if (check.wrong) {
         clear(h, HINT_WRONG);

@@ -35,6 +35,8 @@ typedef struct {
 } Check;
 
 SolveStatus game_init(Game *g, const uint8_t clues[81]);
+/* Recreate the base game with its persisted disclosure flag before loading moves. */
+SolveStatus game_resume(Game *g, const uint8_t clues[81], unsigned hint_used);
 /* Feed monotonic milliseconds. The caller selects a square before editing.
    PLACE and NOTE take 1..9, REMOVE_NOTES a bit mask and the rest zero. */
 Move game_edit(Game *g, Action action, unsigned value, uint64_t now);

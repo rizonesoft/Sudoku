@@ -14,6 +14,7 @@ from test_game import (
     ANSWER,
     CELLS,
     COLOUR,
+    ERASE,
     FILL,
     GRID,
     PLACE,
@@ -62,6 +63,53 @@ def digits(mask):
     return ", ".join(str(i) for i in range(1, 10) if mask & (1 << i))
 
 
+def reason(s, p):
+    k = p.kind
+    d = digits(p.digits)
+    action = digits(p.action)
+    unit = f"{('row', 'column', 'box')[p.unit // 9]} {p.unit % 9 + 1}"
+    if k == 0:
+        seen = {s.grid[j] for j in PEERS[p.target]} - {0}
+        intro = (
+            "Its row, column and box already hold"
+            if len(seen) == 8
+            else "Earlier deductions and its peers rule out"
+        )
+        return f"{intro} {digits(1022 ^ p.action)}. Only {action} is left."
+    if k == 1:
+        return f"In {unit} every other empty square rules out {action}."
+    w = p.cells[: p.length]
+
+    def names(cells):
+        return ", ".join(f"r{i // 9 + 1}c{i % 9 + 1}" for i in cells)
+
+    cells = names(w)
+    if k in (2, 4):
+        return f"In {unit}, {cells} must use {d}. No other square in this group can use them."
+    if k in (3, 5):
+        return f"In {unit}, {d} can only go in {cells}. No other digits fit there."
+    if k in (6, 7):
+        location = "on the same line" if k == 6 else "in their box"
+        return f"In {unit}, {d} can only go in {cells}. That rules it out elsewhere {location}."
+    if k in (8, 9):
+        count = ("two", "three")[k - 8]
+        base, cross = ("rows", "columns") if p.unit < 9 else ("columns", "rows")
+        return f"For {d}, the only places in these {count} {base} are {cells}. They use all those {cross}, excluding the target."
+    if k == 10:
+        return f"Consider {cells}. Each choice in the first square forces {action} into one of the other two. The target sees both of them."
+    if k == 11:
+        return f"Consider {cells}. Each choice in the first square forces {action} into one of the three. The target sees all three."
+    if k == 12:
+        sides = dict(zip(w, p.side))
+        a, b = (names(i for i in w if sides[i] == side) for side in (1, 2))
+        intro = f"For {d}, each linked pair needs one true square. Side A has {a}. Side B has {b}."
+        if p.target in sides:
+            side = "AB"[sides[p.target] - 1]
+            return f"{intro} Two squares on side {side} clash, so that side is false."
+        return f"{intro} The target sees both sides, so either choice rules it out."
+    return f"Follow the two choices in each square along {cells}. If the first end lacks {d}, the other end must take it. The target sees both ends."
+
+
 def follow(test, grid, mode):
     lib = test.lib
     lib.hint_button.restype = c.c_char_p
@@ -94,10 +142,7 @@ def follow(test, grid, mode):
         )
         test.assertEqual(lib.hint_next(g, hp), WHY)
         test.assertEqual(lib.hint_button(h.stage), b"Show digit")
-        test.assertTrue(h.text.endswith(b"."))
-        if step.kind >= 2:
-            for j in step.cells[: step.length]:
-                test.assertIn(f"r{j // 9 + 1}c{j % 9 + 1}".encode(), h.text)
+        test.assertEqual(h.text, reason(s, step).encode())
         placement = step.kind < 2
         test.assertEqual(lib.hint_next(g, hp), PUT if placement else REMOVE)
         d = digits(step.action)
@@ -243,6 +288,24 @@ class Hints(unittest.TestCase):
         self.lib.game_pause(self.g, 1, 5)
         self.assertEqual(self.apply(), PAUSED)
 
+    def test_bad_answer(self):
+        self.init(ANSWER[:-1] + bytes(1))
+        self.game.answer[80] = 1
+        self.refusal(INVALID)
+
+    def test_branching_colour(self):
+        fixtures = techniques.Techniques()
+        fixtures.lib = self.lib
+        s = fixtures.fixture(12)
+        for i in UNITS[9][2:]:
+            s.mask[i] &= ~2
+        p = Step()
+        self.assertEqual(self.lib.logic_find(c.byref(s), 12, c.byref(p), 8192), 3)
+        t = c.create_string_buffer(2048)
+        self.assertTrue(self.lib.hint_reason(c.byref(s), c.byref(p), t))
+        self.assertIn(b"Side A has r1c1. Side B has r1c2, r2c1.", t.value)
+        self.assertIn(b"Two squares on side B clash", t.value)
+
     def test_refusals(self):
         self.game.paused = 1
         self.refusal(PAUSED)
@@ -302,6 +365,18 @@ class Hints(unittest.TestCase):
                     self.assertEqual(bytes(self.game.board), before)
                     self.edit(REDO)
                     self.assertEqual(bytes(self.game.board), after)
+                    if last != REMOVE:
+                        j = next(
+                            i
+                            for i in range(81)
+                            if not self.game.board.grid[i] and i != t
+                        )
+                        self.game.board.selected = j
+                        saved = bytes(self.game.board.excluded)
+                        self.edit(PLACE, self.game.answer[j] % 9 + 1)
+                        self.refusal(WRONG)
+                        self.edit(ERASE)
+                        self.assertEqual(bytes(self.game.board.excluded), saved)
                     consecutive |= last == REMOVE
                 last = action
                 if self.game.board.solved:
@@ -323,26 +398,7 @@ class Hints(unittest.TestCase):
             fixtures.proof(s, p)
             text = c.create_string_buffer(2048)
             self.assertEqual(self.lib.hint_reason(c.byref(s), c.byref(p), text), 1)
-            self.assertIn(
-                (
-                    "Earlier deductions and its peers rule out 2, 3, 4, 5, 6, 7, 8, 9. Only 1 is left.",
-                    "In row 1 every other empty square rules out 1.",
-                    "r1c1, r1c2 must use 1, 2.",
-                    "1, 2 can only go in r1c1, r1c2.",
-                    "r1c1, r1c2, r1c3 must use 1, 2, 3.",
-                    "1, 2, 3 can only go in r1c1, r1c2, r1c3.",
-                    "In box 1, 1 can only go in r1c1, r1c2. That rules it out elsewhere on the same line.",
-                    "In row 1, 1 can only go in r1c1, r1c2. That rules it out elsewhere in their box.",
-                    "For 1, the only places in these two rows",
-                    "For 1, the only places in these three rows",
-                    "forces 3 into one of the other two.",
-                    "forces 3 into one of the three.",
-                    "The target sees both sides",
-                    "If the first end lacks 3, the other end must take it.",
-                    "Two squares on the target's side clash",
-                )[k],
-                text.value.decode(),
-            )
+            self.assertEqual(text.value, reason(s, p).encode())
             p.action ^= 4
             self.assertFalse(self.lib.hint_reason(c.byref(s), c.byref(p), text))
             self.assertFalse(text.value)
@@ -351,7 +407,17 @@ class Hints(unittest.TestCase):
         self.init(ANSWER[:-1] + bytes(1))
         self.assertEqual(self.ask(), WHERE)
         self.assertEqual(self.h.text, b"Look at row 9, column 9.")
-        restored = Game.from_buffer_copy(self.game)
+        restored = Game()
+        self.assertEqual(
+            self.lib.game_resume(
+                c.byref(restored), bytes(self.game.clues), self.game.hint_used
+            ),
+            2,
+        )
+        self.assertFalse(restored.used)
+        restored.board.selected = 80
+        self.lib.game_edit(c.byref(restored), PLACE, 3, 1)
+        self.assertTrue(restored.board.solved)
         self.assertTrue(restored.hint_used)
         self.assertEqual(self.lib.hint_next(self.g, self.hp), WHY)
         self.assertEqual(
