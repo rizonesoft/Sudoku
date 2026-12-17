@@ -145,12 +145,12 @@ def has_box(item):
     return isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) and np.isfinite(v) for v in box)
 
 
-def part(frame, layout, below_title, within):
+def part(frame, layout, below_title, within, reference=None):
     """The frame and layout without the title bar, or of the inside of one element alone."""
     items, title = layout["items"], TITLE if below_title else 0
     left, top, right, bottom = 0, title, layout["size"][0], layout["size"][1]
     if within:
-        found = [item for item in items if item["name"] == within]
+        found = [item for item in (reference or layout)["items"] if item["name"] == within]
         if len(found) != 1:
             raise SystemExit(f"check_design: {len(found)} elements are named {within!r}")
         x, y, w, h = found[0]["box"]
@@ -302,7 +302,7 @@ def main():
                         faults.append(f"{state}: {fault}")
                         continue
                 blank = references[f"{state}-{THEMES[0]}"]
-                first, second = (part(blank, one, args.below_title, args.within)[1] for one in (first, second))
+                first, second = (part(blank, one, args.below_title, args.within, first)[1] for one in (first, second))
             fault = compare_layout(first, second)
             if fault:
                 faults.append(f"{state}: {fault}")

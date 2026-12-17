@@ -41,6 +41,8 @@ for item in items:
         item[field] = item[field][int(t=='light')]
 if mode == t: items[3]['box'][0] += 1
 if mode in ('ink','fill') and t=='light': items[0][mode]='bad'
+if mode == 'fraction': items[3]['box'][2]=35.4
+if mode == 'layoutsize': one['size'][1]+=1
 if mode == 'title': items[1]['box'][0]+=1
 if mode == 'move': items[3]['box'][0]+=1
 if mode == 'shift':
@@ -88,19 +90,26 @@ class Capture(unittest.TestCase):
         self.app.chmod(0o700)
 
     def check(self, mode="", args=("Playing",), ok=False):
-        run = subprocess.run(
+        import signal
+
+        with subprocess.Popen(
             [sys.executable, SCRIPT, "--program", self.app, *args],
-            check=False,
+            start_new_session=True,
             cwd=ROOT,
             env=dict(os.environ, FAULT=mode, TMPDIR=str(self.base)),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-        )
-        self.assertEqual(run.returncode == 0, ok, run.stdout)
+        ) as run:
+            try:
+                output, _ = run.communicate(timeout=60)
+            except BaseException:
+                os.killpg(run.pid, signal.SIGKILL)
+                raise
+        self.assertEqual(run.returncode == 0, ok, output)
         if not ok:
-            self.assertIn("playing", run.stdout)
-        return run.stdout
+            self.assertIn("playing", output)
+        return output
 
     def test_calls(self):
         calls = self.base / "calls"
@@ -121,7 +130,24 @@ class Capture(unittest.TestCase):
 
     def test_refusals(self):
         self.check(ok=True)
-        for mode in ["exit", "missing", "short", "bad", "size", "dark", "light", "move", "erase", "colour", "ink", "fill", "link", "fifo", "linkjson", "fifojson"]:
+        for mode in [
+            "exit",
+            "missing",
+            "short",
+            "bad",
+            "size",
+            "dark",
+            "light",
+            "move",
+            "erase",
+            "colour",
+            "ink",
+            "fill",
+            "link",
+            "fifo",
+            "linkjson",
+            "fifojson",
+        ]:
             with self.subTest(mode=mode):
                 output = self.check(mode)
                 if mode == "colour":
@@ -139,12 +165,15 @@ class Capture(unittest.TestCase):
                         self.assertEqual(image.getpixel((80, 180)), (3, 3, 3))
         self.check(ok=True)
 
+    def test_fraction(self):
+        self.check("fraction", ["Playing", "--within", "Easy"], True)
+
     def test_regions(self):
         for flags in (["--below-title"], ["--within", "Sudoku grid"]):
             args = ["Playing", *flags]
             self.check("title", args, True)
             self.check("bar", args, True)
-            for mode in ("size", "inside", "shift"):
+            for mode in ("size", "inside", "shift", "layoutsize"):
                 self.check(mode, args)
         for name in ("unknown", "symbol"):
             self.check(args=["Playing", "--within", name])
@@ -171,7 +200,8 @@ class Capture(unittest.TestCase):
             ("launch", OSError("launch failed")),
             ("ordinary", PermissionError("locked output")),
             ("Path.write_text", OSError("disk full")),
-            ("differences", OSError("difference write failed")),
+            ("Path.read_text", OSError("reference locked")),
+            ("Image.Image.save", OSError("difference write failed")),
         ]:
             stream = io.StringIO()
             with (
@@ -186,6 +216,25 @@ class Capture(unittest.TestCase):
                 self.assertEqual(native.main(), 1)
                 self.assertIn("playing", stream.getvalue())
                 self.assertIn(str(error), stream.getvalue())
+
+    def test_scratch(self):
+        from unittest.mock import patch
+
+        from tools import check_native as native
+
+        with (
+            patch.object(
+                native,
+                "load_local_settings",
+                return_value=({"paths": {"scratch": ""}}, ()),
+            ),
+            patch.object(sys, "argv", ["checker", "Playing"]),
+            patch.object(
+                native.tempfile, "TemporaryDirectory", side_effect=OSError("allocation")
+            ) as make,
+        ):
+            self.assertEqual(native.main(), 1)
+            make.assert_called_once_with(dir=None)
 
     def test_hang(self):
         from unittest.mock import patch
@@ -237,7 +286,7 @@ class Fixture {
         });
         File.WriteAllText(Path.Combine(args[5],"ids"), self.Id+" "+child.Id);
         if (args[1]=="playing") Thread.Sleep(40000);
-        return 7;
+        return 256;
     }
 }
 """)
@@ -250,7 +299,7 @@ class Fixture {
             ],
             20,
         )
-        for state, code in [("playing", 124), ("hint", 7)]:
+        for state, code in [("playing", 124), ("hint", 1)]:
             start = time.monotonic()
             with self.assertRaisesRegex(ValueError, "exited with " + str(code)):
                 native.launch(program, state, "dark", self.base, 2)

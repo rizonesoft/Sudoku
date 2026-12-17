@@ -37,4 +37,8 @@ if (-not $child.WaitForExit($Milliseconds)) {
     [Console]::Error.WriteLine("Capture timed out after $Milliseconds ms")
     exit 124
 }
-exit $child.ExitCode
+if ($child.ExitCode -ne 0) {
+    [Console]::Error.WriteLine("Renderer exited with Windows status $($child.ExitCode)")
+    exit 1
+}
+exit 0

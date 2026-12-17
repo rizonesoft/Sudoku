@@ -139,7 +139,12 @@ def differences(out, scratch):
                 with tempfile.NamedTemporaryFile(
                     prefix=path.stem + "-", suffix=".png", dir=scratch, delete=False
                 ) as f:
-                    diff.save(f, format="PNG")
+                    try:
+                        diff.save(f, format="PNG")
+                        f.flush()
+                    except OSError:
+                        Path(f.name).unlink(missing_ok=True)
+                        raise
                 print("Difference:", f.name)
 
 
@@ -150,7 +155,12 @@ def main():
     parser.add_argument("--below-title", action="store_true")
     parser.add_argument("--within")
     args = parser.parse_args()
-    want = json.loads(design.LAYOUT.read_text(encoding="utf-8"))
+    try:
+        want = json.loads(design.LAYOUT.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        selected = ", ".join(map(design.slug, args.states)) or "all states"
+        print(f"{selected} (dark/light): {design.LAYOUT}: {error}", file=sys.stderr)
+        return 1
     states = list(dict.fromkeys(map(design.slug, args.states))) or list(want)
     for state in states:
         if state not in want:
@@ -164,7 +174,7 @@ def main():
     key = states[0] + "-dark"
     try:
         settings, _ = load_local_settings(ROOT)
-        scratch = settings.get("paths", {}).get("scratch")
+        scratch = settings.get("paths", {}).get("scratch") or None
         with tempfile.TemporaryDirectory(dir=scratch) as tmp:
             out = Path(tmp)
             layouts = {}
