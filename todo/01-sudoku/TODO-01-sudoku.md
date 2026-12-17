@@ -225,13 +225,13 @@ The state of a puzzle in play, with every step reversible.
 1. Write `engine/game.c`. Done when: a random script equals a plain model.
 2. Undo it all. Done when: the first grid is back.
 
-- [ ] Place and erase digits and notes in `engine/game.c`, and clear a placed digit from the notes of its row, column and box. Done when: a million random moves equal a plain model. Cheaper substitute: no clearing.
-- [ ] Protect the clues. Done when: every way to change one is refused with the contract's words. Cheaper substitute: silence.
-- [ ] Undo and redo every step with notes, colours and the chosen square. Done when: any 1,000 steps undone and redone give the same states. Cheaper substitute: digits only.
-- [ ] Fill in all notes as one step. Done when: each note is a digit that its row, column and box allow, and one undo takes them back. Cheaper substitute: 81 steps.
-- [ ] Colour a square in three colours. Done when: colours are undone, kept and never touch a digit. Cheaper substitute: a picture.
-- [ ] Check all entries, or each as it is made. Done when: the first wrong one is named and a right grid says so. Cheaper substitute: comparing with one's own solution.
-- [ ] Count the time, stop it in pause and at the end. Done when: a clock given by the test drives it. Cheaper substitute: the system's clock.
+- [x] Place and erase digits and notes in `engine/game.c`, and clear a placed digit from the notes of its row, column and box. Done when: a million random moves equal a plain model. Cheaper substitute: no clearing.
+- [x] Protect the clues. Done when: every way to change one is refused with the contract's words. Cheaper substitute: silence.
+- [x] Undo and redo every step with notes, colours and the chosen square. Done when: any 1,000 steps undone and redone give the same states. Cheaper substitute: digits only.
+- [x] Fill in all notes as one step. Done when: each note is a digit that its row, column and box allow, and one undo takes them back. Cheaper substitute: 81 steps.
+- [x] Colour a square in three colours. Done when: colours are undone, kept and never touch a digit. Cheaper substitute: a picture.
+- [x] Check all entries, or each as it is made. Done when: the first wrong one is named and a right grid says so. Cheaper substitute: comparing with one's own solution.
+- [x] Count the time, stop it in pause and at the end. Done when: a clock given by the test drives it. Cheaper substitute: the system's clock.
 - [ ] Commit: `engine: moves, notes and colours`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

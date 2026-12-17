@@ -4,6 +4,7 @@
 #include "solve.h"
 #include "techniques.h"
 #include "make.h"
+#include "game.h"
 
 static int clashes(int a, int b, int c, int d) {
     uint8_t grid[81] = {0};
@@ -185,6 +186,14 @@ int im_main(void) {
     for (int i = 0; i < 81; ++i)
         if (r.clash[i])
             return 12;
+    static Game g;
+    grid[1] = 0;
+    if (game_init(&g, grid) != SOLVE_UNIQUE || game_edit(&g, PLACE, 3, 0) != FIXED_CELL)
+        return 50;
+    g.board.selected = 1;
+    if (game_edit(&g, NOTE, 3, 10) != CHANGED || game_edit(&g, PLACE, 9, 20) != CHANGED || g.board.notes[1] ||
+        game_edit(&g, UNDO, 0, 30) != CHANGED || g.board.notes[1] != 8 || g.elapsed != 20)
+        return 51;
     int rc = techniques();
     return rc ? rc : generation();
 }
