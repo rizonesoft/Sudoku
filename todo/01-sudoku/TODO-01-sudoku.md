@@ -204,8 +204,16 @@ A puzzle from a newspaper, checked before it is played.
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 6. Moves, notes and colours
+> **Started:** 2026-12-17T04:36:49Z
 
 The state of a puzzle in play, with every step reversible.
+
+**Corrected 2026-12-17:** The original tests missed history branches, incomplete notes, feedback and clock transitions. Apply Rules and Messages in `design/SPEC.md` to the following checks in `engine/game.c`.
+
+- Certify the solution with §1. Check every full grid with both settings, keep an incorrect one playable and stop only at the exact answer. Manual Check counts wrong entries and selects the first in row order. Immediate feedback on a locally legal mistake follows the current setting. Mark duplicate entries in all three units, never clues, and clear stale clashes on correction and undo.
+- Refuse clue edits and notes on occupied cells with the exact messages. Toggle notes. Clear the target notes and remove the placed digit from peers. Fill replaces annotations with every legal candidate on each empty square. Cycle orange, green, violet and none without changing digits or notes, including a tint over a fixed clue.
+- Retain the latest 1,000 edits. Undo and redo each including selection and finished state. Only a new edit discards redo, including a tint or fill. Test empty history, wrap, refusals and branching. Measure exact elapsed milliseconds before the first move, across pause and resume, completion, undo and redo, without rewinding time.
+- Compare results, selection, digits, notes, colours and history depths after each of a million mixed actions against an independent model. Exercise each transition separately and require runtime failures for targeted faults.
 
 **Phase:** 1
 **Needs:** none
