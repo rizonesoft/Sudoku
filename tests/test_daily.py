@@ -39,6 +39,7 @@ class Calendar(unittest.TestCase):
             "calendar",
             "engine/daily.c",
             "engine/own.c",
+            "engine/hint.c",
             "engine/engine.c",
             "tests/engine_tests.c",
             "engine/game.c",

@@ -1,4 +1,4 @@
-#include "game.h"
+#include "game_internal.h"
 
 SolveStatus game_init(Game *g, const uint8_t clues[81]) {
     if (!g || !clues)
@@ -11,10 +11,11 @@ SolveStatus game_init(Game *g, const uint8_t clues[81]) {
     for (int i = 0; i < 81; i++) {
         g->board.grid[i] = g->clues[i] = clues[i];
         g->answer[i] = r.solution[i];
-        g->board.notes[i] = g->board.colour[i] = 0;
+        g->board.excluded[i] = g->board.notes[i] = g->board.colour[i] = 0;
         if (!clues[i])
             g->board.solved = 0;
     }
+    g->hint_used = 0;
     g->board.selected = 0;
     g->head = g->cursor = g->used = 0;
     g->elapsed = g->last = 0;
@@ -51,17 +52,24 @@ int game_clash(const Game *g, unsigned i) {
     return 0;
 }
 
-Check game_check(Game *g) {
+Check game_errors(const Game *g) {
     Check result = {0, -1};
     if (!g || g->paused)
         return result;
     for (int i = 0; i < 81; i++) {
         if (g->board.grid[i] && g->board.grid[i] != g->answer[i]) {
             if (!result.wrong)
-                g->board.selected = result.first = i;
+                result.first = i;
             result.wrong++;
         }
     }
+    return result;
+}
+
+Check game_check(Game *g) {
+    Check result = game_errors(g);
+    if (result.wrong)
+        g->board.selected = result.first;
     return result;
 }
 
@@ -127,6 +135,11 @@ static Move apply(const Game *g, Position *p, Action a, unsigned d) {
     }
     if (p->grid[i] == d && !p->notes[i])
         return UNCHANGED;
+    /* Removing a premise invalidates earlier deductions. Adding a correct
+       digit can only narrow the candidate sets. */
+    if (p->grid[i])
+        for (int j = 0; j < 81; j++)
+            p->excluded[j] = 0;
     p->grid[i] = d;
     p->notes[i] = 0;
     if (d)
@@ -137,8 +150,12 @@ static Move apply(const Game *g, Position *p, Action a, unsigned d) {
 }
 
 Move game_edit(Game *g, Action action, unsigned value, uint64_t now) {
-    if (!g || g->board.selected >= 81 || g->head >= HISTORY || g->cursor > g->used || g->used > HISTORY ||
-        (unsigned)action > REMOVE_NOTES)
+    return game_edit_at(g, g ? g->board.selected : 81, action, value, now);
+}
+
+Move game_edit_at(Game *g, unsigned target, Action action, unsigned value, uint64_t now) {
+    if (!g || target >= 81 || g->board.selected >= 81 || g->head >= HISTORY || g->cursor > g->used ||
+        g->used > HISTORY || (unsigned)action > REMOVE_NOTES)
         return BAD_MOVE;
     if (action == NOTE || action == PLACE) {
         if (value < 1 || value > 9)
@@ -155,18 +172,11 @@ Move game_edit(Game *g, Action action, unsigned value, uint64_t now) {
     if (g->board.solved && action != COLOUR)
         return INACTIVE;
     Position next = g->board;
+    next.selected = target;
     Move result = apply(g, &next, action, value);
     if (result != CHANGED)
         return result;
-    game_tick(g, now);
-    g->started = 1;
-    if (g->cursor == HISTORY) {
-        g->head = (g->head + 1) % HISTORY;
-        --g->cursor;
-    }
-    g->history[(g->head + g->cursor) % HISTORY] = g->board;
-    g->used = ++g->cursor;
-    g->board = next;
+    game_commit(g, next, now);
     if (action != PLACE)
         return CHANGED;
     for (int i = 0; i < 81; i++)
@@ -176,4 +186,16 @@ Move game_edit(Game *g, Action action, unsigned value, uint64_t now) {
         return FULL_WRONG;
     g->board.solved = 1;
     return FINISHED;
+}
+
+void game_commit(Game *g, Position next, uint64_t now) {
+    game_tick(g, now);
+    g->started = 1;
+    if (g->cursor == HISTORY) {
+        g->head = (g->head + 1) % HISTORY;
+        --g->cursor;
+    }
+    g->history[(g->head + g->cursor) % HISTORY] = g->board;
+    g->used = ++g->cursor;
+    g->board = next;
 }

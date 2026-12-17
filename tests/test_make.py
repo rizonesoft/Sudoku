@@ -61,6 +61,8 @@ class Generator(unittest.TestCase):
             folder.name,
             "boards",
             "engine/make.c",
+            "engine/game.c",
+            "engine/hint.c",
             "engine/techniques.c",
             "engine/solve.c",
             "tests/plain.c",
@@ -89,6 +91,10 @@ class Generator(unittest.TestCase):
                 centres.add(mask[40])
                 self.assertEqual(mask, mask[::-1])
                 check_board(self, g, level)
+                if seed < 1000:
+                    from test_hint import follow
+
+                    follow(self, g, seed % 3)
             self.assertLessEqual(sorted(elapsed)[98], 3)
             print(f"Level {level} cold p99 {sorted(elapsed)[98]:.3f}s", flush=True)
         self.assertEqual(len(seen), 10000)

@@ -31,6 +31,7 @@ CELLS = c.c_uint8 * 81
 class Board(c.Structure):
     _fields_ = [
         ("notes", c.c_uint16 * 81),
+        ("excluded", c.c_uint16 * 81),
         ("grid", CELLS),
         ("colour", CELLS),
         ("selected", c.c_uint8),
@@ -52,6 +53,7 @@ class Game(c.Structure):
         ("started", c.c_uint8),
         ("paused", c.c_uint8),
         ("auto", c.c_uint8),
+        ("hint_used", c.c_uint8),
     ]
 
 

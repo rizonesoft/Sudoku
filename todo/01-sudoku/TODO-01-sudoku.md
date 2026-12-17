@@ -281,10 +281,10 @@ Where, why, what. A hint never gives more than was asked.
 1. Write `engine/hint.c`. Done when: a puzzle of each level is finished by hints.
 2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
-- [ ] Give the place, then the reason, then the digit in `engine/hint.c`. Done when: 1,000 puzzles of each level are finished by following hints alone. Cheaper substitute: the digit.
-- [ ] Write the reason in the words of the contract for each kind of step. Done when: each kind has its sentence and names the right squares. Cheaper substitute: one sentence.
-- [ ] Explain steps that only remove notes. Done when: the notes to remove are named and one key removes them. Cheaper substitute: passing over them.
-- [ ] Say first when an entry is wrong. Done when: no hint is ever built on a wrong entry. Cheaper substitute: a hint all the same.
+- [x] Give the place, then the reason, then the digit in `engine/hint.c`. Done when: 1,000 puzzles of each level are finished by following hints alone. Cheaper substitute: the digit.
+- [x] Write the reason in the words of the contract for each kind of step. Done when: each kind has its sentence and names the right squares. Cheaper substitute: one sentence.
+- [x] Explain steps that only remove notes. Done when: the notes to remove are named and one key removes them. Cheaper substitute: passing over them.
+- [x] Say first when an entry is wrong. Done when: no hint is ever built on a wrong entry. Cheaper substitute: a hint all the same.
 - [ ] Commit: `engine: hints`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

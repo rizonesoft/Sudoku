@@ -6,6 +6,7 @@
 #include "game.h"
 #include "daily.h"
 #include "own.h"
+#include "hint.h"
 
 static int clashes(int a, int b, int c, int d) {
     uint8_t grid[81] = {0};
@@ -244,6 +245,19 @@ int im_main(void) {
         return 72;
     if (own_check(daily.puzzle.grid, DEFAULT_WORK, &own) != OWN_READY || own.level != HARD)
         return 73;
+    Hint hint;
+    if (game_init(&g, daily.puzzle.grid) != SOLVE_UNIQUE)
+        return 80;
+    for (int n = 0; n < 729 && !g.board.solved; n++) {
+        if (hint_start(&g, &hint, CHAIN_BUDGET) != HINT_WHERE || !g.hint_used ||
+            hint_next(&g, &hint) != HINT_WHY)
+            return 81;
+        HintStatus action = hint_next(&g, &hint);
+        if ((action != HINT_PLACE && action != HINT_REMOVE) || hint_apply(&g, &hint, n) != HINT_APPLIED)
+            return 82;
+    }
+    if (!g.board.solved)
+        return 83;
     int rc = techniques();
     return rc ? rc : generation();
 }

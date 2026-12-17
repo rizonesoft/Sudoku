@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 4.0)
 project(Sudoku LANGUAGES C)
 include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 include_directories(engine src)
-set(ENGINE engine/engine.c engine/solve.c engine/techniques.c engine/make.c engine/game.c engine/daily.c engine/own.c)
+set(ENGINE engine/engine.c engine/solve.c engine/techniques.c engine/make.c engine/game.c engine/daily.c engine/own.c engine/hint.c)
 set(STYLE src/typeface.c src/colours.c src/surface.c)
 
 impossible_add_program(Sudoku WINDOW TIER 0 SOURCES src/main.c ${ENGINE} ${STYLE})
