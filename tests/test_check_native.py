@@ -281,10 +281,21 @@ class Fixture {
     static int Main(string[] args) {
         if (args.Length == 0) { Thread.Sleep(40000); return 0; }
         var self = Process.GetCurrentProcess();
+        if (args[1]=="paused" && args.Length==7) {
+            using (File.Create(Path.Combine(args[5],"held"))) Thread.Sleep(40000);
+            return 0;
+        }
         var child = Process.Start(new ProcessStartInfo(self.MainModule.FileName) {
-            UseShellExecute=false, CreateNoWindow=true
+            UseShellExecute=false, CreateNoWindow=true,
+            Arguments=args[1]=="paused" ? Environment.CommandLine.Substring(Environment.CommandLine.IndexOf("--design-state"))+" child" : ""
         });
-        File.WriteAllText(Path.Combine(args[5],"ids"), self.Id+" "+child.Id);
+        File.WriteAllText(self.MainModule.FileName+".ids", self.Id+" "+child.Id);
+        if (args[1]=="paused") {
+            for(int n=0;n<200 && !File.Exists(Path.Combine(args[5],"held"));n++) Thread.Sleep(10);
+            if (!File.Exists(Path.Combine(args[5],"held"))) return 8;
+            File.WriteAllText(self.MainModule.FileName+".crash",args[5]);
+            self.Kill();
+        }
         if (args[1]=="playing") Thread.Sleep(40000);
         return 256;
     }
@@ -299,12 +310,27 @@ class Fixture {
             ],
             20,
         )
-        for state, code in [("playing", 124), ("hint", 1)]:
+        for state, code in [("playing", 124), ("hint", 1), ("paused", 1)]:
             start = time.monotonic()
-            with self.assertRaisesRegex(ValueError, "exited with " + str(code)):
-                native.launch(program, state, "dark", self.base, 2)
+            if state == "paused":
+                from unittest.mock import patch
+
+                with patch.object(
+                    sys, "argv", ["checker", "--program", str(program), state]
+                ):
+                    self.assertEqual(native.main(), 1)
+                output = (self.base / "fixture.exe.crash").read_text()
+                path = Path(
+                    subprocess.check_output(
+                        ["wslpath", "-u", output], text=True
+                    ).strip()
+                )
+                self.assertFalse(path.parent.exists())
+            else:
+                with self.assertRaisesRegex(ValueError, "exited with " + str(code)):
+                    native.launch(program, state, "dark", self.base, 2)
             self.assertLess(time.monotonic() - start, 12)
-            ids = (self.base / "ids").read_text()
+            ids = (self.base / "fixture.exe.ids").read_text()
             self.assertRegex(ids, r"^\d+ \d+$")
             shell = Path(
                 subprocess.check_output(
