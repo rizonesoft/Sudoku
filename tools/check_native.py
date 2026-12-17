@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -31,6 +32,23 @@ def windows(path):
     ).strip()
 
 
+def group_running(group):
+    # A grandchild can still be exiting after wait() reaps the renderer.
+    # Zombies have released their files and can only be reaped by their parent.
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdecimal():
+            continue
+        try:
+            if os.getpgid(int(entry.name)) != group:
+                continue
+            fields = (entry / "stat").read_bytes().rsplit(b") ", 1)[1].split()
+            if int(fields[2]) == group and fields[0] != b"Z":
+                return True
+        except (ProcessLookupError, FileNotFoundError):
+            continue
+    return False
+
+
 def run(command, timeout):
     with subprocess.Popen(
         command, start_new_session=True, stdin=subprocess.DEVNULL
@@ -42,6 +60,13 @@ def run(command, timeout):
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            else:
+                process.wait(timeout=5)
+                deadline = time.monotonic() + 5
+                while group_running(process.pid):
+                    if time.monotonic() >= deadline:
+                        raise OSError("capture process group did not exit")
+                    time.sleep(0.01)
         if code:
             raise ValueError(f"{command[0]} exited with {code}")
 

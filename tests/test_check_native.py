@@ -248,8 +248,11 @@ class Capture(unittest.TestCase):
             native.launch(self.app, "playing", "dark", self.base, 1)
         for pid in (self.base / "pids").read_text().split():
             status = Path("/proc") / pid / "stat"
-            if status.exists():
-                self.assertEqual(status.read_text().split()[2], "Z")
+            try:
+                state = status.read_bytes().rsplit(b") ", 1)[1].split()[0]
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            self.assertEqual(state, b"Z")
 
     @unittest.skipUnless(
         "microsoft" in os.uname().release.lower() if hasattr(os, "uname") else False,
