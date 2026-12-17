@@ -35,7 +35,7 @@ title: "TODO-01 -- Sudoku"
 | 1 | §1 | Solver | -- | [x] |
 | 2 | §2 | Human techniques | §1 | [x] |
 | 3 | §3 | Generator and five levels | §2 | [x] |
-| 4 | §4 | Puzzle of the day | §3 | [ ] |
+| 4 | §4 | Puzzle of the day | §3 | [x] |
 | 5 | §5 | Entering one's own puzzle | §3 | [ ] |
 | 6 | §6 | Moves, notes and colours | §1 | [x] |
 | 7 | §7 | Hints in three steps | §2, §6 | [ ] |
@@ -185,9 +185,12 @@ One puzzle for a date, the same for everyone, without the internet.
 - [x] Make the puzzle from its date in `engine/daily.c`, Easy on Monday to Master on Saturday and Hard on Sunday. Done when: 3,653 days each have one solution and their level. Cheaper substitute: one level.
 - [x] Keep the streak of days in a row. Done when: a missed day, a changed clock, a new time zone and 29 February pass. Cheaper substitute: counting puzzles.
 - [x] Let an older day be played without changing the streak. Done when: the table passes. Cheaper substitute: today only.
-- [ ] Commit: `engine: puzzle of the day`
+- [x] Commit: `engine: puzzle of the day`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §4 | 1dd62646637ff89fc9c46a7ccab5e5c6a67e6cde
+> **Review:** `docs/reviews/d01-t01-s4.json`
 
 ## 5. Entering one's own puzzle
 
