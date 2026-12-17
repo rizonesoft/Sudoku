@@ -5,6 +5,7 @@
 #include "techniques.h"
 #include "make.h"
 #include "game.h"
+#include "daily.h"
 
 static int clashes(int a, int b, int c, int d) {
     uint8_t grid[81] = {0};
@@ -194,6 +195,42 @@ int im_main(void) {
     if (game_edit(&g, NOTE, 3, 10) != CHANGED || game_edit(&g, PLACE, 9, 20) != CHANGED || g.board.notes[1] ||
         game_edit(&g, UNDO, 0, 30) != CHANGED || g.board.notes[1] != 8 || g.elapsed != 20)
         return 51;
+    const Date dates[] = {{2024, 2, 29}, {2000, 1, 1}, {1, 1, 1}, {9999, 12, 31}};
+    static const char expected[4][82] = {
+        "000070503000004280002300060305010008000405000200060105060001900054900000908040000",
+        "209030080000680100000005020500000874000000000678000002020900000006058000010060503",
+        "705002100600050087410060500060000000200506001000000040009010074340070005007600903",
+        "000080090005000408970230100400820005083000970500013004001052069706000200090040000"};
+    Daily daily;
+    for (int k = 0; k < 4; k++) {
+        for (int repeat = 0; repeat < 2; repeat++) {
+            if (daily_make(dates[k], dates[k], DEFAULT_WORK.attempts, &daily) != MAKE_OK)
+                return 60;
+            for (int j = 0; j < 81; j++)
+                if (daily.puzzle.grid[j] != expected[k][j] - '0')
+                    return 61;
+        }
+    }
+    Date date = dates[0];
+    if (daily_make(date, date, 512, &daily) != MAKE_OK || daily.puzzle.level != HARD ||
+        daily.puzzle.seed != 738945)
+        return 62;
+    if (game_init(&g, daily.puzzle.grid) != SOLVE_UNIQUE)
+        return 63;
+    for (int j = 0; j < 81; j++)
+        if (!g.clues[j]) {
+            g.board.selected = j;
+            game_edit(&g, PLACE, g.answer[j], j);
+        }
+    Streak streak = {738944, 2};
+    if (daily_finish(&daily, &g, date, &streak) != CREDITED || streak.count != 3 || streak.last != 738945)
+        return 64;
+    if (daily_finish(&daily, &g, date, &streak) != NO_CREDIT)
+        return 65;
+    daily.opened = (Date){2024, 3, 1};
+    streak = (Streak){0, 0};
+    if (daily_finish(&daily, &g, date, &streak) != NO_CREDIT || streak.count)
+        return 66;
     int rc = techniques();
     return rc ? rc : generation();
 }

@@ -182,9 +182,9 @@ One puzzle for a date, the same for everyone, without the internet.
 1. Write `engine/daily.c`. Done when: ten years of days are made.
 2. Count the streak. Done when: the table passes.
 
-- [ ] Make the puzzle from its date in `engine/daily.c`, Easy on Monday to Master on Saturday and Hard on Sunday. Done when: 3,653 days each have one solution and their level. Cheaper substitute: one level.
-- [ ] Keep the streak of days in a row. Done when: a missed day, a changed clock, a new time zone and 29 February pass. Cheaper substitute: counting puzzles.
-- [ ] Let an older day be played without changing the streak. Done when: the table passes. Cheaper substitute: today only.
+- [x] Make the puzzle from its date in `engine/daily.c`, Easy on Monday to Master on Saturday and Hard on Sunday. Done when: 3,653 days each have one solution and their level. Cheaper substitute: one level.
+- [x] Keep the streak of days in a row. Done when: a missed day, a changed clock, a new time zone and 29 February pass. Cheaper substitute: counting puzzles.
+- [x] Let an older day be played without changing the streak. Done when: the table passes. Cheaper substitute: today only.
 - [ ] Commit: `engine: puzzle of the day`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
