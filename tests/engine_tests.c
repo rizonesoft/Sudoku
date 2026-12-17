@@ -5,6 +5,7 @@
 #include "make.h"
 #include "game.h"
 #include "daily.h"
+#include "own.h"
 
 static int clashes(int a, int b, int c, int d) {
     uint8_t grid[81] = {0};
@@ -230,6 +231,19 @@ int im_main(void) {
     streak = (Streak){0, 0};
     if (daily_finish(&daily, &g, date, &streak) != NO_CREDIT || streak.count)
         return 66;
+    OwnResult own;
+    Work work = DEFAULT_WORK;
+    work.nodes = 82;
+    uint8_t pasted[81] = {0};
+    if (own_check(pasted, work, &own) != OWN_SEARCH_LIMIT || own.level != -1)
+        return 70;
+    if (own_parse(hard, 81, pasted) != OWN_PARSED || pasted[0] != 5 || pasted[1])
+        return 71;
+    pasted[1] = 5;
+    if (own_check(pasted, DEFAULT_WORK, &own) != OWN_NONE || !own.clash[0] || !own.clash[1])
+        return 72;
+    if (own_check(daily.puzzle.grid, DEFAULT_WORK, &own) != OWN_READY || own.level != HARD)
+        return 73;
     int rc = techniques();
     return rc ? rc : generation();
 }

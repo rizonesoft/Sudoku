@@ -213,9 +213,9 @@ A puzzle from a newspaper, checked before it is played.
 1. Write `engine/own.c`. Done when: each answer is right.
 2. Cover it in `tests/engine_tests.c`. Done when: the checks fail on a planted fault.
 
-- [ ] Check a typed grid in `engine/own.c`. Done when: none, one and many solutions, two alike and an empty grid each get the contract's answer. Cheaper substitute: accepting all.
-- [ ] Read a grid from pasted text of 81 signs, with dots, zeros, spaces or lines. Done when: the table of 20 forms passes and other text is refused with a reason. Cheaper substitute: typing only.
-- [ ] Name its level. Done when: it agrees with the generator's for 1,000 puzzles. Cheaper substitute: none.
+- [x] Check a typed grid in `engine/own.c`. Done when: none, one and many solutions, two alike and an empty grid each get the contract's answer. Cheaper substitute: accepting all.
+- [x] Read a grid from pasted text of 81 signs, with dots, zeros, spaces or lines. Done when: the table of 20 forms passes and other text is refused with a reason. Cheaper substitute: typing only.
+- [x] Name its level. Done when: it agrees with the generator's for 1,000 puzzles. Cheaper substitute: none.
 - [ ] Commit: `engine: entering one's own puzzle`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

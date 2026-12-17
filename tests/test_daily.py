@@ -38,6 +38,7 @@ class Calendar(unittest.TestCase):
             folder.name,
             "calendar",
             "engine/daily.c",
+            "engine/own.c",
             "engine/engine.c",
             "tests/engine_tests.c",
             "engine/game.c",
