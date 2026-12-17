@@ -60,6 +60,15 @@ class Techniques(unittest.TestCase):
         self.assertEqual(self.lib.logic_init(c.byref(state), grid), 0)
         return state
 
+    def test_missing_unit_digit(self):
+        for unit in (0, 9, 18):
+            state = self.initial()
+            for i in UNITS[unit]:
+                state.mask[i] &= ~2
+            self.assertEqual(
+                self.lib.logic_next(c.byref(state), c.byref(Step()), 8192), -1
+            )
+
     def test_status(self):
         state = self.initial()
         step = Step()
