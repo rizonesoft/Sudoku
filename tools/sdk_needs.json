@@ -46,5 +46,12 @@
     "sections": [
       "D07 T01 §23"
     ]
+  },
+  "toolbar": {
+    "what": "window activation and SDK tooltips",
+    "sections": [
+      "D07 T01 §22",
+      "D05 T01 §14"
+    ]
   }
 }

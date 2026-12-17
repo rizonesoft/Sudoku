@@ -25,7 +25,8 @@
     "settings",
     "scroll",
     "uia",
-    "storage"
+    "storage",
+    "toolbar"
   ],
   "probes": {
     "windows-host": [
@@ -72,6 +73,11 @@
       "python3",
       "tools/sdk_ready.py",
       "storage"
+    ],
+    "toolbar": [
+      "python3",
+      "tools/sdk_ready.py",
+      "toolbar"
     ]
   }
 }

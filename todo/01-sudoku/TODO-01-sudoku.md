@@ -424,6 +424,8 @@ The frame of every state.
 - Build a separate capture target for Playing. Reject invalid, duplicate, incomplete or unknown switches, themes or states and any capture options in the release target without writing. Use a fresh caller-owned output directory as in tools/check_native.py. Refuse collisions, locked or inaccessible targets, short writes and full disks with nonzero status and no stale success. Verify repeated output in both themes at 100 and 150 percent desktop scale.
 - Run tools/check_native.py playing --program with --within separately for each implemented control, timer and footer component in both themes. Check actual SDK icon identities, sizes and ink. Plant separate text, box, colour, missing ink, symbol substitution and progress faults. §§12 to 22 own the remaining surfaces and states.
 
+**Corrected 2026-12-17:** Verify tools/sdk_ready.py --pinned toolbar after adoption for activation and tooltips (SDK D05 T01 §14, Heliograph 1797491695889748-3851db). Test hover labels Difficulty, Pause (P) and More and their dismissal. Check Enter and Space for each enabled focus target, repeats, focus loss mid-press and mixed contacts. Cancel without firing. Default tools/check_native.py to Sudoku-capture.exe and separately test Sudoku.exe refusal.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes
@@ -447,7 +449,7 @@ The frame of every state.
 - [ ] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one (the SDK refuses more than is used). Cheaper substitute: the highest tier.
 - [ ] Commit: `window: first row and foot`
 
-**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+**Test checkpoint:** Require all listed native component comparisons and negative tests against committed executables, with omissions failing. Also require `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
 
 ## 12. Windows 11 title bar
 
