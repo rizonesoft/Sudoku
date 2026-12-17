@@ -37,7 +37,7 @@ title: "TODO-01 -- Sudoku"
 | 3 | §3 | Generator and five levels | §2 | [x] |
 | 4 | §4 | Puzzle of the day | §3 | [ ] |
 | 5 | §5 | Entering one's own puzzle | §3 | [ ] |
-| 6 | §6 | Moves, notes and colours | §1 | [ ] |
+| 6 | §6 | Moves, notes and colours | §1 | [x] |
 | 7 | §7 | Hints in three steps | §2, §6 | [ ] |
 | 8 | §8 | Statistics and the kept puzzle | §6, §4 | [ ] |
 | 9 | §9 | Native frames and layouts against the design | -- | [x] |
@@ -232,9 +232,12 @@ The state of a puzzle in play, with every step reversible.
 - [x] Colour a square in three colours. Done when: colours are undone, kept and never touch a digit. Cheaper substitute: a picture.
 - [x] Check all entries, or each as it is made. Done when: the first wrong one is named and a right grid says so. Cheaper substitute: comparing with one's own solution.
 - [x] Count the time, stop it in pause and at the end. Done when: a clock given by the test drives it. Cheaper substitute: the system's clock.
-- [ ] Commit: `engine: moves, notes and colours`
+- [x] Commit: `engine: moves, notes and colours`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §6 | 4a309d3ca0e9d9091cedb29e2c5923de49e7be64
+> **Review:** `docs/reviews/d01-t01-s6.json`
 
 ## 7. Hints in three steps
 
