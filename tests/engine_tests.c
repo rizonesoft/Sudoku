@@ -1,5 +1,4 @@
 /* Exits 0, or with the number of the first check that failed. */
-#include <impossible/base.h>
 #include "engine.h"
 #include "solve.h"
 #include "techniques.h"

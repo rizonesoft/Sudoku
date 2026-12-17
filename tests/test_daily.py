@@ -38,6 +38,8 @@ class Calendar(unittest.TestCase):
             folder.name,
             "calendar",
             "engine/daily.c",
+            "engine/engine.c",
+            "tests/engine_tests.c",
             "engine/game.c",
             "engine/make.c",
             "engine/techniques.c",
@@ -45,6 +47,9 @@ class Calendar(unittest.TestCase):
             "tests/plain.c",
             "tests/compare.c",
         )
+
+    def test_native_vectors(self):
+        self.assertEqual(self.lib.im_main(), 0)
 
     def test_decade(self):
         seen = set()
