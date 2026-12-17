@@ -34,7 +34,7 @@ void surface_draw(im_surface *dest, const Style *style, bool active, bool mica) 
 }
 
 bool surface_foreground(im_surface *dest, const Style *style, im_allocator alloc,
-                        bool (*draw)(im_surface *, const Style *)) {
+                        bool (*draw)(im_surface *, const Style *, void *), void *context) {
     im_layer_ctx layers;
     int w = dest->width, h = dest->height;
     if (w <= 0 || h <= 0 || w > 32767 || h > 32767 || dest->stride < w || !dest->pixels || dest->layers)
@@ -48,7 +48,7 @@ bool surface_foreground(im_surface *dest, const Style *style, im_allocator alloc
         for (int y = 0; y < h; ++y)
             memcpy(frame->pixels + (size_t)y * w, dest->pixels + (size_t)y * dest->stride,
                    w * sizeof(uint32_t));
-        ok = draw(dest, style) && layers.frame_count == 1;
+        ok = draw(dest, style, context) && layers.frame_count == 1;
         if (ok)
             for (int y = 0; y < h; ++y)
                 memcpy(dest->pixels + (size_t)y * dest->stride, layers.frames[0].pixels + (size_t)y * w,

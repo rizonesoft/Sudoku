@@ -37,7 +37,8 @@ static void release(void *ctx, void *ptr, size_t size) {
     im_free(ptr);
 }
 
-static bool specimen(im_surface *dest, const Style *style) {
+static bool specimen(im_surface *dest, const Style *style, void *context) {
+    (void)context;
     static Typeface fonts;
     if (!typeface_init(&fonts))
         return false;
@@ -183,7 +184,7 @@ int im_main(void) {
     im_surface dst = {.pixels = pixels, .width = 90, .height = 132, .stride = 90, .scale = IM_ONE};
     surface_draw(&dst, &style, !im_has_argument(L"--inactive"), !im_has_argument(L"--refused"));
     if (im_has_argument(L"--type") &&
-        !surface_foreground(&dst, &style, (im_allocator){allocate, resize, release, NULL}, specimen))
+        !surface_foreground(&dst, &style, (im_allocator){allocate, resize, release, NULL}, specimen, NULL))
         return 12;
     for (int i = 0; i < 132; ++i)
         if (!values(pixels + 90 * i, 90))

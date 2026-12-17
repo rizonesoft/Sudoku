@@ -71,4 +71,4 @@ im_fixed advance(const im_font *font, uint32_t codepoint, im_fixed size, bool ta
 
 /* Draw SDK controls in a premultiplied layer above the surface. */
 bool surface_foreground(im_surface *dest, const Style *style, im_allocator alloc,
-                        bool (*draw)(im_surface *, const Style *));
+                        bool (*draw)(im_surface *, const Style *, void *), void *context);

@@ -1,0 +1,325 @@
+#include "window.h"
+#include <button.h>
+#include <input.h>
+#include <impossible/base.h>
+
+#define PX(n) ((n) * IM_ONE)
+static const char *titles[] = {"Easy",       "Medium", "Hard", "Expert", "Master", "Puzzle of the day",
+                               "Your puzzle"};
+
+static char *append(char *s, const char *text) {
+    while (*text)
+        *s++ = *text++;
+    *s = 0;
+    return s;
+}
+static char *number(char *s, uint64_t n, int width) {
+    if (n >= 10 || width > 1)
+        s = number(s, n / 10, width - 1);
+    *s++ = '0' + n % 10;
+    *s = 0;
+    return s;
+}
+static int labels(View *v) {
+    const Position *p = &v->game->board;
+    int full = 0;
+    for (int i = 0; i < 81; i++)
+        full += p->grid[i] != 0;
+    if (p->solved)
+        append(v->place, "Solved");
+    else if (v->entering)
+        append(v->place, "Your own puzzle");
+    else if (v->lock)
+        number(append(v->place, "Tap squares to place "), v->lock, 1);
+    else if (v->notes)
+        append(v->place, "Writing notes");
+    else {
+        char *s = number(append(v->place, "Row "), p->selected / 9 + 1, 1);
+        number(append(s, ", column "), p->selected % 9 + 1, 1);
+    }
+    append(number(v->left, v->entering ? full : 81 - full, 1), v->entering ? " numbers" : " to go");
+    uint64_t t = v->game->elapsed / 1000;
+    number(append(number(v->clock, t / 60, 2), ":"), t % 60, 2);
+    return full;
+}
+
+static im_fixed step(const im_font *font, const char *p, im_fixed size) {
+    im_fixed dx = advance(font, *p, size, true);
+    if (p[1])
+        dx += im_font_scale_units(
+            font, im_font_kerning(font, im_font_glyph_index(font, p[0]), im_font_glyph_index(font, p[1])),
+            size);
+    return dx;
+}
+static im_fixed width(View *v, const char *s, Face face, int size) {
+    im_fixed w = 0;
+    while (*s)
+        w += step(&v->fonts.face[face], s++, PX(size));
+    return w;
+}
+static im_rect box(im_fixed x, im_fixed y, im_fixed w, im_fixed h) { return (im_rect){x, y, x + w, y + h}; }
+static bool enabled(View *v, Command cmd) { return cmd != PAUSE || (!v->game->board.solved && !v->entering); }
+static Element *node(View *v, const char *name, im_rect rect, Role ink) {
+    Element *e = &v->nodes[v->count++];
+    *e = (Element){.name = name, .box = rect, .ink = ink, .fill = ROLE_COUNT, .face = REGULAR};
+    return e;
+}
+static void symbol(View *v, im_icon_id icon, im_fixed x, int size, Role ink) {
+    node(v, "symbol", box(x, PX(52 - size / 2), PX(size), PX(size)), ink)->icon = icon;
+}
+static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed w, im_icon_id icon) {
+    Role ink = enabled(v, cmd) ? PRIMARY : DISABLED;
+    int h = cmd == NEW_GAME ? 32 : 36;
+    Element *e = node(v, name, box(x, PX(52 - h / 2), w, PX(h)), ink);
+    e->button = cmd;
+    e->radius = 4;
+    if (cmd == NEW_GAME) {
+        e->size = 14;
+        e->fill = CONTROL;
+        symbol(v, icon, x + PX(12), 16, ink);
+    } else if (cmd == DIFFICULTY) {
+        Element *label = node(v, titles[v->title], box(x + PX(10), PX(40), w - PX(46), PX(24)), ink);
+        label->face = SEMIBOLD;
+        label->size = 18;
+        symbol(v, icon, x + w - PX(28), 18, ink);
+    } else
+        symbol(v, icon, x + PX(11), 18, ink);
+}
+
+void layout(View *v) {
+    int full = labels(v);
+    v->height = v->message ? 752 : 656;
+    v->grid = box(PX(16), PX(76), PX(418), PX(418));
+    v->tools = box(PX(16), PX(502), PX(418), PX(52));
+    v->digits = box(PX(16), PX(562), PX(418), PX(418) * 31 / 250);
+    v->notice = v->message ? box(PX(16), v->digits.bottom + PX(12), PX(418), PX(84)) : (im_rect){0};
+    v->count = 0;
+    if (!enabled(v, v->hover))
+        v->hover = NONE;
+    if (!enabled(v, v->focus))
+        v->focus = NONE;
+    if (!enabled(v, v->pressed))
+        cancel_press(v);
+    im_fixed nw = width(v, "New puzzle", REGULAR, 14) + PX(48);
+    im_fixed pause = PX(400 - 42) - nw;
+    im_fixed timer = width(v, v->clock, REGULAR, 16);
+    control(v, "Difficulty", DIFFICULTY, PX(6), width(v, titles[v->title], SEMIBOLD, 18) + PX(46),
+            IM_ICON_CHEVRON_DOWN_SMALL);
+    if (!v->hide_timer)
+        node(v, v->clock, box(pause - PX(2) - timer, PX(42), timer, PX(20)), SECONDARY)->size = 16;
+    control(v, "Pause (P)", PAUSE, pause, PX(40), IM_ICON_PAUSE);
+    control(v, "New puzzle", NEW_GAME, PX(400) - nw, nw, IM_ICON_ADD);
+    control(v, "More", MORE, PX(402), PX(40), IM_ICON_MORE);
+    im_fixed mid = v->digits.bottom + PX(22 + (v->message ? 96 : 0));
+    im_fixed w = width(v, v->place, REGULAR, 12), remaining = width(v, v->left, REGULAR, 12);
+    node(v, v->place, box(PX(18), mid - PX(10), w, PX(20)), SECONDARY)->size = 12;
+    im_fixed x = PX(32) + w, bar = PX(418) - remaining - x;
+    for (int i = 0; i < 2; i++) {
+        Element *e =
+            node(v, i ? "i" : "bar",
+                 box(x, mid - PX(3) / 2, i ? (im_fixed)((int64_t)bar * full / 81) : bar, PX(3)), SECONDARY);
+        e->radius = 2;
+        e->fill = i ? CYAN : LINE;
+    }
+    node(v, v->left, box(PX(432) - remaining, mid - PX(10), remaining, PX(20)), SECONDARY)->size = 12;
+}
+bool view_init(View *v, Game *game) {
+    *v = (View){.game = game, .offset = 32, .scale = IM_ONE};
+    if (!typeface_init(&v->fonts))
+        return false;
+    layout(v);
+    return true;
+}
+
+void cancel_press(View *v) {
+    v->pressed = NONE;
+    v->key = 0;
+    v->contact = 0;
+}
+static Command hit(View *v, const im_event *e) {
+    int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale,
+            y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale + PX(v->offset);
+    for (int i = 0; i < v->count; i++) {
+        Element *a = &v->nodes[i];
+        im_rect b = a->box;
+        if (a->button && enabled(v, a->button) && x >= b.left && x < b.right && y >= b.top && y < b.bottom)
+            return a->button;
+    }
+    return NONE;
+}
+Command handle(View *v, const im_event *e) {
+    im_pointer_kind device =
+        e->kind >= IM_TOUCH_DOWN && e->kind <= IM_TOUCH_CANCEL ? IM_POINTER_KIND_TOUCH : e->pointer_kind;
+    bool owns = !v->key && v->device == device && v->contact == e->pointer_id;
+    Command cmd = NONE;
+    switch (e->kind) {
+    case IM_KEY_DOWN:
+        if (e->key == 9) {
+            cancel_press(v);
+            v->keyboard = true;
+            int step = e->mods & IM_MOD_SHIFT ? 3 : 1;
+            if (!v->focus)
+                v->focus = step == 3 ? DIFFICULTY : MORE;
+            do
+                v->focus = 1 + (v->focus - 1 + step) % 4;
+            while (!enabled(v, v->focus));
+        } else if (e->key == 27)
+            cancel_press(v);
+        else if ((e->key == 13 || e->key == 32) && !v->pressed && v->focus && enabled(v, v->focus)) {
+            v->pressed = v->focus;
+            v->key = e->key;
+            v->keyboard = true;
+        }
+        break;
+    case IM_KEY_UP:
+        if (v->key && e->key == v->key) {
+            if (v->pressed == v->focus && enabled(v, v->focus))
+                cmd = v->focus;
+            cancel_press(v);
+        }
+        break;
+    case IM_POINTER_DOWN:
+    case IM_TOUCH_DOWN:
+        if (!v->pressed) {
+            v->keyboard = false;
+            v->contact = e->pointer_id;
+            v->device = device;
+            v->hover = v->pressed = v->focus = hit(v, e);
+        }
+        break;
+    case IM_POINTER_MOVE:
+    case IM_TOUCH_MOVE:
+        if (!v->pressed || owns)
+            v->hover = hit(v, e);
+        break;
+    case IM_POINTER_UP:
+    case IM_TOUCH_UP:
+        if (owns) {
+            if (v->pressed == hit(v, e))
+                cmd = v->pressed;
+            v->hover = e->kind == IM_TOUCH_UP ? NONE : hit(v, e);
+            cancel_press(v);
+        }
+        break;
+    case IM_TOUCH_CANCEL:
+    case IM_POINTER_CANCEL:
+        if (owns) {
+            cancel_press(v);
+            v->hover = NONE;
+        }
+        break;
+    default:
+        break;
+    }
+    return cmd;
+}
+
+static void *allocate(void *ctx, size_t bytes) {
+    (void)ctx;
+    return im_alloc(bytes);
+}
+static void *resize(void *ctx, void *ptr, size_t old, size_t size) {
+    void *next = allocate(ctx, size);
+    if (next && ptr) {
+        memcpy(next, ptr, old < size ? old : size);
+        im_free(ptr);
+    }
+    return next;
+}
+static void release(void *ctx, void *ptr, size_t size) {
+    (void)ctx;
+    (void)size;
+    im_free(ptr);
+}
+static const im_allocator alloc = {allocate, resize, release, NULL};
+
+static im_fixed scaled(im_fixed x, im_fixed scale) { return (int64_t)x * scale / IM_ONE; }
+static im_fixed snap(im_fixed n) { return (n + IM_ONE / 2) / IM_ONE * IM_ONE; }
+static bool label(View *v, im_surface *surface, Element *e, im_rect b, uint32_t ink) {
+    const im_font *font = &v->fonts.face[e->face];
+    im_fixed size = e->size * v->scale;
+    im_font_metrics metrics = im_font_get_metrics(font);
+    im_fixed ascent = snap(im_font_scale_units(font, metrics.ascent, size));
+    im_fixed descent = snap(im_font_scale_units(font, -metrics.descent, size));
+    im_fixed y = snap(b.top) + ((b.bottom - b.top + ascent - descent) / (2 * IM_ONE)) * IM_ONE;
+    im_fixed x = b.left + (e->button == NEW_GAME ? 36 * v->scale : 0);
+    for (const char *p = e->name; *p; p++) {
+        im_fixed cell = advance(font, *p, size, true), natural = advance(font, *p, size, false);
+        if (!im_font_draw_glyph(surface, alloc, font, im_font_glyph_index(font, *p), x + (cell - natural) / 2,
+                                y, size, ink))
+            return false;
+        x += step(font, p, size);
+    }
+    return true;
+}
+/* The approved button border sits over the control fill. The SDK paints its
+   border outside that fill, so supply their composite as the border brush. */
+static uint32_t inset_brush(uint32_t fill, uint32_t stroke) {
+    unsigned a = stroke >> 24, b = (fill >> 24) * (255 - a);
+    unsigned alpha = a * 255 + b;
+    if (!alpha)
+        return 0;
+    uint32_t colour = ((alpha + 127) / 255) << 24;
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+        unsigned sum = ((stroke >> shift) & 255) * a * 255 + ((fill >> shift) & 255) * b;
+        colour |= ((sum + alpha / 2) / alpha) << shift;
+    }
+    return colour;
+}
+
+static bool draw(im_surface *s, const Style *style, void *context) {
+    View *v = context;
+    for (int i = 0; i < v->count; i++) {
+        Element *e = &v->nodes[i];
+        im_rect r = e->box;
+        r.top -= PX(v->offset);
+        r.bottom -= PX(v->offset);
+        im_rect b = {scaled(r.left, v->scale), scaled(r.top, v->scale), scaled(r.right, v->scale),
+                     scaled(r.bottom, v->scale)};
+        uint32_t ink = style->colour[e->ink];
+        im_rect text_box = b;
+        if (e->fill != ROLE_COUNT)
+            b = (im_rect){snap(b.left), snap(b.top), snap(b.right), snap(b.bottom)};
+        if (e->button) {
+            Command c = e->button;
+            im_button_state state = !enabled(v, c)                                 ? IM_DISABLED
+                                    : v->pressed == c && (v->key || v->hover == c) ? IM_PRESSED
+                                    : v->hover == c                                ? IM_HOVER
+                                                                                   : IM_REST;
+            if (c == NEW_GAME && state == IM_REST && style->palette.theme != IM_CONTRAST) {
+                im_resource_override border = {
+                    .kind = 1,
+                    .id = IM_BRUSH_ButtonBorderBrush,
+                    .argb = inset_brush(style->colour[CONTROL], style->colour[STROKE])};
+                im_node button = {.kind = IM_ELEM_BUTTON, .res_overrides = &border, .res_override_count = 1};
+                im_draw_button_for_node(s, &button, &s->palette, b, IM_BUTTON, state);
+            } else
+                im_draw_button(s, b, c == NEW_GAME ? IM_BUTTON : IM_BUTTON_SUBTLE, state);
+            if (v->focus == c && v->keyboard) {
+                im_node focus = {.kind = IM_ELEM_BUTTON,
+                                 .absolute_rect = r,
+                                 .use_system_focus_visuals = true,
+                                 .focus_state = IM_FOCUS_KEYBOARD,
+                                 .focus_visual_margin = {-PX(3), -PX(3), -PX(3), -PX(3)},
+                                 .focus_visual_primary_thickness = {PX(2), PX(2), PX(2), PX(2)}};
+                if (!im_input_draw_focus_visual(s, &focus))
+                    return false;
+            }
+        } else if (e->fill != ROLE_COUNT) {
+            im_fixed radius = e->radius * v->scale;
+            im_fill_argb(s, b, (im_radii){radius, radius, radius, radius}, style->colour[e->fill]);
+        }
+        if (e->icon && !im_icon_draw(s, alloc, e->icon, IM_ICON_REGULAR, r, ink, style->colour[CYAN], false))
+            return false;
+        if (e->size && !label(v, s, e, text_box, ink))
+            return false;
+    }
+    return true;
+}
+
+bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica) {
+    layout(v);
+    v->scale = dest->scale;
+    surface_draw(dest, style, active, mica);
+    return surface_foreground(dest, style, alloc, draw, v);
+}

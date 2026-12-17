@@ -1,6 +1,6 @@
 """Capture Sudoku from WSL and check the selected states against the approved design.
 
-Use --program to override IMPOSSIBLE_BUILD/Sudoku.exe, build/linux/Sudoku.exe or PATH.
+Use --program to override IMPOSSIBLE_BUILD/Sudoku-capture.exe, build/linux/Sudoku-capture.exe or PATH.
 Each invocation writes <state>-<theme>.png and layout.json keyed by the canonical
 state slug, with a single string for each ink and fill. See design/SPEC.md.
 """
@@ -192,10 +192,10 @@ def main():
             parser.error(f"unknown state {state!r}")
     app = (
         args.program
-        or Path(os.getenv("IMPOSSIBLE_BUILD", ROOT / "build/linux")) / "Sudoku.exe"
+        or Path(os.getenv("IMPOSSIBLE_BUILD", ROOT / "build/linux")) / "Sudoku-capture.exe"
     )
     if not args.program and not app.exists() and "IMPOSSIBLE_BUILD" not in os.environ:
-        app = Path(shutil.which("Sudoku.exe") or app)
+        app = Path(shutil.which("Sudoku-capture.exe") or app)
     key = states[0] + "-dark"
     try:
         settings, _ = load_local_settings(ROOT)

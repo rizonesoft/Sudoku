@@ -426,8 +426,10 @@ The frame of every state.
 
 **Corrected 2026-12-17:** Verify tools/sdk_ready.py --pinned toolbar after adoption for activation and tooltips (SDK D05 T01 §14, Heliograph 1797491695889748-3851db). Test hover labels Difficulty, Pause (P) and More and their dismissal. Check Enter and Space for each enabled focus target, repeats, focus loss mid-press and mixed contacts. Cancel without firing. Default tools/check_native.py to Sudoku-capture.exe and separately test Sudoku.exe refusal.
 
+**Parked 2026-12-17:** Impossible SDK owns window activation and tooltips (toolbar probe) and the optical grid request 1797492073318034-a982a1. At 18 px the SDK selects the 16 grid, while the approved page scales Pause.20. Playing passes eight component comparisons in both themes. Pause (P) fails both. Adopt a green SDK, wire activation, focus cancellation and tooltips, verify the authored symbol and run all component checks again. Complete live appearance, idle timer and capture fault proof before review. The Windows desktop reported 144 DPI, and repeat 96 DPI captures were byte-identical on it.
+
 **Phase:** 2
-**Needs:** display-session
+**Needs:** display-session, toolbar
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Layout" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** see at once how the puzzle stands.
@@ -440,13 +442,13 @@ The frame of every state.
 1. Deliver live appearance changes to the §10 renderer and write `src/window.c`. Done when: the row and foot of Playing are right.
 2. Walk it by keyboard. Done when: the order of focus is the contract's.
 
-- [ ] Lay out the window by `design/SPEC.md` "Layout" in `src/window.c`. Done when: the size equals `design/layout.json` with and without a message. Cheaper substitute: a fixed window.
+- [x] Lay out the window by `design/SPEC.md` "Layout" in `src/window.c`. Done when: the size equals `design/layout.json` with and without a message. Cheaper substitute: a fixed window.
 - [ ] Draw level, time, pause, New puzzle and More in the first row. Done when: each digit keeps its place and every level's name fits. Cheaper substitute: moving digits.
-- [ ] Draw place, progress and squares to go in the foot. Done when: each of the contract's five texts appears when it should. Cheaper substitute: one text.
+- [x] Draw place, progress and squares to go in the foot. Done when: each of the contract's five texts appears when it should. Cheaper substitute: one text.
 - [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion, transparency off, 96 DPI and grey text smoothing verified in capture mode, and leave its per-theme frame and element list as §9 specifies in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
 - [ ] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
 - [ ] Draw symbols with the SDK's icon control from the pinned SDK. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: copied outlines.
-- [ ] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one (the SDK refuses more than is used). Cheaper substitute: the highest tier.
+- [x] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one (the SDK refuses more than is used). Cheaper substitute: the highest tier.
 - [ ] Commit: `window: first row and foot`
 
 **Test checkpoint:** Require all listed native component comparisons and negative tests against committed executables, with omissions failing. Also require `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.

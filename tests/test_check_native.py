@@ -111,6 +111,23 @@ class Capture(unittest.TestCase):
             self.assertIn("playing", output)
         return output
 
+    def test_default_capture(self):
+        from unittest.mock import patch
+        from tools import check_native
+
+        with (
+            patch.dict(os.environ, IMPOSSIBLE_BUILD=str(self.base)),
+            patch.object(
+                check_native, "capture", side_effect=ValueError("stop")
+            ) as capture,
+            patch.object(sys, "argv", ["check_native", "playing"]),
+            patch("sys.stderr"),
+        ):
+            self.assertEqual(check_native.main(), 1)
+            self.assertEqual(
+                capture.call_args.args[0], self.base / "Sudoku-capture.exe"
+            )
+
     def test_calls(self):
         calls = self.base / "calls"
         for states in (["Playing", "All notes"], []):
