@@ -92,8 +92,17 @@ Count to two in a single solve. Charge a node per visited board including the ro
 > **Review:** `docs/reviews/d01-t01-s1.json`
 
 ## 2. Human techniques
+> **Started:** 2026-12-17T03:44:47Z
 
 The steps people use, each with its proof, from singles to chains. Levels and hints are made of them.
+
+**Corrected 2026-12-17:** The plan review found that a right answer could conceal a wrong deduction. Declare the logical state and proof in `engine/techniques.h`, wire the shared CMake engine and verify the following independently.
+
+Start from row-major grid bytes 0 through 9. Logical candidates are legal digit bits 1 through 9 narrowed by previous deductions, independent of notes. Reject malformed masks, duplicate givens, empty domains and missing unit digits. Distinguish invalid, local contradiction, solved, stalled, chain budget exhausted and a step. Every step places one digit or eliminates one or more candidates at a single target. Propagate placements to peers and retain other eliminations. Test eliminations leading to placement.
+
+Choose naked then hidden singles (Easy), naked then hidden pairs (Medium), naked then hidden triples, pointing and claiming (Hard), X-wing, swordfish, XY-wing and XYZ-wing (Expert), simple colouring then alternating bivalue XY-chains (Master). Break ties by stable scan order. Colouring uses conjugate links for traps and contradictions. Limit chains to 12 peer links with a caller work bound and fixed storage. Include ordered witnesses and the digit or mask in each reason. §7 owns prose.
+
+Test every rule with positive and near-miss fixtures, including line orientations, competing steps, invalid input and bounds. Independently reconstruct the exact action from the prior state and witness, reject corrupt proofs and verify ordering. Over 100,000 deterministic distinct grids from uniquely verified puzzles and their intermediate placements, verify all placements and eliminations against the known solution. Never count inconclusive searches. Compile targeted faults for detection, proof, ordering and progress and require runtime failures.
 
 **Phase:** 1
 **Needs:** none
