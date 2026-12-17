@@ -162,8 +162,15 @@ A level is named by the reasoning it needs, never by the number of clues.
 > **Review:** `docs/reviews/d01-t01-s3.json`
 
 ## 4. Puzzle of the day
+> **Started:** 2026-12-17T05:21:41Z
 
 One puzzle for a date, the same for everyone, without the internet.
+
+**Corrected 2026-12-17:** The plan lacked a date mapping and streak table and counted only 3,650 days. Link `engine/daily.c` in the shared CMake engine. Call `engine/daily.h` in the native test target and plant faults separately in the mapping, generation, streak and replay.
+
+- Accept caller-supplied Gregorian civil dates in years 1 through 9999. Reject invalid dates, future requests and exhausted generation without changing output. Use the ordinal starting at 1 on Monday 0001-01-01 as the unsigned §3 seed. Monday through Sunday use Easy, Medium, Medium, Hard, Expert, Master and Hard per design/SPEC.md. Require repeated host and Windows vectors and independently count and replay every day from 2024-01-01 through 2033-12-31, including century boundary tests separately.
+- Only a solved matching game opened for today and finished on that local date earns credit. Empty becomes one, next day increments, including 29 February, and any forward gap restarts at one. Same date, earlier date, after midnight, unsolved, restored duplicate and historical replay leave the count and last credited date unchanged. A changed clock or zone uses the caller's new civil date under the same rules. Show zero after a missed day until the next credit.
+- §8 and §22 persist selected date, opening date (which determines eligibility), last credited ordinal and count. Test restored state here and actual files there. §17 owns older-date selection from the day's action and §18 owns validation, cancellation, recovery and loading without credit.
 
 **Phase:** 1
 **Needs:** none
@@ -175,7 +182,7 @@ One puzzle for a date, the same for everyone, without the internet.
 1. Write `engine/daily.c`. Done when: ten years of days are made.
 2. Count the streak. Done when: the table passes.
 
-- [ ] Make the puzzle from its date in `engine/daily.c`, Easy on Monday to Master on Saturday and Hard on Sunday. Done when: 3,650 days each have one solution and their level. Cheaper substitute: one level.
+- [ ] Make the puzzle from its date in `engine/daily.c`, Easy on Monday to Master on Saturday and Hard on Sunday. Done when: 3,653 days each have one solution and their level. Cheaper substitute: one level.
 - [ ] Keep the streak of days in a row. Done when: a missed day, a changed clock, a new time zone and 29 February pass. Cheaper substitute: counting puzzles.
 - [ ] Let an older day be played without changing the streak. Done when: the table passes. Cheaper substitute: today only.
 - [ ] Commit: `engine: puzzle of the day`
@@ -276,7 +283,7 @@ What is counted, and the bytes that keep it.
 2. Write `src/store_file.c`. Done when: a kill leaves the old or the new file.
 
 - [ ] Count solved puzzles, those without a hint, best and average time for each level, and the streak of days. Done when: a script of 500 puzzles gives the numbers of a plain model. Cheaper substitute: a total.
-- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: puzzle, entries, notes, colours, steps, clock, settings and statistics read back equal. Cheaper substitute: plain text with no check.
+- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: puzzle, entries, notes, colours, steps, clock, settings, daily dates, last credited day, count and statistics read back equal. Cheaper substitute: plain text with no check.
 - [ ] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
 - [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
 - [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
@@ -542,7 +549,7 @@ Two menus hold all that is not the puzzle itself.
 2. Walk them by keyboard. Done when: the walk passes.
 
 - [ ] Build with an SDK that has flyouts and menus and the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned menus` and `python3 tools/sdk_ready.py --pinned dialog` exit 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Open the level menu with the reasoning of each, the day's puzzle and one's own in `src/menus.c`. Done when: the state Difficulty menu passes. Cheaper substitute: a list of names.
+- [ ] Open the level menu with the reasoning of each, the day's puzzle and one's own in `src/menus.c`. Done when: the state Difficulty menu passes and pointer and keyboard can select an older date through the day's action. Cheaper substitute: a list of names.
 - [ ] Open More with all notes, colour, start again, statistics, help and settings. Done when: the state More menu passes and a test receives the name of each entry; what it opens is proved where that is built. Cheaper substitute: buttons in the row.
 - [ ] Start this puzzle again after a question. Done when: clues stay, all else is cleared and Cancel keeps it. Cheaper substitute: clearing at once.
 - [ ] Reach and close both by keyboard. Done when: Alt, arrows, Enter and Escape act as in Windows' own menus. Cheaper substitute: pointer only.
@@ -569,6 +576,7 @@ Nothing that was worked for is lost without a question.
 2. Cancel each. Done when: nothing has changed.
 
 - [ ] Build with an SDK that has the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned dialog` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Load daily puzzles through `src/flow.c`. Done when: keyboard and pointer tests cover date refusal, cancellation, exhausted generation and retry without losing the old game, and playing an older date leaves the streak unchanged. Cheaper substitute: loading only today.
 - [ ] Schedule §3 stock during idle in `src/flow.c`. Done when: stocked New paints within 50 ms at every level, empty stock shows progress while generation runs, and forced delay, cancellation, level change or exhaustion preserves the game until successful replacement at the requested level, with retry on failure. Cheaper substitute: timing only the engine.
 - [ ] Ask before a puzzle with entries is replaced, by level, day, own or New puzzle. Done when: the state New puzzle passes, Cancel restores level, grid and clock, and an untouched puzzle is replaced at once. Cheaper substitute: asking always.
 - [ ] Hide the grid and stop the clock with the button and P in `src/flow.c`. Done when: the state Paused passes and no digit can be read from the frame or by a screen reader. Cheaper substitute: a dimmed grid.
@@ -677,7 +685,7 @@ Close the window in the middle of a puzzle and find it there again.
 1. Keep the puzzle. Done when: the Playing state comes back.
 2. Break the file. Done when: the program starts.
 
-- [ ] Keep puzzle, entries, notes, colours, steps, clock and place of the window after each move in `src/store_file.c`. Done when: a killed program comes back with the last move and can undo it. Cheaper substitute: on closing only.
+- [ ] Keep puzzle, entries, notes, colours, steps, clock and place of the window after each move in `src/store_file.c`. Done when: a killed program comes back with the last move and can undo it, restoring both daily dates and streak state without duplicate credit. Cheaper substitute: on closing only.
 - [ ] Come back with the clock stopped. Done when: it starts with the next move. Cheaper substitute: running at once.
 - [ ] Start a new player with an Easy puzzle. Done when: no demo entry and no demo time is ever there. Cheaper substitute: the fixture.
 - [ ] Bring the window back inside a screen that is still there. Done when: a removed monitor never hides it. Cheaper substitute: the old place.
