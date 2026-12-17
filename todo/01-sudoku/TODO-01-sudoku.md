@@ -260,8 +260,16 @@ The state of a puzzle in play, with every step reversible.
 > **Review:** `docs/reviews/d01-t01-s6.json`
 
 ## 7. Hints in three steps
+> **Started:** 2026-12-17T06:25:28Z
 
 Where, why, what. A hint never gives more than was asked.
+
+**Corrected 2026-12-17:** The original checks could pass a solution lookup, repeated elimination or stale action. Link `engine/hint.c` in the shared engine and exercise `engine/hint.h` in the native target. Apply design/SPEC.md Messages as follows.
+
+- Show only location with Why?, then a whole-sentence reason with Show digit, then the placement with Place it or exact eliminations with Remove notes. Disclosure leaves the board alone. Verify text, actions, witnesses and resulting candidates against independent premises for all 14 rules and plant faults in reasons, placements and removals.
+- Keep proven exclusions separately from notes. A single reversible edit advances logic even with absent, partial or filled notes. Test consecutive eliminations through placement, undo, redo, selection changes, stale edits and replacement. Revalidate before applying.
+- Report first wrong square and count before any hint in both modes, including locally legal mistakes, clashes, multiple errors and a full wrong board. Test correction. Bound all work and distinguish paused, solved, malformed, contradictory, stalled and exhausted requests without publishing actionable steps or changing the game.
+- First location disclosure counts as hint use even without placement and survives undo and restart. Wrong-entry feedback and Fill do not count. §§8 and 22 own immediate saving and reading back usage and logical progress. §16 owns both final actions.
 
 **Phase:** 1
 **Needs:** none
@@ -296,7 +304,7 @@ What is counted, and the bytes that keep it.
 2. Write `src/store_file.c`. Done when: a kill leaves the old or the new file.
 
 - [ ] Count solved puzzles, those without a hint, best and average time for each level, and the streak of days. Done when: a script of 500 puzzles gives the numbers of a plain model. Cheaper substitute: a total.
-- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: puzzle, entries, notes, colours, steps, clock, settings, daily dates, last credited day, count and statistics read back equal. Cheaper substitute: plain text with no check.
+- [ ] Write the format with a version and a checksum in `engine/store.c`. Done when: puzzle, entries, notes, colours, steps, clock, settings, daily dates, last credited day, count, hint usage, logical progress and statistics read back equal. Cheaper substitute: plain text with no check.
 - [ ] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
 - [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
 - [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
@@ -535,7 +543,7 @@ One place under the keys says what matters now.
 1. Write `src/message.c`. Done when: the states pass.
 2. Go through a hint. Done when: the three steps are read back.
 
-- [ ] Show where, why and the digit one by one in `src/message.c`. Done when: the state Hint passes and Place it fills the square and can be undone. Cheaper substitute: the digit.
+- [ ] Show where, why and the digit one by one in `src/message.c`. Done when: the state Hint passes and pointer and keyboard activate Place it and Remove notes with exact changes, undo and redo. Cheaper substitute: the digit.
 - [ ] Show what Check found. Done when: none, one and several wrong entries each have the contract's words. Cheaper substitute: a red grid.
 - [ ] Show time and best time at the end, with Statistics and New puzzle. Done when: the state Solved passes and a better time is told as such. Cheaper substitute: a dialog over the grid.
 - [ ] Grow the window for a message and keep the grid where it is. Done when: no square moves by a pixel. Cheaper substitute: covering the keys.
@@ -698,7 +706,7 @@ Close the window in the middle of a puzzle and find it there again.
 1. Keep the puzzle. Done when: the Playing state comes back.
 2. Break the file. Done when: the program starts.
 
-- [ ] Keep puzzle, entries, notes, colours, steps, clock and place of the window after each move in `src/store_file.c`. Done when: a killed program comes back with the last move and can undo it, restoring both daily dates and streak state without duplicate credit. Cheaper substitute: on closing only.
+- [ ] Keep puzzle, entries, notes, colours, steps, clock and place of the window after each move and first hint disclosure in `src/store_file.c`. Done when: a killed program comes back with the last move and can undo it, restoring hint usage and logical progress even without placement and both daily dates and streak state without duplicate credit. Cheaper substitute: on closing only.
 - [ ] Come back with the clock stopped. Done when: it starts with the next move. Cheaper substitute: running at once.
 - [ ] Start a new player with an Easy puzzle. Done when: no demo entry and no demo time is ever there. Cheaper substitute: the fixture.
 - [ ] Bring the window back inside a screen that is still there. Done when: a removed monitor never hides it. Cheaper substitute: the old place.
