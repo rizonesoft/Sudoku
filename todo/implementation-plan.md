@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 47
 
 ### Phase 2: Window
 
-Sections: 16 | Checklist items: 93
+Sections: 16 | Checklist items: 94
 
 | Status | Reference   | Deliverable                                 | Needs                          | Items |
 | ------ | ----------- | ------------------------------------------- | ------------------------------ | ----- |
@@ -43,7 +43,7 @@ Sections: 16 | Checklist items: 93
 | [ ]    | D01 T01 §15 | Playing by pointer, touch and keyboard      | display-session                | 6     |
 | [ ]    | D01 T01 §16 | Messages: hint, check and result            | display-session                | 5     |
 | [ ]    | D01 T01 §17 | Level and More menus                        | display-session, menus, dialog | 6     |
-| [ ]    | D01 T01 §18 | New puzzle and pause                        | display-session, dialog        | 6     |
+| [ ]    | D01 T01 §18 | New puzzle and pause                        | display-session, dialog        | 7     |
 | [ ]    | D01 T01 §19 | One's own puzzle in the window              | display-session                | 5     |
 | [ ]    | D01 T01 §20 | Statistics and help                         | display-session, dialog        | 5     |
 | [ ]    | D01 T01 §21 | Settings                                    | display-session, settings      | 6     |
@@ -68,6 +68,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 3     |
 
-Progress: 4/27 verified sections, 3 ready to run now.
+Progress: 4/27 verified sections, 2 ready to run now.
 
-Checklist: 23/156 items completed (includes Commit items).
+Checklist: 23/157 items completed (includes Commit items).

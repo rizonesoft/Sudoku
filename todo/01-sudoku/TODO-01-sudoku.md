@@ -36,7 +36,7 @@ title: "TODO-01 -- Sudoku"
 | 2 | §2 | Human techniques | §1 | [x] |
 | 3 | §3 | Generator and five levels | §2 | [ ] |
 | 4 | §4 | Puzzle of the day | §3 | [ ] |
-| 5 | §5 | Entering one's own puzzle | §1 | [ ] |
+| 5 | §5 | Entering one's own puzzle | §3 | [ ] |
 | 6 | §6 | Moves, notes and colours | §1 | [ ] |
 | 7 | §7 | Hints in three steps | §2, §6 | [ ] |
 | 8 | §8 | Statistics and the kept puzzle | §6, §4 | [ ] |
@@ -128,8 +128,16 @@ Test every rule with positive and near-miss fixtures, including line orientation
 > **Review:** `docs/reviews/d01-t01-s2.json`
 
 ## 3. Generator and five levels
+> **Started:** 2026-12-17T04:02:17Z
 
 A level is named by the reasoning it needs, never by the number of clues.
+
+**Corrected 2026-12-17:** The original plan left budgets, symmetry, required deductions and the window boundary unspecified. §5 needs generated boards for comparison. Use the following contract in `engine/make.h`, link `engine/make.c` in the shared CMake engine and call the checks in `tests/engine_tests.c`.
+
+- Generate from a 32-bit unsigned seed and level using fixed integer operations. Bound attempts, 41 rotational orbits per attempt (centre alone), solver nodes and chain work per call, and 729 deductions per trace. Distinguish invalid input and exhaustion. Publish only after SOLVE_UNIQUE and successful grading. Test each limit including exhaustion after one answer.
+- Replay from the clues through logic_next and logic_apply with persistent eliminations to SOLVED. Reject stalls, contradictions and limits. Independently check peak difficulty and every rule mapping. Hard includes both triples, pointing and claiming. Master includes simple colouring and XY chains.
+- Check 10,000 distinct boards for half-turn clue symmetry and uniqueness by independent counting. Check fixed vectors on host and Windows. Plant runtime faults in seed, symmetry, uniqueness, grade, stock and budget handling.
+- Start empty. Each idle call attempts one refill at the requested level, advances the seed even on failure and preserves both queued puzzles on interruption. Reject duplicate stock. Take twice in order within 50 ms per call, report empty immediately and test refill. Measure cold generation from request to validated board, 99 of 100 seeds within three seconds per level. §18 owns scheduling and presentation.
 
 **Phase:** 1
 **Needs:** none
@@ -547,6 +555,7 @@ Nothing that was worked for is lost without a question.
 2. Cancel each. Done when: nothing has changed.
 
 - [ ] Build with an SDK that has the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned dialog` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [ ] Schedule §3 stock during idle in `src/flow.c`. Done when: stocked New paints within 50 ms at every level, empty stock shows progress while generation runs, and forced delay, cancellation, level change or exhaustion preserves the game until successful replacement at the requested level, with retry on failure. Cheaper substitute: timing only the engine.
 - [ ] Ask before a puzzle with entries is replaced, by level, day, own or New puzzle. Done when: the state New puzzle passes, Cancel restores level, grid and clock, and an untouched puzzle is replaced at once. Cheaper substitute: asking always.
 - [ ] Hide the grid and stop the clock with the button and P in `src/flow.c`. Done when: the state Paused passes and no digit can be read from the frame or by a screen reader. Cheaper substitute: a dimmed grid.
 - [ ] Go on with Resume, P or Escape and take no other input while paused. Done when: the same grid, square, notes and steps are there, the time goes on from where it stopped, and digits typed behind the cover do nothing. Cheaper substitute: a new clock.
