@@ -244,13 +244,25 @@ What is counted, and the bytes that keep it.
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
 
 ## 9. Native frames and layouts against the design
+> **Started:** 2026-12-17T02:33Z
+
+**Corrected 2026-12-17:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-17T02:31:54Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s9-chain1.md`.
 
 The design is in `design/`. This is the tool that will judge the built program. The program's own side, the start that shows one state, comes with its window.
 
 **Phase:** 0
 **Needs:** none
 **Surface:** no
-**Threat model:** frames come from our own program; the checker runs in WSL and drives Windows; another Chromium may be installed.
+**Threat model:** Python 3 in WSL drives our own Windows program. Concurrent checks use private fresh scratch directories per invocation, never reuse captures or follow output links or special files. Expect launch failures, crashes, locked files, partial writes, full disks, hanging children and different Chromium versions.
+
+**Corrected 2026-12-17:** The plan review found that a combined fixture could hide theme drift and a crop could hide a size error. Use the following capture and refusal tests in `tests/test_check_native.py` under the Acceptance rules of `design/SPEC.md`.
+
+- Resolve `--program` or Sudoku.exe on PATH, convert output paths for Windows and pass canonical state slugs. Check the exact calls for a multiword subset and all 28 captures by default. Reject unknown states before launch.
+- Each invocation writes only `<state>-<theme>.png` and `layout.json` keyed by state with scalar ink and fill. Require identical size and ordered items except for these colours, paired dark then light. Test drift in either theme and each colour field.
+- Reject incorrect full frame and layout sizes before either crop. Test both switches with changes inside and outside the selected pixels and elements, plus absent and ambiguous names.
+- Fail nonzero naming state and theme on launch, exit, scratch or read errors. Test success followed by missing, corrupt or partial output and valid output followed by a failing exit. Retry in new scratch. Remove temporary captures on exit.
+- On Windows exercise a hanging fixture with a child and record both PIDs. Verify both gone after timeout and bounded cleanup. Use a short deadline in tests and 30 seconds normally.
+- For a rejected image verify a readable difference PNG in scratch with the changed pixel marked. Report missing or unreadable inputs and failed difference writes explicitly.
 
 **Build order:**
 
@@ -313,7 +325,7 @@ The frame of every state.
 - [ ] Lay out the window by `design/SPEC.md` "Layout" in `src/window.c`. Done when: the size equals `design/layout.json` with and without a message. Cheaper substitute: a fixed window.
 - [ ] Draw level, time, pause, New puzzle and More in the first row. Done when: each digit keeps its place and every level's name fits. Cheaper substitute: moving digits.
 - [ ] Draw place, progress and squares to go in the foot. Done when: each of the contract's four texts appears when it should. Cheaper substitute: one text.
-- [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion and transparency off, and leave its frame and element list in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
+- [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion, transparency off, 96 DPI and grey text smoothing verified in capture mode, and leave its per-theme frame and element list as §9 specifies in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
 - [ ] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
 - [ ] Draw symbols with the SDK's icon control from the pinned SDK. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: copied outlines.
 - [ ] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one (the SDK refuses more than is used). Cheaper substitute: the highest tier.
