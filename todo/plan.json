@@ -1,10 +1,11 @@
 {
   "title": "Sudoku implementation plan",
-  "acceptance": "Puzzles with exactly one solution, graded by the reasoning they need, and hints that explain themselves.",
+  "acceptance": "Puzzles with one solution, levels named by the reasoning they need and hints that explain, equal to the approved design in design/, with every feature its contract names.",
   "phases": {
-    "0": "Repository and tooling",
+    "0": "Design proof",
     "1": "Engine",
     "2": "Window",
+    "3": "Endurance and release",
     "99": "Manual, operator only"
   },
   "needs": [
@@ -17,7 +18,13 @@
     "attended",
     "owner-decision",
     "third-party",
-    "operator"
+    "operator",
+    "caption",
+    "menus",
+    "dialog",
+    "settings",
+    "scroll",
+    "uia"
   ],
   "probes": {
     "windows-host": [
@@ -29,6 +36,36 @@
       "python3",
       "tools/windows_host.py",
       "desktop"
+    ],
+    "caption": [
+      "python3",
+      "tools/sdk_ready.py",
+      "caption"
+    ],
+    "menus": [
+      "python3",
+      "tools/sdk_ready.py",
+      "menus"
+    ],
+    "dialog": [
+      "python3",
+      "tools/sdk_ready.py",
+      "dialog"
+    ],
+    "settings": [
+      "python3",
+      "tools/sdk_ready.py",
+      "settings"
+    ],
+    "scroll": [
+      "python3",
+      "tools/sdk_ready.py",
+      "scroll"
+    ],
+    "uia": [
+      "python3",
+      "tools/sdk_ready.py",
+      "uia"
     ]
   }
 }

@@ -1,0 +1,44 @@
+{
+  "caption": {
+    "what": "the Windows 11 title bar",
+    "sections": [
+      "D05 T01 §27"
+    ]
+  },
+  "menus": {
+    "what": "flyouts and menus",
+    "sections": [
+      "D05 T01 §3",
+      "D05 T01 §12"
+    ]
+  },
+  "dialog": {
+    "what": "the content dialog",
+    "sections": [
+      "D05 T01 §15"
+    ]
+  },
+  "settings": {
+    "what": "switches, menus and the content dialog",
+    "sections": [
+      "D01 T01 §7",
+      "D05 T01 §3",
+      "D05 T01 §12",
+      "D05 T01 §15"
+    ]
+  },
+  "scroll": {
+    "what": "the scroll view",
+    "sections": [
+      "D05 T01 §2",
+      "D05 T01 §31"
+    ]
+  },
+  "uia": {
+    "what": "the screen reader bridge",
+    "sections": [
+      "D07 T01 §8",
+      "D07 T01 §9"
+    ]
+  }
+}

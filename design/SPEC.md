@@ -1,65 +1,188 @@
-# Sudoku visual contract
+# Sudoku design contract
 
-[Approved interactive design](sudoku.html) · [Reference states](frames/) · [Fixture replay](check_preview.py)
+[Live design](sudoku.html) · [Frames](frames/) · [Every element](layout.json) · [Checker](check_design.py)
 
-The original offline preview approved on 2026-12-16 defines the client layout and interactions. Keep its embedded Selenium UI fonts, SDK symbols, identity and licence notices intact. Use the native C solver, generator, grading, hints and storage in production. The browser bank, answer strings, clock fixtures and example progress belong only to the preview and tests.
+Approved by the operator on 2026-12-17: "approve all 3 designs, import the designs for a pixel-perfect 1:1 implementation". It replaces the design of 2026-12-16 whole. 
 
-## Windows 11 window contract
+`sudoku.html` is the design and works: open it and use it. This file says what in it is binding and what a page cannot show. Where the two disagree about the look, the page wins; about behaviour, this file wins. Either way the other is corrected in the same commit. All measures are pixels at 96 DPI.
 
-Every primary window, secondary window and dialog uses the Impossible SDK Windows 11 host and Impossible UI title bar appropriate to its role. Use one caption with SDK icon and title placement, reserved system button bounds, border, corners, backdrop and active, inactive, maximized, restored, theme and DPI states. Follow the host for drag, double-click, resize, system menu, Alt+Space, minimize, maximize, restore and close where supported. Place app actions in SDK title content slots clear of drag and caption hit areas. Preserve their focus order, glyphs, interaction and accessible names. New controls follow the SDK Windows 11 templates. The existing approved Sudoku controls retain their custom appearance and behaviour.
+## Window
 
-The preview header occupies y=[0,42), including top padding. Keep the theme toggle. At the reference width the client starts with 12 px above the toolbar. Preserve the difficulty picker, clock, puzzle actions, grid, tool and number rows, hints, footer and dialog actions. Coordinates elsewhere in this document refer to the original preview. Map each content point (x,y) to (x,y−42) relative to the first row below the SDK caption at 96 DPI. Scale edges once. Add the measured SDK insets to size the outer window. Preview decoration, title measurements and desktop shadows are illustrative.
+The window is the Windows 11 window that Impossible SDK gives every program. Nothing of it is drawn here.
 
-The import pin `a5ddf3e5de0a97b91c9dbed7552184d213d7b8f1` lacks the SDK TitleBar from SDK D05 T01 §27. Use the delivered, verified SDK pin and its `tools/winui/pin.json`, WinUI reference cases and gallery metrics when available. Record the revision and state. Continue client work independently. Never draw a substitute caption.
+- Title bar 32 px high; icon 16 x 16 at x = 16; title at x = 48 in 12/16 Regular; at least 48 px of free space to drag by. Values are those of the SDK's `TitleBar`.
+- Minimise, maximise, restore and close are Windows' own, 46 x 32 each, with snap choices on the maximise button. The red of close, the rounded corners of 8 px, the border and the shadow are Windows' too.
+- In an inactive window the title is `TextFillColorTertiary`, the icon half as strong and the surface `SolidBackgroundFillColorBase`.
+- The surface runs at 160 degrees, dark `#1f2936`, `#1b232f` at 55 percent, `#1a2434`; light `#eef4fa`, `#eaf0f7` at 55 percent, `#e6eef8`. With Windows' transparency on, the SDK's Mica lies under it and it covers 80 percent; with transparency off it covers all. Frames are taken with transparency off.
+- Flyouts are acrylic where the SDK has it. In a frame they have a plain fill, `#2b323c` in dark and `#f9fbfd` in light.
 
-Keep the original PNGs intact. Build deterministic targets from the approved content layer before outer clipping, the approved app actions in their SDK slots and the independently measured SDK window reference. Compare the complete client, SDK chrome and assembled window at native size. Check both seams, corners, caption buttons and hit tests across scales. A one-pixel shift, duplicate title, overlapped action, missing target or stale candidate fails. Require zero differing pixels at 96 DPI for deterministic targets. No masking, scaling or accepting native output as its own reference. Until the SDK references exist, full-window parity stays open.
+## Colours
 
-## Grid and controls
+| Name        | Where                              | Dark        | Light       |
+| ----------- | ---------------------------------- | ----------- | ----------- |
+| `dialogtop` | Dialog, upper part                 | `#ffffff0d` | `#ffffffff` |
+| `flyout`    | Flyout, over acrylic               | `#2b323cf7` | `#f9fbfdfa` |
+| `frame`     | Window border, drawn by Windows    | `#4a545f80` | `#1c3a5c4d` |
+| `cyan`      | Accent: chosen, on, operators      | `#6be4fb`   | `#006a86`   |
+| `orange`    | Second accent: the one thing to do | `#ffa95c`   | `#b64d00`   |
+| `key`       | Key, number                        | `#ffffff14` | `#ffffffe6` |
+| `key2`      | Key, other                         | `#ffffff0b` | `#ffffff8c` |
+| `hot`       | Key under the pointer              | `#ffffff1c` | `#ffffff66` |
+| `line`      | Hair line                          | `#ffffff17` | `#0b254017` |
+| `sq`        | Square                             | `#222d3a`   | `#fff`      |
+| `ln`        | Line between squares               | `#ffffff1f` | `#cfdce8`   |
+| `blk`       | Line between boxes                 | `#8ba7c3`   | `#7c96b1`   |
+| `peer`      | Row, column and box                | `#6ca2d02b` | `#dcebf8`   |
+| `match`     | Same digit                         | `#3fa9c65c` | `#afd8f7`   |
+| `pick`      | Chosen square                      | `#70def9`   | `#0f64bd`   |
+| `warn`      | Clash                              | `#ff9b96`   | `#b3221c`   |
 
-![Playing](frames/playing-dark.png)
+The button that matters most runs from `#ffb267` to `#ff9a3d`, its text is `#231504`. There is at most one in a view. Colours that Windows names are taken from the SDK by name:
 
-The 96 DPI reference is 450 px wide with 16 px side gutters. The following coordinates are relative to the native content origin below the SDK title bar. Use shared fractional edges for paint, touch and hit testing and round only after applying DPI/96. Keep the board square. At narrow widths preserve all nine columns, scale from the available width, and allow vertical scrolling with focused controls in view.
+| Windows resource                  | Dark        | Light       |
+| --------------------------------- | ----------- | ----------- |
+| `TextFillColorPrimary`            | `#ffffffff` | `#000000e4` |
+| `TextFillColorSecondary`          | `#ffffffc5` | `#0000009e` |
+| `TextFillColorTertiary`           | `#ffffff87` | `#00000072` |
+| `TextFillColorDisabled`           | `#ffffff5d` | `#0000005c` |
+| `SubtleFillColorSecondary`        | `#ffffff0f` | `#00000009` |
+| `SubtleFillColorTertiary`         | `#ffffff0a` | `#00000006` |
+| `ControlFillColorDefault`         | `#ffffff0f` | `#ffffffb3` |
+| `ControlFillColorSecondary`       | `#ffffff15` | `#f9f9f980` |
+| `ControlFillColorTertiary`        | `#ffffff08` | `#f9f9f94d` |
+| `ControlStrokeColorDefault`       | `#ffffff12` | `#0000000f` |
+| `ControlStrokeColorSecondary`     | `#ffffff18` | `#00000029` |
+| `ControlStrongStrokeColorDefault` | `#ffffff8b` | `#00000072` |
+| `ControlAltFillColorSecondary`    | `#00000019` | `#00000006` |
+| `SolidBackgroundFillColorBase`    | `#202020ff` | `#f3f3f3ff` |
+| `CardBackgroundFillColorDefault`  | `#ffffff0d` | `#ffffffb3` |
+| `CardStrokeColorDefault`          | `#00000019` | `#0000000f` |
+| `DividerStrokeColorDefault`       | `#ffffff15` | `#0000000f` |
+| `SurfaceStrokeColorFlyout`        | `#00000033` | `#0000000f` |
+| `SurfaceStrokeColorDefault`       | `#75757566` | `#75757566` |
+| `SmokeFillColorDefault`           | `#0000004d` | `#0000004d` |
 
-| Element | x, y | Width × height in px |
-| --- | --- | --- |
-| Difficulty, clock, pause, new puzzle | 16, 12 | 418 × 34 |
-| Board | 16, 60 | 418 × 418 |
-| Actions | 16, 490 | 418 × 53 |
-| Digit keys | 16, 555 | 418 × 48.484375 |
-| Footer at rest | 16, 619.484375 | 418 × 22 |
+The theme follows Windows until the person chooses one. In a Windows contrast theme only system colours are used: text on window, highlight for what is chosen, button colours for keys and buttons, grey text for what is disabled. Nothing may be told by colour alone. A clash is underlined, a colour has the sign ●, ▲ or ■ in the corner of its square.
 
-Use nine equal tracks per board axis with 1 px gaps, 2 px separators at the thirds, 9 px board corners and a 1 px outline. Lay out notes on a 3 × 3 mini-grid with 2 px insets. Digit keys have 1% content-width gaps, 7 px radii and a 2 px lower shadow. Messages go between keys and footer with 12 px upper margin and padding. They expand the content without moving the board relative to the toolbar. Preserve the active cell on resize and theme change.
+## Type and symbols
 
-Use Selenium UI Regular and Semibold. At reference width, labels are 13 px, timer 16 px tabular, difficulty 18 px semibold, cells 6.2% of content width, notes 2.9% and digit keys 5.8%. Use the 20 px Regular Impossible Symbols enumerated in `check_preview.py` through the SDK. Keep the identity in `identity/icon-64.png`. The preview CSS defines remaining metrics and state colours.
+- Selenium UI in Light, Regular, Semibold and Bold, embedded from Impossible Fonts. Body is 14/20, small 12/16, the first row's heading 18/24 Semibold, a dialog's heading 20/28 Semibold. All numbers that change have digits of one width.
+- Every symbol is an Impossible Symbol of the pinned SDK, 16 px in menus and buttons, 18 px in the first row. `check_design.py --symbols` compares the page with the SDK commit it names. The program's own icon comes from Impossible Brand through `identity/`.
 
-| Role | Dark | Light |
-| --- | --- | --- |
-| Content / fixed digit | #1e2936 / #f3f7fc | #edf2f6 / #192c40 |
-| Square / minor rule | #273545 / #3c4d60 | #ffffff / #d4e0eb |
-| Major rule / secondary | #7590a9 / #b8c9db | #829ab2 / #526980 |
-| Peers / same digit | #30465a / #265c72 | #e4eff9 / #bbdef9 |
-| Player digit / selection | #72e3ff / #70def9 | #0068ba / #126ac4 |
-| Hint / conflict | #ffac61 / #ff9797 | #a64800 / #b52138 |
+## Controls
 
-## Interaction and recovery
+Buttons, switches, fields, menus, dialogs and cards are the SDK's, with the measures of WinUI: button 32 high, radius 4; menu item 32 high in a flyout of radius 8 that opens 4 px below its button and stays inside the window; dialog at most 360 wide over a smoke layer, with its buttons sharing the width. Rest, pointer over, pressed, disabled and focus come with them. Focus is a 2 px ring, 1 px outside, shown for the keyboard only.
 
-- Select by pointer, touch or wrapped arrow keys. Highlight the row, column, box and matching digits. Expose row, column, fixed state, digit, notes and errors to assistive technology. Keep visible keyboard focus, labelled actions, high contrast, underlined conflicts and announced feedback.
-- Enter 1 through 9 from the pad or keyboard. Protect clues. Notes (N) toggles pencil input. Erase with Delete, Backspace or 0. Clear the placed digit from peer notes. Undo and redo restore the entry, selection and affected notes together. Clear redo on a new edit. Disable unavailable commands.
-- Check identifies an incorrect entry or confirms progress. Hint (H) guides attention, explains the deduction, then shows the digit. Apply is explicit and undoable. Close or Escape leaves the puzzle unchanged. Handle wrong entries before offering a deduction.
-- Easy and Medium are the illustrated grades. Keep every native grade. Start time on play. Pause hides the grid and freezes time. Resume restores it. Confirm replacing edited progress before a new puzzle or grade change. Cancel restores the current grade, board and clock. Completion freezes the timer and shows elapsed time. Undo permits recovery.
-- Restore entries, notes, puzzle identity, selection, elapsed time, grade and preferences across restarts. Test a clean profile, a saved game, interrupted writes, unreadable data and safe recovery. Never expose a paused board behind a dialog. Use SDK dialog chrome and preserve the approved content and actions.
+Escape closes what was opened last: menu, then dialog. A click beside a menu closes it. After closing, the focus is back where it was.
 
-## Pixel acceptance
+## Layout
 
-Run `python3 design/check_preview.py` with Python Playwright, Chromium 159.0.8154.6, Pillow and the sibling SDK checkout. The optional argument is an alternate SDK checkout. The script verifies the original preview only. It replays the exact fixture indices, actions and frozen elapsed times from `STATES` at scale 1 with a 550 × 960 viewport in English. Use full rasterization and full swaps as configured in the replay to avoid partial repaint differences at the rounded board corner. Wait for both fonts. Keep the pointer outside. Repeat every state in dark and light.
+450 wide and 656 high. From the top: a row of 40 with the level as heading and menu, time, pause, New puzzle and More; the grid with 16 at its sides, square, radius 8; six tools in a row of 52; the nine digits; the message, when there is one; a foot of 40 with the place, a bar of progress and how many are to go. A message makes the window taller and never moves the grid.
 
-| States under `frames/` | PNG size | Reference |
-| --- | --- | --- |
-| ready, playing, notes | 450 × 700 | [Notes](frames/notes-light.png) |
-| conflict, solved | 450 × 796 | [Solved](frames/solved-dark.png) |
-| where, why, digit | 450 × 800 | [Reason](frames/why-light.png) |
-| paused, replace | 550 × 960 | [Pause](frames/paused-dark.png) |
+Sizes inside follow the width of the grid, so that a wider window makes all of it grow: digit 6.2 percent, note 2.9, key 12.4 high with digits of 5.8 and gaps of 1. The least width is 320, where a digit key is 29 wide; nothing is cut, and what is too tall scrolls.
 
-The first three rows capture the article. Dialog images capture the viewport to document occlusion and modal behaviour. Use the dialog content and underlying client state with SDK-owned modality and frame metrics. The viewport size is never a native window size.
+## Grid
 
-For native evidence, drive the same 20 states from the compiled candidate with isolated test data. Compare against the Windows 11 window contract above. Save candidate and SDK revisions, binary identity, state, scale, actual PNGs, changed pixel counts and difference images. Reject missing states, a single changed pixel or incorrect dimensions. Also exercise keyboard, pointer, touch, high contrast, narrow sizing, live DPI changes and 125%, 150%, 200% and 300% scale. The screenshots establish no native pass by themselves.
+- Lines of 1 between squares in `ln`, of 2 between boxes in `blk`.
+- Clues are in primary text, entries in cyan, both Semibold. Notes stand 3 x 3 in Regular; those of the chosen or locked digit are Bold and orange.
+- The chosen square is `pick` with dark digits (white in light). Its row, column and box are tinted, the same digits more strongly. Both can be turned off.
+- A clash is `warn` and underlined, for entries and never for clues. Of one's own puzzle all are.
+- A colour lies as a tint over the square's state, orange, green or violet. C goes through the three and none.
+- A hint's square has an orange ring of 3.
+
+## Keys
+
+- Undo, Redo, Erase, Notes, Check, Hint. Notes is cyan on its fill while on. Hint is orange. Each is disabled when it could do nothing.
+- A digit has the number left under it and is disabled at none. A double click, a long press or Shift with the digit locks it: ring of 2, the foot says "Tap squares to place 3", and each empty square that is chosen takes it, until the same again or Escape.
+
+## Rules
+
+- Levels are named by the reasoning a puzzle needs: Easy singles, Medium pairs, Hard pointing and boxes, Expert wings and fish, Master chains. Every puzzle has exactly one solution and never needs a guess. The page's puzzles above Medium are stand-ins for the generator's.
+- The puzzle of the day is made from its date, the same on every machine: Monday Easy, Tuesday and Wednesday Medium, Thursday Hard, Friday Expert, Saturday Master, Sunday Hard.
+- A placed digit leaves the notes of its row, column and box. Undo brings them back.
+- The clock starts with the first move and stops in pause and at the end. A replaced puzzle with entries is asked about first.
+- With "Check as I go" a wrong digit is told at once; without it only a clash is seen, and a full grid is checked by itself.
+
+## Messages
+
+- Hint, three steps, each on its own button: "Look at row 4, column 7." with Why?; the reason with Show digit; "Row 4, column 7 takes 6." with Place it. A hint that only removes notes ends with Remove notes. When an entry is wrong that is said first.
+- Reasons are whole sentences about rows, columns and boxes: "Its row, column and box already hold 1, 2, 3, 4, 5, 7, 8, 9. Only 6 is left." The name of a technique may follow in brackets and never stands alone.
+- Check: "Everything is right so far.", "One number is wrong. The first is at row 2, column 3.", "2 numbers are wrong. ..."
+- "That number is part of the puzzle.", "Erase the number before adding notes."
+- End: "Solved in 07:56." with the best time of the level, Statistics and New puzzle.
+- Pause covers the grid: "Your puzzle is hidden. Time stopped at 02:38." and Resume. P and Escape do the same; nothing else can be pressed or typed meanwhile.
+
+## One's own puzzle
+
+The grid is empty, all squares take clues, tools are off and the clock stands at 00:00. "Type the numbers of your puzzle, then choose Start." Pasted text of 81 signs fills it. Start answers "This puzzle has more than one solution. Add a number that is missing." or "These numbers cannot be completed. Look for two alike in a row, column or box.", or begins. Cancel brings back the puzzle that was there, with its time.
+
+## Menus
+
+- Level: the five with their reasoning, Puzzle of the day with the date, Enter your own….
+- More: Fill in all notes, Colour this square, Start this puzzle again, Statistics, How to play, Settings. Start again and Enter your own… ask when there are entries.
+
+## Dialogs
+
+- New puzzle: "This replaces your current puzzle and its time." with Start and Cancel.
+- Statistics: best and average of each level, then solved, solved without a hint and days in a row. Reset… asks first. "Not yet" stands where there is nothing. Filling in all notes is not a hint.
+- Settings: theme, Mark clashes, Check as I go, Highlight the same digit, Highlight row, column and box, Count digits left, Show the timer. Each acts at once.
+
+## Keyboard, touch and screen reader
+
+- Arrows go round the edges. 1 to 9 enter, Delete, Backspace or 0 erases, N notes, H hint, P pause, C colour, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo.
+- A square is told as "Row 4, column 7, notes 2, 6", with "fixed" for a clue. A clash is told when it is made, a hint as its text and the end as its message.
+
+
+## Scale and contrast
+
+Right from 100 to 300 percent, on screens of unlike scale and in all four Windows contrast themes. A box is its measure times the scale, rounded once at its edges, so that neighbours never overlap or part. Lines stay at least one real pixel. Text is laid out at its real size and never stretched. Larger text in Windows makes rows grow; nothing is cut.
+
+## Keeping
+
+Everything is kept in one file in the person's own program folder, saved as it happens and replaced in one step. A damaged file is set aside, told once and never in the way of a start. Nothing is sent anywhere.
+
+## Left out on purpose
+
+Printing, and variants with diagonals or extra boxes. The operator left both out on 2026-12-17.
+
+## Acceptance
+
+`python3 tools/check_native.py <state...>` draws the built program in each state and both themes, with the clock stopped, transparency off, reduced motion, 96 DPI and grey text smoothing, and gives frames and layout to `design/check_design.py --candidate`. A state passes when all four parts pass:
+
+1. **Layout is exact.** Every element of `design/layout.json` is there and no other. Its box is within half a pixel; its text, size, weight, radius, ink and fill are equal.
+2. **Every text and symbol is drawn.** Of the ink of each one that nothing covers, at most 60 percent may be missing or strange; an erased one measures 73 percent and more, a correct one at most 43.
+3. **Fills are exact.** Away from text, symbols and edges no more than 0.05 percent of the pixels differ by more than 2 of 255.
+4. **The whole frame is equal but for the smoothing of text.** At most 6.5 percent of the pixels differ by more than 16, 3.5 percent by more than 48 and 1 percent by more than 96, and the mean is at most 3.5.
+
+Two correct renderers never smooth a letter alike, so a demand for zero different pixels can only be met by shipping the picture. The limits are about 1.5 times the most that was measured between Chromium on Linux and Edge on Windows with Windows' own text, over every state and both themes on 2026-12-17. All 28 Windows frames pass them. They are never raised to let a frame pass. The checker first proves itself: the same frame moved by one pixel, made three steps lighter, with a text erased, or with an element moved, missing or added has to be refused. The system buttons (138 x 32, top right) are Windows' and are left out.
+
+While the program is being built, `--below-title` leaves out the title bar until the SDK's is hosted, and `--within` compares one element whose neighbours do not exist yet. The finished program passes every state without either.
+
+Motion, sound, speed, scales, contrast and the screen reader are proved by the tests that `todo/` names.
+
+| State | What it shows |
+| --- | --- |
+| Playing | Easy with four entries and notes in three squares, 02:38 |
+| All notes | Medium with every note filled in |
+| Hint | The reason, with the square marked |
+| Clash | A 9 that is in the row already, and Check |
+| Solved | Easy, finished in 07:56 |
+| Paused | The grid hidden |
+| New puzzle | The question before a puzzle is replaced |
+| Own puzzle | Ten numbers typed |
+| Difficulty menu | Five levels, the day and one's own |
+| More menu | Notes, colour, again, statistics, help, settings |
+| Colours and lock | Three colours, and 3 locked |
+| Statistics | Numbers of a fixture |
+| How to play | Rules and keys |
+| Settings | All seven |
+
+The states are fixtures for the checker. A new person never sees their numbers, times or entries, and a release cannot be started in one.
+
+## How to change the design
+
+Change `sudoku.html`, look at it, run `python3 design/check_design.py --write`, correct this file and commit the three together. A change of look needs the operator. `python3 design/check_design.py` replays the page and has to pass before and after.
+
+## Licences
+
+Selenium UI is under the SIL Open Font License 1.1, Impossible Symbols and the measures of WinUI under the MIT licence. Their notices go into the archive. The design itself is GPL-3.0-only, like the program.
