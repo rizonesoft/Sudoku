@@ -162,6 +162,12 @@ int im_main(void) {
             for (int i = 0; i < 2; ++i) {
                 system.palette.theme = i ? IM_LIGHT : IM_DARK;
                 appearance(&style, &system, FOLLOW_WINDOWS);
+                static const uint32_t stops[2][3] = {{0xff1f2936, 0xff1b232f, 0xff1a2434},
+                                                     {0xffeef4fa, 0xffeaf0f7, 0xffe6eef8}};
+                static const im_fixed offset[3] = {0, 36045, 65536};
+                for (int j = 0; j < 3; ++j)
+                    if (style.background[j].offset != offset[j] || style.background[j].argb != stops[i][j])
+                        return 61;
                 if (!values(style.colour, ROLE_COUNT))
                     return 10;
             }
