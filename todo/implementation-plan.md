@@ -26,7 +26,7 @@ Sections: 8 | Checklist items: 47
 | [x]    | D01 T01 §4 | Puzzle of the day              | none  | 4     |
 | [x]    | D01 T01 §5 | Entering one's own puzzle      | none  | 4     |
 | [x]    | D01 T01 §6 | Moves, notes and colours       | none  | 8     |
-| [ ]    | D01 T01 §7 | Hints in three steps           | none  | 5     |
+| [x]    | D01 T01 §7 | Hints in three steps           | none  | 5     |
 | [ ]    | D01 T01 §8 | Statistics and the kept puzzle | none  | 8     |
 
 ### Phase 2: Window
@@ -68,6 +68,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 3     |
 
-Progress: 8/27 verified sections, 3 ready to run now.
+Progress: 9/27 verified sections, 2 ready to run now.
 
-Checklist: 49/158 items completed (includes Commit items).
+Checklist: 50/158 items completed (includes Commit items).

@@ -38,7 +38,7 @@ title: "TODO-01 -- Sudoku"
 | 4 | §4 | Puzzle of the day | §3 | [x] |
 | 5 | §5 | Entering one's own puzzle | §3 | [x] |
 | 6 | §6 | Moves, notes and colours | §1 | [x] |
-| 7 | §7 | Hints in three steps | §2, §6 | [ ] |
+| 7 | §7 | Hints in three steps | §2, §6 | [x] |
 | 8 | §8 | Statistics and the kept puzzle | §6, §4 | [ ] |
 | 9 | §9 | Native frames and layouts against the design | -- | [x] |
 | 10 | §10 | Selenium UI and the colours of the contract | §9 | [x] |
@@ -285,9 +285,12 @@ Where, why, what. A hint never gives more than was asked.
 - [x] Write the reason in the words of the contract for each kind of step. Done when: each kind has its sentence and names the right squares. Cheaper substitute: one sentence.
 - [x] Explain steps that only remove notes. Done when: the notes to remove are named and one key removes them. Cheaper substitute: passing over them.
 - [x] Say first when an entry is wrong. Done when: no hint is ever built on a wrong entry. Cheaper substitute: a hint all the same.
-- [ ] Commit: `engine: hints`
+- [x] Commit: `engine: hints`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-17 | §7 | f841cc48347d2150cf6cfa2753d911c1a8572722
+> **Review:** `docs/reviews/d01-t01-s7.json`
 
 ## 8. Statistics and the kept puzzle
 
