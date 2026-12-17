@@ -346,9 +346,14 @@ class Fixture {
                     shell,
                     "-NoProfile",
                     "-Command",
-                    "if (Get-Process -Id "
-                    + ids.replace(" ", ",")
-                    + " -ErrorAction SilentlyContinue) { exit 1 }; exit 0",
+                    # Job teardown can still be completing when the host exits.
+                    # Wait for these exact processes under the shared deadline.
+                    (
+                        f"$ids = {ids.replace(' ', ',')}; "
+                        "foreach ($id in $ids) { "
+                        "$p = Get-Process -Id $id -ErrorAction SilentlyContinue; "
+                        "if ($p) { $p.WaitForExit() } }; exit 0"
+                    ),
                 ],
                 max(0, start + 12 - time.monotonic()),
             )

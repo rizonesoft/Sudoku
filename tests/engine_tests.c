@@ -9,11 +9,15 @@ static int clashes(int a, int b, int c, int d) {
     grid[a] = grid[b] = 3;
     if (c >= 0)
         grid[c] = grid[d] = 3;
+    grid[40] = 7;
+    solve(grid, 0, &result);
+    if (result.status != SOLVE_EXHAUSTED || result.nodes)
+        return 0;
     solve(grid, 1, &result);
-    if (result.status != SOLVE_NONE)
+    if (result.status != SOLVE_NONE || result.nodes != 1)
         return 0;
     for (int i = 0; i < 81; ++i)
-        if (result.clash[i] != (grid[i] != 0))
+        if (result.clash[i] != (i == a || i == b || i == c || i == d))
             return 0;
     return 1;
 }
@@ -36,6 +40,14 @@ int im_main(void) {
     solve(grid, 82, &r);
     if (r.status != SOLVE_EXHAUSTED || r.count != 1 || r.nodes != 82)
         return 4;
+    for (int i = 0; i < 81; ++i) {
+        if (!r.solution[i] || r.solution[i] > 9)
+            return 15;
+        for (int j = 0; j < i; ++j)
+            if (r.solution[i] == r.solution[j] &&
+                (i / 9 == j / 9 || i % 9 == j % 9 || (i / 27 == j / 27 && i % 9 / 3 == j % 9 / 3)))
+                return 16;
+    }
     solve(grid, SOLVE_BUDGET, &r);
     if (r.status != SOLVE_MULTIPLE || r.count != 2)
         return 5;

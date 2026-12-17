@@ -53,6 +53,10 @@ void solve(const uint8_t grid[81], uint32_t budget, SolveResult *r) {
     for (int i = 0; i < 81; ++i)
         if (grid[i] > 9)
             return;
+    if (!budget) {
+        r->status = SOLVE_EXHAUSTED;
+        return;
+    }
     r->status = SOLVE_NONE;
     int conflict = 0;
     for (int i = 0; i < 81; ++i) {
@@ -71,8 +75,10 @@ void solve(const uint8_t grid[81], uint32_t budget, SolveResult *r) {
         board.column[i % 9] |= bit;
         board.box[box(i)] |= bit;
     }
-    if (conflict)
+    if (conflict) {
+        r->nodes = 1;
         return;
+    }
 
     while (r->nodes < budget) {
         ++r->nodes;
