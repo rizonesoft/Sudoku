@@ -60,24 +60,29 @@ static int metrics(void) {
     static Typeface fonts;
     if (!typeface_init(&fonts))
         return 1;
-    if (small.size != 12 || small.line_height != 16 || body.size != 14 || body.line_height != 20 ||
-        heading.size != 18 || heading.line_height != 24 || dialog_heading.size != 20 ||
-        dialog_heading.line_height != 28)
+    if (small.face != REGULAR || body.face != REGULAR || heading.face != SEMIBOLD ||
+        dialog_heading.face != SEMIBOLD || small.size != 12 || small.line_height != 16 || body.size != 14 ||
+        body.line_height != 20 || heading.size != 18 || heading.line_height != 24 ||
+        dialog_heading.size != 20 || dialog_heading.line_height != 28)
         return 2;
     for (int i = 0; i < FACE_COUNT; ++i) {
         im_font *font = &fonts.face[i];
-        uint32_t widths[97];
-        for (int j = 0; j < 97; ++j) {
-            int code = j == 95 ? 183 : j == 96 ? 8230 : j + 32;
-            widths[j] = advance(font, code, IM_ONE, false);
-            if (!widths[j])
-                return 3;
+        static const int sizes[] = {11000, 12000, 12122, 14000, 16000, 18000, 20000, 24244, 25916};
+        for (unsigned k = 0; k < sizeof(sizes) / sizeof(sizes[0]); ++k) {
+            im_fixed size = ((int64_t)sizes[k] * IM_ONE + 500) / 1000;
+            uint32_t widths[98] = {size};
+            for (int j = 0; j < 97; ++j) {
+                int code = j == 95 ? 183 : j == 96 ? 8230 : j + 32;
+                widths[j + 1] = advance(font, code, size, false);
+                if (!widths[j + 1])
+                    return 3;
+            }
+            for (int d = '1'; d <= '9'; ++d)
+                if (advance(font, d, size, true) != advance(font, '0', size, true))
+                    return 4;
+            if (!values(widths, 98))
+                return 5;
         }
-        for (int d = '1'; d <= '9'; ++d)
-            if (advance(font, d, 16 * IM_ONE, true) != advance(font, '0', 16 * IM_ONE, true))
-                return 4;
-        if (!values(widths, 97))
-            return 5;
     }
     return 0;
 }
@@ -112,7 +117,9 @@ int im_main(void) {
         return 8;
     static const char slots[] = "wwthhbbhtwttwwht tttgwwbbbtttwwwttttw bbs";
     const char *slot = slots;
-    for (int i = 0; i < ROLE_COUNT; ++i) {
+    if (style.colour[SELECTED_TEXT] != system.palette.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT])
+        return 55;
+    for (int i = 0; i < SELECTED_TEXT; ++i) {
         while (*slot == ' ')
             ++slot;
         if (!*slot)
@@ -127,11 +134,30 @@ int im_main(void) {
             return 15 + i;
         ++slot;
     }
+    uint32_t test_pixel = 0;
+    im_surface probe = {.pixels = &test_pixel, .width = 1, .height = 1, .stride = 1, .scale = IM_ONE};
+    surface_draw(&probe, &style, true, true);
+    if (test_pixel != system.palette.slot[IM_SLOT_COLOR_WINDOW])
+        return 56;
     if (!im_has_argument(L"--contrast")) {
         system.palette.theme = IM_DARK;
         appearance(&style, &system, USE_LIGHT);
         if (style.palette.theme != IM_LIGHT || style.colour[CYAN] != cyan)
             return 9;
+        system.transparency_enabled = true;
+        appearance(&style, &system, USE_LIGHT);
+        surface_draw(&probe, &style, true, true);
+        if (test_pixel >> 24 != 204)
+            return 57;
+        surface_draw(&probe, &style, false, true);
+        if (test_pixel != style.colour[BASE])
+            return 58;
+        surface_draw(&probe, &style, true, false);
+        if (test_pixel >> 24 != 255 || test_pixel == style.colour[BASE])
+            return 59;
+        surface_draw(&probe, &style, true, true);
+        if (test_pixel >> 24 != 204)
+            return 60;
         if (im_has_argument(L"--palette")) {
             for (int i = 0; i < 2; ++i) {
                 system.palette.theme = i ? IM_LIGHT : IM_DARK;
@@ -150,7 +176,8 @@ int im_main(void) {
     static uint32_t pixels[90 * 132];
     im_surface dst = {.pixels = pixels, .width = 90, .height = 132, .stride = 90, .scale = IM_ONE};
     surface_draw(&dst, &style, !im_has_argument(L"--inactive"), !im_has_argument(L"--refused"));
-    if (im_has_argument(L"--type") && !specimen(&dst, &style))
+    if (im_has_argument(L"--type") &&
+        !surface_foreground(&dst, &style, (im_allocator){allocate, resize, release, NULL}, specimen))
         return 12;
     for (int i = 0; i < 132; ++i)
         if (!values(pixels + 90 * i, 90))

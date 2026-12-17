@@ -32,8 +32,8 @@ The window is the Windows 11 window that Impossible SDK gives every program. Not
 | `sq`        | Square                             | `#222d3a`   | `#fff`      |
 | `ln`        | Line between squares               | `#ffffff1f` | `#cfdce8`   |
 | `blk`       | Line between boxes                 | `#8ba7c3`   | `#7c96b1`   |
-| `peer`      | Row, column and box                | `#6ca2d02b` | `#dcebf8`   |
-| `match`     | Same digit                         | `#3fa9c65c` | `#afd8f7`   |
+| `peer`      | Row, column and box                | `#2c4453` | `#dcebf8`   |
+| `match`     | Same digit                         | `#3d697b` | `#afd8f7`   |
 | `pick`      | Chosen square                      | `#70def9`   | `#0f64bd`   |
 | `warn`      | Clash                              | `#ff9b96`   | `#b3221c`   |
 
@@ -61,6 +61,11 @@ The button that matters most runs from `#ffb267` to `#ff9a3d`, its text is `#231
 | `SurfaceStrokeColorFlyout`        | `#00000033` | `#0000000f` |
 | `SurfaceStrokeColorDefault`       | `#75757566` | `#75757566` |
 | `SmokeFillColorDefault`           | `#0000004d` | `#0000004d` |
+The selected digit uses the following foreground. The dark peer and match fills above are the final sRGB mixes of the chosen square over the ordinary square at 13 and 34 percent, as rendered by the approved page.
+
+| Name | Where | Dark | Light |
+| ---- | ----- | ---- | ----- |
+| `selectedText` | Selected digit | `#0d2636` | `#ffffff` |
 
 The theme follows Windows until the person chooses one. In a Windows contrast theme only system colours are used: text on window, highlight for what is chosen, button colours for keys and buttons, grey text for what is disabled. Nothing may be told by colour alone. A clash is underlined, a colour has the sign ●, ▲ or ■ in the corner of its square.
 

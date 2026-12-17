@@ -43,6 +43,7 @@ typedef enum {
     ACTION_TOP,
     ACTION_BOTTOM,
     ACTION_TEXT,
+    SELECTED_TEXT,
     ROLE_COUNT
 } Role;
 
@@ -67,3 +68,7 @@ typedef struct {
 extern const TextStyle body, small, heading, dialog_heading;
 bool typeface_init(Typeface *fonts);
 im_fixed advance(const im_font *font, uint32_t codepoint, im_fixed size, bool tabular);
+
+/* Draw SDK controls in a premultiplied layer above the surface. */
+bool surface_foreground(im_surface *dest, const Style *style, im_allocator alloc,
+                        bool (*draw)(im_surface *, const Style *));

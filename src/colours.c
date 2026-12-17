@@ -8,7 +8,7 @@ static const struct {
              [KEY2] = {0x0bffffff, 0x8cffffff},       [HOT] = {0x1cffffff, 0x66ffffff},
              [LINE] = {0x17ffffff, 0x170b2540},       [SQUARE] = {0xff222d3a, 0xffffffff},
              [GRID_LINE] = {0x1fffffff, 0xffcfdce8},  [BLOCK] = {0xff8ba7c3, 0xff7c96b1},
-             [PEER] = {0x2b6ca2d0, 0xffdcebf8},       [MATCH] = {0x5c3fa9c6, 0xffafd8f7},
+             [PEER] = {0xff2c4453, 0xffdcebf8},       [MATCH] = {0xff3d697b, 0xffafd8f7},
              [PICK] = {0xff70def9, 0xff0f64bd},       [WARN] = {0xffff9b96, 0xffb3221c}};
 
 static const enum im_brush_id resources[] = {
@@ -25,6 +25,8 @@ static const enum im_brush_id resources[] = {
 
 static enum im_color_slot contrast(Role role) {
     switch (role) {
+    case SELECTED_TEXT:
+        return IM_SLOT_COLOR_HIGHLIGHT_TEXT;
     case DISABLED:
         return IM_SLOT_COLOR_GRAY_TEXT;
     case KEY:
@@ -80,6 +82,7 @@ void appearance(Style *s, const im_appearance *system, Preference preference) {
     s->colour[ACTION_TOP] = 0xffffb267;
     s->colour[ACTION_BOTTOM] = 0xffff9a3d;
     s->colour[ACTION_TEXT] = 0xff231504;
+    s->colour[SELECTED_TEXT] = light ? 0xffffffff : 0xff0d2636;
     s->background[0] = (im_gradient_stop){0, light ? 0xffeef4fa : 0xff1f2936};
     s->background[1] = (im_gradient_stop){(55 * IM_ONE + 50) / 100, light ? 0xffeaf0f7 : 0xff1b232f};
     s->background[2] = (im_gradient_stop){IM_ONE, light ? 0xffe6eef8 : 0xff1a2434};
