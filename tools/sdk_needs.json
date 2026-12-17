@@ -40,5 +40,11 @@
       "D07 T01 §8",
       "D07 T01 §9"
     ]
+  },
+  "storage": {
+    "what": "per-user storage, guarded replacement and recovery",
+    "sections": [
+      "D07 T01 §23"
+    ]
   }
 }

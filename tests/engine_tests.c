@@ -7,6 +7,7 @@
 #include "daily.h"
 #include "own.h"
 #include "hint.h"
+#include "store.h"
 
 static int clashes(int a, int b, int c, int d) {
     uint8_t grid[81] = {0};
@@ -258,6 +259,22 @@ int im_main(void) {
     }
     if (!g.board.solved)
         return 83;
+    static Save save, loaded, scratch;
+    static uint8_t bytes[SAVE_MAX];
+    size_t length;
+    save.game = g;
+    save.level = HARD;
+    save.seed = 738945;
+    if (store_credit(&save, date) != CREDITED || save.stats[HARD].solved != 1 || save.stats[HARD].clean)
+        return 90;
+    if (store_encode(&save, bytes, sizeof(bytes), &length) != STORE_OK ||
+        store_decode(bytes, length, &loaded, &scratch) != STORE_OK)
+        return 91;
+    if (!loaded.game.hint_used || store_credit(&loaded, date) != NO_CREDIT)
+        return 92;
+    bytes[length - 1] ^= 1;
+    if (store_decode(bytes, length, &loaded, &scratch) != STORE_DAMAGED)
+        return 93;
     int rc = techniques();
     return rc ? rc : generation();
 }

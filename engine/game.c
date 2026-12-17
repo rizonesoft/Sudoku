@@ -92,6 +92,7 @@ static Move travel(Game *g, int redo, uint64_t now) {
     unsigned n = redo ? g->cursor : g->cursor - 1;
     Position *slot = &g->history[(g->head + n) % HISTORY];
     game_tick(g, now);
+    g->started = 1;
     Position old = g->board;
     g->board = *slot;
     *slot = old;
@@ -200,4 +201,50 @@ void game_commit(Game *g, Position next, uint64_t now) {
     g->history[(g->head + g->cursor) % HISTORY] = g->board;
     g->used = ++g->cursor;
     g->board = next;
+}
+
+int game_transition(const Game *g, const Position *a, const Position *b) {
+    int digit = -1, colour = -1, note = -1, count = 0;
+    for (int i = 0; i < 81; i++) {
+        if (a->grid[i] != b->grid[i])
+            digit = i;
+        if (a->colour[i] != b->colour[i])
+            colour = i;
+        if (a->notes[i] != b->notes[i]) {
+            note = i;
+            count++;
+        }
+    }
+    Position next = *a;
+    Action action;
+    unsigned value = 0;
+    if (colour >= 0) {
+        action = COLOUR;
+        next.selected = colour;
+    } else if (a->solved)
+        return 0;
+    else if (digit >= 0) {
+        value = b->grid[digit];
+        action = value ? PLACE : ERASE;
+        next.selected = digit;
+    } else if (count == 1 && !(b->notes[note] & ~a->notes[note])) {
+        action = REMOVE_NOTES;
+        value = a->notes[note] ^ b->notes[note];
+        next.selected = note;
+    } else if (count == 1 && !(a->notes[note] & ~b->notes[note]) &&
+               !((a->notes[note] ^ b->notes[note]) & ((a->notes[note] ^ b->notes[note]) - 1))) {
+        action = NOTE;
+        for (value = 1; value < 9; value++)
+            if ((1u << value) == (unsigned)(a->notes[note] ^ b->notes[note]))
+                break;
+        next.selected = note;
+    } else
+        action = FILL;
+    if (apply(g, &next, action, value) != CHANGED)
+        return 0;
+    for (int i = 0; i < 81; i++)
+        if (next.grid[i] != b->grid[i] || next.colour[i] != b->colour[i] || next.notes[i] != b->notes[i] ||
+            next.excluded[i] != b->excluded[i])
+            return 0;
+    return 1;
 }

@@ -24,7 +24,8 @@
     "dialog",
     "settings",
     "scroll",
-    "uia"
+    "uia",
+    "storage"
   ],
   "probes": {
     "windows-host": [
@@ -66,6 +67,11 @@
       "python3",
       "tools/sdk_ready.py",
       "uia"
+    ],
+    "storage": [
+      "python3",
+      "tools/sdk_ready.py",
+      "storage"
     ]
   }
 }

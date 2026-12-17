@@ -1,0 +1,350 @@
+"""Proof for the system-independent save format and statistics."""
+
+import ctypes as c
+import random
+import sys
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+from test_daily import Date, Streak
+from test_game import COLOUR, ERASE, FILL, PLACE, REDO, UNDO, Game
+from test_hint import Hint
+from test_make import Puzzle, Work
+
+from tools.make_hard import library
+
+
+class Stats(c.Structure):
+    _fields_ = [(k, c.c_uint64) for k in ("solved", "clean", "best", "total")]
+
+
+class Preferences(c.Structure):
+    _fields_ = [
+        (k, c.c_uint8)
+        for k in ("theme", "clashes", "same", "peers", "remaining", "timer")
+    ] + [
+        ("x", c.c_int32),
+        ("y", c.c_int32),
+        ("width", c.c_uint32),
+        ("height", c.c_uint32),
+    ]
+
+
+class Save(c.Structure):
+    _fields_ = [
+        ("game", Game),
+        ("stats", Stats * 5),
+        ("prefs", Preferences),
+        ("streak", Streak),
+        ("selected", Date),
+        ("opened", Date),
+        ("seed", c.c_uint32),
+        ("origin", c.c_uint8),
+        ("level", c.c_uint8),
+        ("credited", c.c_uint8),
+        ("minor", c.c_uint8),
+        ("extra_size", c.c_uint32),
+        ("extra", c.c_uint8 * 16384),
+    ]
+
+
+def seal(data):
+    data[8:12] = len(data).to_bytes(4, "little")
+    data[12:16] = zlib.crc32(data[:12] + data[16:]).to_bytes(4, "little")
+    return bytes(data)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "host C compiler")
+class Storage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.lib = library(folder.name, "store", *sorted((ROOT / "engine").glob("*.c")))
+        cls.lib.game_edit.argtypes = [c.POINTER(Game), c.c_int, c.c_uint, c.c_uint64]
+        cls.lib.store_decode.argtypes = [
+            c.c_char_p,
+            c.c_size_t,
+            c.POINTER(Save),
+            c.POINTER(Save),
+        ]
+
+    def setUp(self):
+        self.s = Save()
+        self.tmp = Save()
+        self.loaded = Save()
+        self.data = c.create_string_buffer(524288)
+        self.today = Date(2024, 2, 29)
+        self.puzzle(0, 0)
+
+    def puzzle(self, level, seed):
+        p = Puzzle()
+        self.assertEqual(
+            self.lib.make(seed, level, Work(512, 100000, 8192, 729), c.byref(p)), 0
+        )
+        self.assertEqual(self.lib.game_init(c.byref(self.s.game), p.grid), 2)
+        self.s.seed = seed
+        self.s.level = level
+        self.s.credited = 0
+
+    def encode(self, s):
+        n = c.c_size_t()
+        self.assertEqual(
+            self.lib.store_encode(c.byref(s), self.data, len(self.data), c.byref(n)), 0
+        )
+        return self.data.raw[: n.value]
+
+    def decode(self, raw, n=None):
+        return self.lib.store_decode(
+            raw, len(raw) if n is None else n, c.byref(self.loaded), c.byref(self.tmp)
+        )
+
+    def restore(self):
+        raw = self.encode(self.s)
+        self.assertEqual(self.decode(raw), 0)
+        self.assertEqual(self.encode(self.loaded), raw)
+        self.s, self.loaded = self.loaded, self.s
+
+    def finish(self, elapsed):
+        g = self.s.game
+        for i in range(81):
+            if not g.board.grid[i]:
+                g.board.selected = i
+                self.lib.game_edit(
+                    c.byref(g),
+                    PLACE,
+                    g.answer[i],
+                    elapsed if i == max(j for j in range(81) if not g.clues[j]) else 0,
+                )
+        self.assertTrue(g.board.solved)
+        self.assertEqual(g.elapsed, elapsed)
+
+    def credit(self):
+        return self.lib.store_credit(c.byref(self.s), self.today)
+
+    def test_statistics(self):
+        avg = c.c_uint64()
+        times = [[] for _ in range(5)]
+        clean = [0] * 5
+        for stats in self.s.stats:
+            self.assertFalse(self.lib.store_average(c.byref(stats), c.byref(avg)))
+        for n in range(500):
+            level = n % 5
+            self.puzzle(level, 100 + n)
+            ms = (n * 3141) % 71111
+            g = self.s.game
+            if n % 3 == 0:
+                self.lib.game_edit(c.byref(g), FILL, 0, 0)
+            if n % 7 == 0:
+                self.assertEqual(
+                    self.lib.hint_start(c.byref(g), c.byref(Hint()), 8192), 1
+                )
+                if n == 0:
+                    self.restore()
+            else:
+                clean[level] += 1
+                if n % 4 == 0:
+                    i = next(i for i in range(81) if not g.clues[i])
+                    g.board.selected = i
+                    self.lib.game_edit(c.byref(g), PLACE, g.answer[i] % 9 + 1, 0)
+                    self.assertEqual(
+                        self.lib.hint_start(c.byref(g), c.byref(Hint()), 8192), 6
+                    )
+                    self.lib.game_edit(c.byref(g), UNDO, 0, 0)
+            self.finish(ms)
+            self.assertEqual(self.credit(), 1)
+            if n % 17 == 0:
+                self.restore()
+            self.assertEqual(self.credit(), 0)
+            g = self.s.game
+            self.lib.game_edit(c.byref(g), UNDO, 0, ms)
+            self.lib.game_edit(c.byref(g), REDO, 0, ms)
+            self.assertEqual(self.credit(), 0)
+            times[level].append(ms)
+            s = self.s.stats[level]
+            self.assertTrue(self.lib.store_average(c.byref(s), c.byref(avg)))
+            self.assertEqual(
+                (s.solved, s.clean, s.best, s.total, avg.value),
+                (
+                    len(times[level]),
+                    clean[level],
+                    min(times[level]),
+                    sum(times[level]),
+                    sum(times[level]) // len(times[level]),
+                ),
+            )
+
+    def test_daily(self):
+        self.s.origin = 2
+        self.s.streak = Streak(738944, 4)
+        for opened, now, count in [
+            (Date(2024, 3, 1), self.today, 4),
+            (self.today, Date(2024, 3, 1), 4),
+            (self.today, self.today, 5),
+        ]:
+            self.puzzle(2, 738945)
+            self.s.selected = Date(2024, 2, 29)
+            self.s.opened = opened
+            self.finish(1000)
+            self.restore()
+            self.today = now
+            self.assertEqual(self.credit(), 1)
+            self.restore()
+            self.assertEqual(self.credit(), 0)
+            self.assertEqual(self.s.streak.count, count)
+        self.assertEqual(self.s.stats[2].solved, 3)
+        self.puzzle(4, 738947)
+        self.s.selected = self.s.opened = self.today = Date(2024, 3, 2)
+        self.finish(100)
+        self.assertEqual(self.credit(), 1)
+        self.restore()
+        self.assertEqual((self.s.streak.last, self.s.streak.count), (738947, 1))
+
+    def test_bytes(self):
+        raw = self.encode(self.s)
+        self.assertEqual(raw, seal(bytearray(raw)))
+        self.assertEqual(self.decode(raw), 0)
+        before = bytes(self.loaded)
+        for i in range(len(raw)):
+            self.assertEqual(self.decode(raw, i), 2)
+        rng = random.Random(811)
+        for n in range(100000):
+            data = rng.randbytes(rng.randrange(2048))
+            if n % 3 == 0:
+                data = seal(bytearray(raw[:16] + data))
+            self.assertNotEqual(self.decode(data), 0)
+        for at in range(len(raw)):
+            bad = bytearray(raw)
+            bad[at] ^= 1
+            self.assertNotEqual(self.decode(bytes(bad)), 0)
+        for at in [
+            16,
+            17,
+            18,
+            19,
+            23,
+            31,
+            39,
+            69,
+            229,
+            230,
+            231,
+            312,
+            314,
+            316,
+            317,
+            318,
+            319,
+            321,
+            323,
+        ]:
+            bad = bytearray(raw)
+            bad[at] = 255
+            self.assertEqual(self.decode(seal(bad)), 2, at)
+        self.assertEqual(bytes(self.loaded), before)
+        huge = bytearray(raw + bytes(524288))
+        self.assertEqual(self.decode(bytes(huge)), 2)
+        huge[4] = 2
+        self.assertEqual(self.decode(bytes(huge)), 3)
+        self.assertEqual(self.decode(bytes(huge[:16])), 3)
+
+    def test_unknown(self):
+        ext = b"XY\x03\x00abcZZ\x02\x00\x00\xff"
+        raw = bytearray(self.encode(self.s) + ext)
+        raw[5] = 7
+        self.assertEqual(self.decode(seal(raw)), 0)
+        self.lib.game_edit(c.byref(self.loaded.game), COLOUR, 0, 1)
+        updated = self.encode(self.loaded)
+        self.assertEqual(updated[5], 7)
+        self.assertEqual(updated[-len(ext) :], ext)
+        self.assertEqual(self.decode(updated), 0)
+        self.assertEqual(self.decode(seal(bytearray(updated[:-1]))), 2)
+
+    def test_bad_history(self):
+        self.lib.game_edit(c.byref(self.s.game), COLOUR, 0, 1)
+        raw = bytearray(self.encode(self.s))
+        raw[804 + 3 + 6] = 2
+        self.assertEqual(self.decode(seal(raw)), 2)
+
+    def test_bad_weekday(self):
+        self.s.origin = 2
+        self.puzzle(0, 738945)
+        self.s.selected = self.s.opened = self.today
+        length = c.c_size_t()
+        self.assertEqual(
+            self.lib.store_encode(
+                c.byref(self.s), self.data, len(self.data), c.byref(length)
+            ),
+            1,
+        )
+
+    def test_history(self):
+        self.s.prefs = Preferences(2, 1, 0, 1, 1, 1, -800, 88, 550, 733)
+        g = self.s.game
+        g.auto = 1
+        for n in range(1010):
+            g.board.selected = n % 81
+            self.lib.game_edit(c.byref(g), COLOUR, 0, n)
+        for _ in range(7):
+            self.lib.game_edit(c.byref(g), UNDO, 0, 1010)
+        self.restore()
+        loaded = self.s.game
+        self.assertEqual((loaded.last, loaded.started, loaded.elapsed), (0, 0, 1010))
+        for a in [REDO, REDO, UNDO, FILL, REDO]:
+            self.assertEqual(
+                self.lib.game_edit(c.byref(loaded), a, 0, 9000),
+                self.lib.game_edit(c.byref(g), a, 0, 1010),
+            )
+            self.assertEqual(bytes(loaded.board), bytes(g.board))
+            self.assertTrue(loaded.started)
+        self.assertEqual(loaded.elapsed, 1010)
+        self.lib.game_tick(c.byref(loaded), 9100)
+        self.assertEqual(loaded.elapsed, 1110)
+
+    def test_restart(self):
+        self.puzzle(4, 2)
+        h = Hint()
+        for n in range(729):
+            g = c.byref(self.s.game)
+            self.assertEqual(self.lib.hint_start(g, c.byref(h), 8192), 1)
+            self.lib.hint_next(g, c.byref(h))
+            kind = self.lib.hint_next(g, c.byref(h))
+            self.assertEqual(self.lib.hint_apply(g, c.byref(h), n), 5)
+            if kind == 4:
+                break
+        self.assertEqual(kind, 4)
+        g = self.s.game
+        g.board.selected = next(
+            i for i in range(81) if not g.clues[i] and g.board.grid[i]
+        )
+        self.lib.game_edit(c.byref(g), ERASE, 0, n + 1)
+        self.lib.game_edit(c.byref(g), UNDO, 0, n + 2)
+        self.restore()
+        texts = []
+        for g in [self.s.game, self.loaded.game]:
+            self.assertEqual(self.lib.hint_start(c.byref(g), c.byref(h), 8192), 1)
+            self.lib.hint_next(c.byref(g), c.byref(h))
+            texts.append(h.text)
+        self.assertEqual(texts[0], texts[1])
+        self.assertTrue(self.s.game.hint_used)
+
+        g = self.s.game
+        for i in range(81):
+            if not g.board.grid[i]:
+                g.board.selected = i
+                self.lib.game_edit(c.byref(g), PLACE, g.answer[i], 500)
+        self.assertEqual(self.credit(), 1)
+        self.restore()
+        self.assertTrue(self.s.game.hint_used)
+        self.assertTrue(self.s.credited)
+        self.puzzle(4, 2)
+        self.assertFalse(self.s.game.hint_used)
+        self.assertFalse(self.s.credited)
+        self.finish(500)
+        self.assertEqual(self.credit(), 1)
+        self.assertEqual((self.s.stats[4].solved, self.s.stats[4].clean), (2, 1))
