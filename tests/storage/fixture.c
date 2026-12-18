@@ -71,6 +71,10 @@ int im_main(void) {
     im_file_test_reset();
     if (im_equal(mode, "retry-open"))
         im_file_test_fail_next(fault, 0);
+    if (im_equal(mode, "startup")) {
+        report(save_startup(&file, seed));
+        return 0;
+    }
     SaveResult opened = save_open(&file, seed);
     report(opened);
     if (im_equal(mode, "open"))
@@ -82,6 +86,14 @@ int im_main(void) {
                 return 3;
             report(save_open(&file, seed));
         }
+        return 0;
+    }
+    if (im_equal(mode, "snapshot")) {
+        static uint8_t data[SAVE_MAX];
+        size_t length;
+        if (store_encode(&file.current, data, sizeof data, &length) != STORE_OK ||
+            im_write("snapshot", data, length, false, "reader") != IM_OK)
+            return 13;
         return 0;
     }
     if (im_equal(mode, "play")) {

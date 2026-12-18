@@ -19,6 +19,7 @@ SolveStatus game_resume(Game *g, const uint8_t clues[81], unsigned hint_used) {
     }
     g->hint_used = hint_used;
     g->board.selected = 0;
+    g->truncated = 0;
     g->head = g->cursor = g->used = 0;
     g->elapsed = g->last = 0;
     g->paused = g->started = g->auto_check = 0;
@@ -195,6 +196,7 @@ void game_commit(Game *g, Position next, uint64_t now) {
     game_tick(g, now);
     g->started = 1;
     if (g->cursor == HISTORY) {
+        g->truncated = 1;
         g->head = (g->head + 1) % HISTORY;
         --g->cursor;
     }

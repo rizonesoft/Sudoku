@@ -34,6 +34,13 @@ class SdkReady(unittest.TestCase):
             files["todo/implementation-plan.md"] = pending
             self.assertTrue(sdk_ready.pinned_missing(NEED, pin))
 
+    def test_recovery_requires_all_sdk_capabilities(self):
+        need = {"sections": [], "symbols": {"file.h": ["observer", "full"], "window.h": ["close"]}}
+        files = {"todo/implementation-plan.md": "plan", "file.h": "observer full", "window.h": "close"}
+        self.assertFalse(sdk_ready.missing(need, files.get))
+        files["file.h"] = "observer"
+        self.assertEqual(sdk_ready.missing(need, files.get), ["file.h full"])
+
     def test_a_failed_fetch_is_tried_again(self):
         with tempfile.TemporaryDirectory() as folder:
             mark = Path(folder) / "build/sdk-fetched"

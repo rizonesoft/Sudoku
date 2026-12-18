@@ -22,6 +22,8 @@ typedef struct {
     unsigned notices;
 } SaveFile;
 SaveResult save_open(SaveFile *file, uint32_t fresh_seed);
+/* Retry a transient startup read without ever publishing over it. */
+SaveResult save_startup(SaveFile *file, uint32_t fresh_seed);
 SaveResult save_publish(SaveFile *file);
 bool save_take_notice(SaveFile *file);
 

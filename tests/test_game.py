@@ -54,6 +54,7 @@ class Game(c.Structure):
         ("paused", c.c_uint8),
         ("auto", c.c_uint8),
         ("hint_used", c.c_uint8),
+        ("truncated", c.c_uint8),
     ]
 
 

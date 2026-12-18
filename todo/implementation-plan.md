@@ -18,16 +18,16 @@ Sections: 1 | Checklist items: 6
 
 Sections: 8 | Checklist items: 47
 
-| Status | Reference  | Deliverable                    | Needs   | Items |
-| ------ | ---------- | ------------------------------ | ------- | ----- |
-| [x]    | D01 T01 §1 | Solver                         | none    | 5     |
-| [x]    | D01 T01 §2 | Human techniques               | none    | 7     |
-| [x]    | D01 T01 §3 | Generator and five levels      | none    | 6     |
-| [x]    | D01 T01 §4 | Puzzle of the day              | none    | 4     |
-| [x]    | D01 T01 §5 | Entering one's own puzzle      | none    | 4     |
-| [x]    | D01 T01 §6 | Moves, notes and colours       | none    | 8     |
-| [x]    | D01 T01 §7 | Hints in three steps           | none    | 5     |
-| [ ]    | D01 T01 §8 | Statistics and the kept puzzle | storage | 8     |
+| Status | Reference  | Deliverable                    | Needs             | Items |
+| ------ | ---------- | ------------------------------ | ----------------- | ----- |
+| [x]    | D01 T01 §1 | Solver                         | none              | 5     |
+| [x]    | D01 T01 §2 | Human techniques               | none              | 7     |
+| [x]    | D01 T01 §3 | Generator and five levels      | none              | 6     |
+| [x]    | D01 T01 §4 | Puzzle of the day              | none              | 4     |
+| [x]    | D01 T01 §5 | Entering one's own puzzle      | none              | 4     |
+| [x]    | D01 T01 §6 | Moves, notes and colours       | none              | 8     |
+| [x]    | D01 T01 §7 | Hints in three steps           | none              | 5     |
+| [ ]    | D01 T01 §8 | Statistics and the kept puzzle | storage, recovery | 8     |
 
 ### Phase 2: Window
 
@@ -70,4 +70,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 9/27 verified sections, 2 ready to run now.
 
-Checklist: 60/159 items completed (includes Commit items).
+Checklist: 59/159 items completed (includes Commit items).

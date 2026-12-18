@@ -29,9 +29,16 @@ typedef struct {
 } Save;
 typedef enum { STORE_OK, STORE_INVALID, STORE_DAMAGED, STORE_FUTURE, STORE_SHORT } StoreStatus;
 
+/* Reset affects aggregates only. Only a confirmed restart begins a new session. */
+void store_reset_stats(Save *save);
+int store_restart(Save *save, int confirmed);
 Credit store_credit(Save *save, Date today);
 int store_average(const Statistics *stats, uint64_t *milliseconds);
 StoreStatus store_header(const uint8_t *data, size_t length);
 StoreStatus store_encode(const Save *save, uint8_t *data, size_t capacity, size_t *length);
+/* Only pass an unchanged successful store_decode result from the same guarded transaction.
+   This avoids repeating generation for the same puzzle. All mutable fields are checked anew. */
+StoreStatus store_encode_replacing(const Save *save, const Save *verified, uint8_t *data, size_t capacity,
+                                   size_t *length);
 /* Supply disjoint buffers. Only scratch changes on refusal. */
 StoreStatus store_decode(const uint8_t *data, size_t length, Save *out, Save *scratch);

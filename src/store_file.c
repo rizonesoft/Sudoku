@@ -1,5 +1,6 @@
 #include "store_file.h"
 #include <impossible/text.h>
+#include <impossible/thread.h>
 
 static im_result acquire(im_file_lock **lock) {
     char *folder = NULL;
@@ -125,7 +126,9 @@ static SaveResult transaction(SaveFile *f, im_file_lock *lock, uint32_t seed, Sa
         return SAVE_RETRY;
     }
     size_t length;
-    if (store_encode(&f->current, bytes, SAVE_MAX, &length) != STORE_OK) {
+    const Save *verified = status == STORE_OK ? disk : NULL;
+    if (store_encode_replacing(&f->current, verified, bytes, SAVE_MAX, &length) != STORE_OK) {
+        f->error = IM_INVALID;
         im_free(bytes);
         return SAVE_BAD_STATE;
     }
@@ -158,6 +161,15 @@ SaveResult save_open(SaveFile *f, uint32_t seed) {
         return SAVE_BAD_STATE;
     return run(f, seed);
 }
+SaveResult save_startup(SaveFile *f, uint32_t seed) {
+    SaveResult result = save_open(f, seed);
+    for (unsigned attempt = 0; result == SAVE_RETRY && attempt < 3; attempt++) {
+        im_thread_sleep_ms(100u << attempt);
+        result = save_open(f, seed);
+    }
+    return result;
+}
+
 SaveResult save_publish(SaveFile *f) {
     if (!f || !f->ready)
         return SAVE_BAD_STATE;

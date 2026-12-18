@@ -86,4 +86,4 @@ class FileStorage(unittest.TestCase):
             result = subprocess.run(
                 command, check=True, stdout=subprocess.PIPE, text=True
             )
-            self.assertEqual(result.stdout.strip(), "Passed 16 Windows storage tests")
+            self.assertEqual(result.stdout.strip(), "Passed 17 Windows storage tests")

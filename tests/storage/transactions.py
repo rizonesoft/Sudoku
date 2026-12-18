@@ -279,6 +279,21 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), original)
         self.assertEqual(self.finish(p)[0][0], RESTORED)
 
+    def test_startup_recovery(self):
+        import _winapi
+
+        self.call("save")
+        original = self.path.read_bytes()
+        handle = _winapi.CreateFile(str(self.path) + ".lock", 0x40000000, 0, 0, 3, 0, 0)
+        try:
+            p = self.start("startup")
+            time.sleep(2.4)
+            self.assertIsNone(p.poll())
+        finally:
+            _winapi.CloseHandle(handle)
+        self.assertEqual(self.finish(p)[0][:4], [RESTORED, 0, 1, 0])
+        self.assertEqual(self.path.read_bytes(), original)
+
     def test_lock_timeout(self):
         import _winapi
 
@@ -338,8 +353,9 @@ class Transactions(unittest.TestCase):
             self.assertEqual(self.read(p)[0], RESTORED)
         for p in writers:
             p.stdin.close()
-        reader = self.call("open")[0]
+        reader = self.call("snapshot")[0]
         self.assertEqual(reader[0], RESTORED)
+        self.assertIn((self.root / "snapshot").read_bytes(), expected)
         for p in writers:
             self.assertEqual(self.finish(p)[0][0], WRITTEN)
         self.assertIn(self.path.read_bytes(), expected)
@@ -350,7 +366,7 @@ if __name__ == "__main__":
     if (
         not result.wasSuccessful()
         or result.skipped
-        or (len(sys.argv) == 1 and result.testsRun != 16)
+        or (len(sys.argv) == 1 and result.testsRun != 17)
     ):
         sys.exit(1)
     print(f"Passed {result.testsRun} Windows storage tests")

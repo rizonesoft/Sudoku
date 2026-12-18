@@ -14,7 +14,7 @@ typedef struct {
     uint8_t clues[81], answer[81];
     unsigned head, cursor, used;
     uint64_t elapsed, last;
-    uint8_t started, paused, auto_check, hint_used;
+    uint8_t started, paused, auto_check, hint_used, truncated;
 } Game;
 
 typedef enum { PLACE, NOTE, ERASE, COLOUR, FILL, UNDO, REDO, REMOVE_NOTES } Action;

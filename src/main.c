@@ -48,7 +48,7 @@ int im_main(void) {
     im_args_free(argv);
     if (argc != 1)
         return 2;
-    save_open(&file, (uint32_t)now());
+    save_startup(&file, (uint32_t)now());
     if (!file.ready || !view_init(&view, &file.current.game))
         return 1;
     view.title = file.current.origin == DAILY_PUZZLE ? LEVELS

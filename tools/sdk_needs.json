@@ -47,6 +47,14 @@
       "D07 T01 §23"
     ]
   },
+  "recovery": {
+    "what": "close veto and synchronous test observations of file operations with a separate disk-full fault",
+    "sections": [],
+    "symbols": {
+      "include/impossible/window.h": ["on_close"],
+      "include/impossible/file_test.h": ["im_file_test_set_observer", "IM_FILE_FAULT_DISK_FULL"]
+    }
+  },
   "toolbar": {
     "what": "window activation and SDK tooltips",
     "sections": [

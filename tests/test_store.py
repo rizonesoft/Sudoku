@@ -190,8 +190,8 @@ class Storage(unittest.TestCase):
             self.puzzle(2, 738945)
             self.s.selected = Date(2024, 2, 29)
             self.s.opened = opened
-            self.finish(1000)
             self.restore()
+            self.finish(1000)
             self.today = now
             self.assertEqual(self.credit(), 1)
             self.restore()
@@ -206,9 +206,44 @@ class Storage(unittest.TestCase):
         self.assertEqual((self.s.streak.last, self.s.streak.count), (738947, 1))
 
     def test_impossible_credit(self):
-        self.s.credited = 1
+        self.finish(100)
+        self.assertEqual(self.credit(), 1)
+        raw = bytearray(self.encode(self.s))
+        raw[18] = 0
+        self.assertEqual(self.decode(seal(raw)), 2)
+
+    def test_reset_keeps_credit(self):
+        self.finish(100)
+        self.assertEqual(self.credit(), 1)
+        self.lib.store_reset_stats(c.byref(self.s))
+        self.restore()
+        self.assertEqual(self.credit(), 0)
+        self.assertEqual(self.s.stats[0].solved, 0)
+
+    def test_fabricated_progress(self):
+        raw = bytearray(self.encode(self.s))
+        raw[230] = 1
+        i = next(i for i in range(81) if not self.s.game.clues[i])
+        raw[322 + 6*i] = 1 << (1 if self.s.game.answer[i] != 1 else 2)
+        self.assertEqual(self.decode(seal(raw)), 2)
+
+    def test_replacement_identity(self):
+        self.restore()
         n = c.c_size_t()
-        self.assertEqual(self.lib.store_encode(c.byref(self.s), self.data, len(self.data), c.byref(n)), 1)
+
+        def encode():
+            return self.lib.store_encode_replacing(
+                c.byref(self.s), c.byref(self.loaded), self.data, len(self.data), c.byref(n)
+            )
+
+        self.assertEqual(encode(), 0)
+        self.s.seed += 1
+        self.assertEqual(encode(), 1)
+        self.s.seed -= 1
+        self.s.game.answer[0] = 0
+        self.assertEqual(encode(), 1)
+        self.puzzle(1, 1)
+        self.assertEqual(encode(), 0)
 
     def test_bytes(self):
         raw = self.encode(self.s)
@@ -347,7 +382,10 @@ class Storage(unittest.TestCase):
         self.restore()
         self.assertTrue(self.s.game.hint_used)
         self.assertTrue(self.s.credited)
-        self.puzzle(4, 2)
+        before = bytes(self.s)
+        self.assertFalse(self.lib.store_restart(c.byref(self.s), 0))
+        self.assertEqual(bytes(self.s), before)
+        self.assertTrue(self.lib.store_restart(c.byref(self.s), 1))
         self.assertFalse(self.s.game.hint_used)
         self.assertFalse(self.s.credited)
         self.finish(500)

@@ -45,6 +45,25 @@ static int identity(const Save *s, OwnResult *own) {
     return 1;
 }
 
+void store_reset_stats(Save *s) {
+    if (!s)
+        return;
+    for (int i = 0; i < LEVELS; i++)
+        s->stats[i] = (Statistics){0};
+    s->streak = (Streak){0};
+}
+
+int store_restart(Save *s, int confirmed) {
+    if (!s || confirmed != 1)
+        return 0;
+    uint8_t auto_check = s->game.auto_check;
+    if (game_init(&s->game, s->game.clues) != SOLVE_UNIQUE)
+        return 0;
+    s->game.auto_check = auto_check;
+    s->credited = 0;
+    return 1;
+}
+
 Credit store_credit(Save *s, Date today) {
     if (!s || s->level >= LEVELS || s->credited > 1 || s->game.hint_used > 1)
         return CREDIT_INVALID;
@@ -133,10 +152,25 @@ static int transition(const Game *g, const Position *a, const Position *b, const
     return 1;
 }
 
-static int valid(const Save *s, OwnResult *own) {
+static int same_date(Date a, Date b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+}
+
+static int same_puzzle(const Save *s, const Save *verified) {
+    if (!verified || s->origin != verified->origin || s->level != verified->level ||
+        s->seed != verified->seed || !same_date(s->opened, verified->opened) ||
+        !same_date(s->selected, verified->selected))
+        return 0;
+    for (int i = 0; i < 81; i++)
+        if (s->game.clues[i] != verified->game.clues[i])
+            return 0;
+    return 1;
+}
+
+static int valid(const Save *s, OwnResult *own, const Save *verified) {
     const Game *g = &s->game;
     const Preferences *p = &s->prefs;
-    if (s->level >= LEVELS || (s->credited && !s->stats[s->level].solved) ||
+    if ((g->board.solved && !s->credited) || g->truncated > 1 || (g->truncated && !g->used) ||
         g->head >= HISTORY || g->cursor > g->used || g->used > HISTORY || g->hint_used > 1 ||
         g->auto_check > 1 || s->credited > 1 || p->theme > 2 || p->clashes > 1 || p->same > 1 ||
         p->peers > 1 || p->remaining > 1 || p->timer > 1 || p->height > 65535 || p->width > 65535 ||
@@ -146,9 +180,12 @@ static int valid(const Save *s, OwnResult *own) {
     for (int i = 0; i < LEVELS; i++)
         if (!stats_valid(&s->stats[i]))
             return 0;
-    if (!identity(s, own) || !valid_position(g, &g->board, own->solution))
+    if (same_puzzle(s, verified)) {
+        for (int i = 0; i < 81; i++)
+            own->solution[i] = verified->game.answer[i];
+    } else if (!identity(s, own))
         return 0;
-    return 1;
+    return valid_position(g, &g->board, own->solution);
 }
 
 static int history_valid(const Game *g) {
@@ -158,6 +195,11 @@ static int history_valid(const Game *g) {
         const Position *p = i == g->cursor ? &g->board : &g->history[(g->head + index) % HISTORY];
         if (!valid_position(g, p, g->answer))
             return 0;
+        if (!previous && !g->truncated) {
+            for (int j = 0; j < 81; j++)
+                if (p->excluded[j] || p->grid[j] != g->clues[j] || p->colour[j] || p->notes[j])
+                    return 0;
+        }
         if (previous && !transition(g, previous, p, g->answer))
             return 0;
         previous = p;
@@ -270,7 +312,14 @@ static void payload(Stream *io, const Save *src, Save *dst) {
     for (int i = 0; i < 81; i++)
         FIELD(1, game.clues[i]);
     FIELD(2, game.cursor);
-    FIELD(2, game.used);
+    /* A branch after wrap can retain fewer than HISTORY moves. Distinguish
+       its oldest snapshot from the initial puzzle even after a reload. */
+    if (io->in) {
+        unsigned count = field(io, 2, 0);
+        dst->game.truncated = count >> 15;
+        dst->game.used = count & 0x7fff;
+    } else
+        field(io, 2, src->game.used | ((unsigned)src->game.truncated << 15));
     const Save *current = io->in ? dst : src;
     unsigned used = current->game.used;
     if (used > HISTORY || io->failed) {
@@ -293,8 +342,13 @@ static void payload(Stream *io, const Save *src, Save *dst) {
 #undef FIELD
 
 StoreStatus store_encode(const Save *s, uint8_t *data, size_t capacity, size_t *length) {
+    return store_encode_replacing(s, 0, data, capacity, length);
+}
+
+StoreStatus store_encode_replacing(const Save *s, const Save *verified, uint8_t *data, size_t capacity,
+                                   size_t *length) {
     OwnResult own;
-    if (!s || !data || !length || !valid(s, &own))
+    if (!s || !data || !length || !valid(s, &own, verified))
         return STORE_INVALID;
     for (int i = 0; i < 81; i++)
         if (s->game.answer[i] != own.solution[i])
@@ -329,7 +383,7 @@ StoreStatus store_decode(const uint8_t *data, size_t length, Save *out, Save *sc
     scratch->game.head = 0;
     payload(&io, 0, scratch);
     OwnResult own;
-    if (io.failed || !valid(scratch, &own))
+    if (io.failed || !valid(scratch, &own, 0))
         return STORE_DAMAGED;
     for (int i = 0; i < 81; i++)
         scratch->game.answer[i] = own.solution[i];

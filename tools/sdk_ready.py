@@ -51,7 +51,11 @@ def missing(need, read):
     plan = read("todo/implementation-plan.md")
     if not plan:
         return [f"no Impossible SDK to ask in {SDK}"]
-    return [section for section in need["sections"] if not re.search(rf"^\| \[x\] +\| {section} +\|", plan, re.MULTILINE)]
+    held = [section for section in need["sections"] if not re.search(rf"^\| \[x\] +\| {section} +\|", plan, re.MULTILINE)]
+    for path, symbols in need.get("symbols", {}).items():
+        header = read(path) or ""
+        held.extend(f"{path} {symbol}" for symbol in symbols if not re.search(rf"\b{re.escape(symbol)}\b", header))
+    return held
 
 
 def pinned_missing(need, pin):

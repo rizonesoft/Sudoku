@@ -26,6 +26,7 @@
     "scroll",
     "uia",
     "storage",
+    "recovery",
     "toolbar"
   ],
   "probes": {
@@ -73,6 +74,11 @@
       "python3",
       "tools/sdk_ready.py",
       "storage"
+    ],
+    "recovery": [
+      "python3",
+      "tools/sdk_ready.py",
+      "recovery"
     ],
     "toolbar": [
       "python3",
