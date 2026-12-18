@@ -205,6 +205,11 @@ class Storage(unittest.TestCase):
         self.restore()
         self.assertEqual((self.s.streak.last, self.s.streak.count), (738947, 1))
 
+    def test_impossible_credit(self):
+        self.s.credited = 1
+        n = c.c_size_t()
+        self.assertEqual(self.lib.store_encode(c.byref(self.s), self.data, len(self.data), c.byref(n)), 1)
+
     def test_bytes(self):
         raw = self.encode(self.s)
         self.assertEqual(raw, seal(bytearray(raw)))

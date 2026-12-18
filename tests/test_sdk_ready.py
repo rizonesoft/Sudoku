@@ -17,7 +17,22 @@ class SdkReady(unittest.TestCase):
         for plan, held in (("| [x]    | D05 T01 §2  | Scroll view | none | 14 |", 0), ("| [ ]    | D05 T01 §2  | Scroll view | none | 14 |", 1),
                            ("| [x]    | D05 T01 §27 | Title bar | none | 13 |", 1), ("", 1)):
             with self.subTest(plan):
-                self.assertEqual(len(sdk_ready.missing(NEED, lambda path: plan)), held)
+                self.assertEqual(len(sdk_ready.missing(NEED, lambda path, plan=plan: plan)), held)
+
+    def test_pin_must_match_the_exact_stamped_implementation(self):
+        pin = "1" * 40
+        pending = "| [ ] | D05 T01 §2 | Scroll view |"
+        receipt = {"ref": "D05 T01 §2", "implementation_sha": pin}
+        files = {"todo/implementation-plan.md": pending.replace("[ ]", "[x]"),
+                 "docs/reviews/d05-t01-s2.json": json.dumps(receipt)}
+        with mock.patch.object(sdk_ready, "at", return_value=lambda path: pending), mock.patch.object(
+                sdk_ready, "newest", return_value=files.get):
+            self.assertEqual(sdk_ready.pinned_missing(NEED, pin), [])
+            self.assertTrue(sdk_ready.pinned_missing(NEED, "2" * 40))
+            files["todo/implementation-plan.md"] = ""
+            self.assertTrue(sdk_ready.pinned_missing(NEED, pin))
+            files["todo/implementation-plan.md"] = pending
+            self.assertTrue(sdk_ready.pinned_missing(NEED, pin))
 
     def test_a_failed_fetch_is_tried_again(self):
         with tempfile.TemporaryDirectory() as folder:

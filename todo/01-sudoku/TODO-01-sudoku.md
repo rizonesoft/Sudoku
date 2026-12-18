@@ -312,7 +312,7 @@ What is counted, and the bytes that keep it.
 - Require immediate save on changes including first disclosure without a move, and a final save on close. An unresolved initial read blocks publication until the original game, settings and statistics have been recovered. Inspect a bounded header first, protecting oversized future versions even across retry and close.
 - Inject each directory, access, sharing, allocation, read, disk, write, flush, replacement and quarantine failure separately. Verify exact old bytes, returned error, retained unsaved data and retry. Return a distinct successful quarantine outcome once for §22, distinct from a failed move and later clean starts. The Windows test wrapper must run the real file tests including two processes and interruption, with no missing or skipped cases accepted for completion.
 
-**Parked 2026-12-17:** Impossible SDK owns D07 T01 §23 (Heliograph 1797490285981216-11292f). The engine and compatible extension round trip are in place. The file adapter, recovery and Windows process tests need per-user folders, guarded file transactions, distinct allocation errors and observable write boundaries.
+**Resumed 2026-12-18:** SDK D07 T01 §23 shipped in 702bdfc, stamped at a0b42bb. The green implementation was adopted in eced34b for Heliograph 1797580671510660-9b60db.
 
 **Phase:** 1
 **Needs:** storage
@@ -327,10 +327,10 @@ What is counted, and the bytes that keep it.
 - [x] Count solved puzzles, those without a hint, best and average time for each level, and the streak of days. Done when: a script of 500 puzzles gives the numbers of a plain model. Cheaper substitute: a total.
 - [x] Write the format with a version and a checksum in `engine/store.c`. Done when: puzzle, entries, notes, colours, steps, clock, settings, daily dates, last credited day, count, hint usage, logical progress and statistics read back equal. Cheaper substitute: plain text with no check.
 - [x] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
-- [ ] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
-- [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
-- [ ] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
-- [ ] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.
+- [x] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
+- [x] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
+- [x] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
+- [x] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.
 - [ ] Commit: `engine: statistics and the kept puzzle`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.

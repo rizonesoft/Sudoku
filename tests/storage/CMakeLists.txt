@@ -1,0 +1,12 @@
+# Standalone Windows fault fixture. The SDK marks this binary as non-shippable.
+cmake_minimum_required(VERSION 4.0)
+project(SudokuStorageTests LANGUAGES C)
+include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
+set(app "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+file(GLOB engine "${app}/engine/*.c")
+add_executable(storage-fixture fixture.c "${app}/src/store_file.c" ${engine})
+target_include_directories(storage-fixture PRIVATE "${app}/engine" "${app}/src")
+target_compile_features(storage-fixture PRIVATE c_std_23)
+target_compile_options(storage-fixture PRIVATE -ffreestanding -fno-stack-protector -Wall -Wextra -Werror)
+target_link_options(storage-fixture PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)
+target_link_libraries(storage-fixture PRIVATE ImpossibleFileTest)

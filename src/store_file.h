@@ -1,0 +1,31 @@
+#pragma once
+#include "store.h"
+#include "hint.h"
+#include <impossible/file.h>
+
+typedef enum {
+    SAVE_NEW,
+    SAVE_RESTORED,
+    SAVE_WRITTEN,
+    SAVE_QUARANTINED,
+    SAVE_INCOMPATIBLE,
+    SAVE_RETRY,
+    SAVE_BAD_STATE
+} SaveResult;
+
+/* Zero-initialize outside the stack. A failed initial load must be retried before playing.
+   On publication failure the in-memory game stays dirty. Take each quarantine notice once. */
+typedef struct {
+    Save current;
+    im_result error;
+    bool ready, dirty;
+    unsigned notices;
+} SaveFile;
+SaveResult save_open(SaveFile *file, uint32_t fresh_seed);
+SaveResult save_publish(SaveFile *file);
+bool save_take_notice(SaveFile *file);
+
+/* Mutating actions save immediately. The caller reads dirty/error and retries on failure. */
+Move save_edit(SaveFile *file, Action action, unsigned value, uint64_t now, Date today);
+HintStatus save_hint(SaveFile *file, Hint *hint);
+HintStatus save_apply_hint(SaveFile *file, Hint *hint, uint64_t now, Date today);

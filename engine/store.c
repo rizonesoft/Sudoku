@@ -136,7 +136,8 @@ static int transition(const Game *g, const Position *a, const Position *b, const
 static int valid(const Save *s, OwnResult *own) {
     const Game *g = &s->game;
     const Preferences *p = &s->prefs;
-    if (g->head >= HISTORY || g->cursor > g->used || g->used > HISTORY || g->hint_used > 1 ||
+    if (s->level >= LEVELS || (s->credited && !s->stats[s->level].solved) ||
+        g->head >= HISTORY || g->cursor > g->used || g->used > HISTORY || g->hint_used > 1 ||
         g->auto_check > 1 || s->credited > 1 || p->theme > 2 || p->clashes > 1 || p->same > 1 ||
         p->peers > 1 || p->remaining > 1 || p->timer > 1 || p->height > 65535 || p->width > 65535 ||
         !!p->height != !!p->width || s->streak.last > 3652059 || s->streak.count > s->streak.last ||

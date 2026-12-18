@@ -1,0 +1,356 @@
+"""Native Windows process checks. Each test owns an isolated local app data root."""
+
+import ctypes
+import os
+import random
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import zlib
+from pathlib import Path
+
+EXE = Path(sys.argv.pop(1))
+NEW, RESTORED, WRITTEN, QUARANTINED, FUTURE, RETRY, INVALID = range(7)
+
+
+class Transactions(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.path = self.root / "Sudoku" / "puzzle.sdk"
+        self.env = dict(
+            os.environ, LOCALAPPDATA=str(self.root), USERPROFILE=str(self.root)
+        )
+
+    def start(self, mode="save", seed=1, fault=0):
+        p = subprocess.Popen(
+            [EXE, mode, str(seed), str(fault), str(self.path.parent)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            env=self.env,
+            cwd=self.root,
+        )
+        self.addCleanup(self.stop, p)
+        return p
+
+    def stop(self, p):
+        if p.poll() is None:
+            subprocess.run(
+                ["taskkill.exe", "/F", "/T", "/PID", str(p.pid)],
+                check=False,
+                capture_output=True,
+            )
+            p.wait(timeout=10)
+        p.stdout.close()
+        p.stdin.close()
+
+    def read(self, p):
+        deadline = time.monotonic() + 15
+        os.set_blocking(p.stdout.fileno(), False)
+        try:
+            while not p.stdout.peek(1) and p.poll() is None:
+                if time.monotonic() >= deadline:
+                    self.fail("fixture status timeout")
+                time.sleep(0.005)
+        finally:
+            os.set_blocking(p.stdout.fileno(), True)
+        line = p.stdout.readline()
+        self.assertTrue(line, f"missing status, exit {p.poll()}")
+        row = list(map(int, line.split()))
+        self.assertEqual(len(row), 16)
+        return row
+
+    def finish(self, p):
+        p.stdin.close()
+        p.wait(timeout=15)
+        rows = []
+        while line := p.stdout.readline():
+            rows.append(list(map(int, line.split())))
+        self.assertEqual(p.wait(timeout=15), 0)
+        self.assertTrue(rows)
+        return rows
+
+    def call(self, *args):
+        return self.finish(self.start(*args))
+
+    def test_save(self):
+        opened, saved = self.call("save")
+        self.assertEqual(opened[:4], [NEW, 0, 1, 1])
+        self.assertEqual(saved[:4], [WRITTEN, 0, 1, 0])
+        self.assertEqual(saved[10:13], [1, 1, 1])
+        self.assertEqual(self.call("open")[0][:4], [RESTORED, 0, 1, 0])
+
+    def test_faults(self):
+        self.call("save")
+        original = self.path.read_bytes()
+        for fault in [1, 3, 4, 5, 6, 8]:
+            p = self.start("retry", 2, fault)
+            self.assertEqual(self.read(p)[0], RESTORED)
+            failure = self.read(p)
+            self.assertEqual(failure[:4], [RETRY, 7 if fault == 8 else 4, 1, 1], fault)
+            self.assertEqual(failure[9], 2)
+            self.assertEqual(self.path.read_bytes(), original)
+            retried = self.finish(p)[0]
+            self.assertEqual(retried[:4], [WRITTEN, 0, 1, 0])
+            self.assertNotEqual(self.path.read_bytes(), original)
+            if fault == 6:
+                self.assertEqual(retried[15], 1)
+            self.path.write_bytes(original)
+        for fault in [2, 7]:
+            result = self.call("save", 3, fault)[1]
+            self.assertEqual(result[0], WRITTEN)
+            self.assertGreater(
+                result[10] if fault == 2 else result[14], 1 if fault == 2 else 0
+            )
+
+    def test_unresolved(self):
+        self.call("save")
+        original = self.path.read_bytes()
+        p = self.start("retry-open", 2, 8)
+        self.assertEqual(self.read(p)[:3], [RETRY, 7, 0])
+        self.assertEqual(self.read(p)[0], INVALID)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.finish(p)[0][6], 1)
+
+    def test_damage(self):
+        self.path.parent.mkdir()
+        for n, damaged in enumerate([b"garbage", b"SDKU" + bytes([1]) + bytes(525000)]):
+            self.path.write_bytes(damaged)
+            result = self.call("open")[0]
+            self.assertEqual(result[:6], [QUARANTINED, 0, 1, 1, 1, 0])
+            self.assertFalse(self.path.exists())
+            backup = Path(str(self.path) + ".damaged" + (f".{n}" if n else ""))
+            self.assertEqual(backup.read_bytes(), damaged)
+            self.assertEqual(self.call("open")[0][0], NEW)
+        self.assertEqual(Path(str(self.path) + ".damaged").read_bytes(), b"garbage")
+
+    def test_future(self):
+        self.call("save")
+        p = self.start("wait", 2)
+        self.assertEqual(self.read(p)[0], RESTORED)
+        future = b"SDKU" + bytes([2]) + bytes(525000)
+        self.path.write_bytes(future)
+        self.assertEqual(self.finish(p)[0][:4], [FUTURE, 0, 1, 1])
+        self.assertEqual([r[0] for r in self.call("save")], [FUTURE, INVALID])
+        self.assertEqual(self.path.read_bytes(), future)
+        self.assertFalse(Path(str(self.path) + ".damaged").exists())
+
+    def test_extensions(self):
+        self.call("save")
+        p = self.start("wait", 2)
+        self.read(p)
+        extra = b"XY" + bytes([3, 0]) + b"abc"
+        data = bytearray(self.path.read_bytes() + extra)
+        data[5] = 7
+        data[8:12] = len(data).to_bytes(4, "little")
+        data[12:16] = zlib.crc32(data[:12] + data[16:]).to_bytes(4, "little")
+        self.path.write_bytes(data)
+        self.assertEqual(self.finish(p)[0][0], WRITTEN)
+        updated = self.path.read_bytes()
+        self.assertEqual(updated[5], 7)
+        self.assertTrue(updated.endswith(extra))
+        self.assertEqual(self.call("open")[0][9], 2)
+
+    def test_play(self):
+        p = self.start("play")
+        self.assertEqual(self.read(p)[0], NEW)
+        self.assertEqual(self.read(p)[7:9], [1, 0])
+        self.assertEqual(self.call("open")[0][7:9], [1, 0])
+        self.assertEqual(self.finish(p)[0][7:9], [1, 1])
+        self.assertEqual(self.call("undo")[1][7:9], [1, 0])
+        self.assertEqual(self.call("open")[0][7:9], [1, 0])
+
+    def test_close_orders(self):
+        expected = {}
+        for seed in (1, 2):
+            self.call("save", seed)
+            expected[seed] = self.path.read_bytes()
+            self.path.unlink()
+        for order in ((1, 2), (2, 1)):
+            writers = {}
+            for seed in order:
+                writers[seed] = self.start("wait", seed)
+                self.assertEqual(self.read(writers[seed])[0], NEW)
+            for seed in order:
+                self.assertEqual(self.finish(writers[seed])[0][0], WRITTEN)
+                self.assertEqual(self.path.read_bytes(), expected[seed])
+                self.assertEqual(self.call("open")[0][6], seed)
+            self.path.unlink()
+
+    def test_interruption(self):
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.restype = ctypes.c_void_p
+        kernel.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        kernel.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        rng = random.Random(811)
+        for replacing in [False, True]:
+            old = None
+            if replacing:
+                self.call("save", 1)
+                old = self.path.read_bytes()
+            self.assertEqual(self.call("large", 2)[-1][0], WRITTEN)
+            new = self.path.read_bytes()
+            self.assertGreater(len(new), 480000)
+            seen = set()
+            for attempt in range(100):
+                if replacing:
+                    self.path.write_bytes(old)
+                else:
+                    self.path.unlink(missing_ok=True)
+                p = self.start("crash", 2)
+                job = kernel.CreateJobObjectW(None, None)
+                self.assertTrue(job)
+                try:
+                    self.assertTrue(
+                        kernel.AssignProcessToJobObject(job, int(p._handle))
+                    )
+                    self.assertEqual(self.read(p)[0], RESTORED if replacing else NEW)
+                    self.assertEqual(self.read(p)[8], 1000)
+                    p.stdin.close()
+                    if attempt % 5 == 0:
+                        time.sleep(rng.uniform(0, 0.004))
+                    elif attempt % 5 == 1:
+                        self.assertEqual(self.read(p)[0], WRITTEN)
+                    else:
+                        deadline = time.monotonic() + 3
+                        while time.monotonic() < deadline:
+                            with os.scandir(self.path.parent) as entries:
+                                if any(e.name.endswith(".part") for e in entries):
+                                    seen.add("stage")
+                                    break
+                            if self.path.exists() and self.path.stat().st_size == len(
+                                new
+                            ):
+                                break
+                        delay = time.perf_counter() + rng.uniform(0, 0.0006)
+                        while time.perf_counter() < delay:
+                            pass
+                    self.assertTrue(kernel.TerminateJobObject(job, 55))
+                    self.assertEqual(p.wait(timeout=10), 55)
+                finally:
+                    kernel.CloseHandle(job)
+                actual = self.path.read_bytes() if self.path.exists() else None
+                self.assertTrue(actual in (old, new), f"partial save at {attempt}")
+                seen.add("old" if actual == old else "new")
+                if list(self.path.parent.glob("*.part")):
+                    seen.add("abandoned")
+                self.assertEqual(self.call("save", 3)[-1][0], WRITTEN)
+                self.assertFalse(list(self.path.parent.glob("*.part")))
+                self.stop(p)
+            self.assertEqual(seen, {"old", "new", "stage", "abandoned"})
+
+    def test_sharing_and_failed_move(self):
+        import _winapi
+
+        self.call("save")
+        original = self.path.read_bytes()
+        for data, sharing in [(original, 0), (b"damaged", 3)]:
+            self.path.write_bytes(data)
+            handle = _winapi.CreateFile(str(self.path), 0x80000000, sharing, 0, 3, 0, 0)
+            try:
+                p = self.start("retry-open")
+                self.assertEqual(
+                    self.read(p)[:5], [RETRY, 4 if sharing else 5, 0, 0, 0], sharing
+                )
+                self.assertEqual(self.read(p)[0], INVALID)
+            finally:
+                _winapi.CloseHandle(handle)
+            self.assertEqual(self.path.read_bytes(), data)
+            retried = self.finish(p)[0]
+            self.assertEqual(retried[0], RESTORED if not sharing else QUARANTINED)
+            self.assertEqual(retried[4], bool(sharing))
+
+    def test_read_failure(self):
+        import msvcrt
+
+        self.call("save")
+        original = self.path.read_bytes()
+        # The header is accessible, but the body cannot be read.
+        with self.path.open("r+b") as stream:
+            stream.seek(32)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            p = self.start("retry-open")
+            self.assertEqual(self.read(p)[:5], [RETRY, 4, 0, 0, 0])
+            self.assertEqual(self.read(p)[0], INVALID)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.finish(p)[0][0], RESTORED)
+
+    def test_lock_timeout(self):
+        import _winapi
+
+        self.call("save")
+        original = self.path.read_bytes()
+        handle = _winapi.CreateFile(str(self.path) + ".lock", 0x40000000, 0, 0, 3, 0, 0)
+        try:
+            p = self.start("retry-open")
+            self.assertEqual(self.read(p)[:5], [RETRY, 8, 0, 0, 0])
+            self.assertEqual(self.read(p)[0], INVALID)
+        finally:
+            _winapi.CloseHandle(handle)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.finish(p)[0][0], RESTORED)
+
+    def test_first_write_failure(self):
+        for fault in (1, 3, 4, 5, 6):
+            p = self.start("retry", 2, fault)
+            self.assertEqual(self.read(p)[0], NEW)
+            self.assertEqual(self.read(p)[:4], [RETRY, 4, 1, 1])
+            self.assertFalse(self.path.exists())
+            self.assertEqual(self.finish(p)[0][0], WRITTEN)
+            self.assertEqual(self.call("open")[0][9], 2)
+            self.path.unlink()
+
+    def test_folder_failure(self):
+        self.path.parent.write_bytes(b"occupied")
+        p = self.start("retry-open")
+        self.assertEqual(self.read(p)[0], RETRY)
+        self.assertEqual(self.read(p)[0], INVALID)
+        self.assertEqual(self.path.parent.read_bytes(), b"occupied")
+        self.path.parent.unlink()
+        self.assertEqual(self.finish(p)[0][0], NEW)
+
+    def test_read_only(self):
+        self.call("save")
+        original = self.path.read_bytes()
+        self.path.chmod(0o444)
+        try:
+            p = self.start("retry", 2)
+            self.assertEqual(self.read(p)[0], RESTORED)
+            self.assertEqual(self.read(p)[0:4:3], [RETRY, 1])
+            self.assertEqual(self.path.read_bytes(), original)
+        finally:
+            self.path.chmod(0o666)
+        self.assertEqual(self.finish(p)[0][0], WRITTEN)
+        self.assertEqual(self.call("open")[0][9], 2)
+
+    def test_overlapping_writers(self):
+        self.call("save")
+        expected = []
+        for seed in [2, 3]:
+            self.call("save", seed)
+            expected.append(self.path.read_bytes())
+        writers = [self.start("wait", n) for n in (2, 3)]
+        for p in writers:
+            self.assertEqual(self.read(p)[0], RESTORED)
+        for p in writers:
+            p.stdin.close()
+        reader = self.call("open")[0]
+        self.assertEqual(reader[0], RESTORED)
+        for p in writers:
+            self.assertEqual(self.finish(p)[0][0], WRITTEN)
+        self.assertIn(self.path.read_bytes(), expected)
+
+
+if __name__ == "__main__":
+    result = unittest.main(verbosity=2, exit=False).result
+    if (
+        not result.wasSuccessful()
+        or result.skipped
+        or (len(sys.argv) == 1 and result.testsRun != 16)
+    ):
+        sys.exit(1)
+    print(f"Passed {result.testsRun} Windows storage tests")

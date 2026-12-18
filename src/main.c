@@ -1,10 +1,10 @@
 #include "window.h"
-#include "make.h"
+#include "store_file.h"
 #include <impossible/appearance.h>
 #include <impossible/text.h>
 #include <impossible/thread.h>
 
-static Game game;
+static SaveFile file;
 static View view;
 static bool failed;
 static uint64_t now(void) { return im_clock_monotonic_ns() / 1000000; }
@@ -12,16 +12,17 @@ static void paint(im_window *win, im_canvas *canvas) {
     im_appearance system;
     im_appearance_read_window(win, &system);
     Style style;
-    appearance(&style, &system, FOLLOW_WINDOWS);
+    appearance(&style, &system, file.current.prefs.theme);
     im_surface surface = {.pixels = canvas->pixels,
                           .width = canvas->width,
                           .height = canvas->height,
                           .stride = canvas->width,
                           .scale = (im_fixed)(canvas->scale * IM_ONE)};
-    game_tick(&game, now());
+    Game *game = view.game;
+    game_tick(game, now());
     if (!render(&view, &surface, &style, im_window_is_active(win), win->backdrop_active) ||
-        (game.started && !game.paused && !game.board.solved &&
-         !im_window_request_frame(win, 1000 - game.elapsed % 1000))) {
+        (game->started && !game->paused && !game->board.solved &&
+         !im_window_request_frame(win, 1000 - game->elapsed % 1000))) {
         failed = true;
         im_window_close(win);
     }
@@ -36,7 +37,7 @@ static bool event(im_window *win, const im_event *e) {
     (void)win;
     Command command = handle(&view, e);
     if (command == PAUSE)
-        game_pause(&game, !game.paused, now());
+        game_pause(view.game, !view.game->paused, now());
     return true;
 }
 int im_main(void) {
@@ -47,10 +48,15 @@ int im_main(void) {
     im_args_free(argv);
     if (argc != 1)
         return 2;
-    Puzzle puzzle;
-    if (make((uint32_t)now(), EASY, DEFAULT_WORK, &puzzle) != MAKE_OK ||
-        game_init(&game, puzzle.grid) != SOLVE_UNIQUE || !view_init(&view, &game))
+    save_open(&file, (uint32_t)now());
+    if (!file.ready || !view_init(&view, &file.current.game))
         return 1;
+    view.title = file.current.origin == DAILY_PUZZLE ? LEVELS
+                 : file.current.origin == OWN_PUZZLE ? LEVELS + 1
+                                                     : file.current.level;
+    view.hide_timer = !file.current.prefs.timer;
+    if (file.dirty)
+        save_publish(&file);
     im_window win = {.title = L"Sudoku",
                      .width = 450,
                      .height = view.height - view.offset,
@@ -58,5 +64,9 @@ int im_main(void) {
                      .event = event,
                      .tick = tick,
                      .backdrop = IM_BACKDROP_MICA};
-    return im_window_run(&win, false) && win.painted && !failed ? 0 : 1;
+    if (!im_window_run(&win, false) || !win.painted || failed)
+        return 1;
+    game_tick(view.game, now());
+    save_publish(&file);
+    return file.dirty ? 1 : 0;
 }
