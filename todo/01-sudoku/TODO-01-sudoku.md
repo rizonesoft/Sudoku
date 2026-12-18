@@ -39,7 +39,7 @@ title: "TODO-01 -- Sudoku"
 | 5 | §5 | Entering one's own puzzle | §3 | [x] |
 | 6 | §6 | Moves, notes and colours | §1 | [x] |
 | 7 | §7 | Hints in three steps | §2, §6 | [x] |
-| 8 | §8 | Statistics and the kept puzzle | §6, §4 | [ ] |
+| 8 | §8 | Statistics and the kept puzzle | §6, §4 | [x] |
 | 9 | §9 | Native frames and layouts against the design | -- | [x] |
 | 10 | §10 | Selenium UI and the colours of the contract | §9 | [x] |
 | 11 | §11 | Window, first row and foot | §9, §10, §3 | [ ] |
@@ -333,9 +333,12 @@ What is counted, and the bytes that keep it.
 - [x] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
 - [x] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
 - [x] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.
-- [ ] Commit: `engine: statistics and the kept puzzle`
+- [x] Commit: `engine: statistics and the kept puzzle`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-18 | §8 | 7073c27cc256a34619ab212ab9b791a013790e5f
+> **Review:** `docs/reviews/d01-t01-s8.json`
 
 ## 9. Native frames and layouts against the design
 > **Started:** 2026-12-17T02:33Z
