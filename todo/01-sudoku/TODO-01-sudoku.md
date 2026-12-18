@@ -426,7 +426,7 @@ The frame of every state.
 
 **Corrected 2026-12-17:** Verify tools/sdk_ready.py --pinned toolbar after adoption for activation and tooltips (SDK D05 T01 §14, Heliograph 1797491695889748-3851db). Test hover labels Difficulty, Pause (P) and More and their dismissal. Check Enter and Space for each enabled focus target, repeats, focus loss mid-press and mixed contacts. Cancel without firing. Default tools/check_native.py to Sudoku-capture.exe and separately test Sudoku.exe refusal.
 
-**Parked 2026-12-17:** Impossible SDK owns window activation and tooltips (toolbar probe) and the optical grid request 1797492073318034-a982a1. At 18 px the SDK selects the 16 grid, while the approved page scales Pause.20. Playing passes eight component comparisons in both themes. Pause (P) fails both. Adopt a green SDK, wire activation, focus cancellation and tooltips, verify the authored symbol and run all component checks again. Complete live appearance, idle timer and capture fault proof before review. The Windows desktop reported 144 DPI, and repeat 96 DPI captures were byte-identical on it.
+**Parked 2026-12-18:** The toolbar probe still needs SDK tooltips (D05 T01 §14). Sudoku adopted activation and authored symbol grids at SDK dfcc923 (requests 1797546137037691-c2484b and 1797555081253444-318632). Focus loss and deactivation cancel pending input. Playing passes all nine component comparisons in both themes, including Pause (P). The Windows desktop reported 144 DPI and repeat 96 DPI captures were byte-identical. Verify tooltips, live appearance changes, idle timer and capture faults before review.
 
 **Phase:** 2
 **Needs:** display-session, toolbar

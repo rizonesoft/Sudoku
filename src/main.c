@@ -19,7 +19,7 @@ static void paint(im_window *win, im_canvas *canvas) {
                           .stride = canvas->width,
                           .scale = (im_fixed)(canvas->scale * IM_ONE)};
     game_tick(&game, now());
-    if (!render(&view, &surface, &style, true, win->backdrop_active) ||
+    if (!render(&view, &surface, &style, im_window_is_active(win), win->backdrop_active) ||
         (game.started && !game.paused && !game.board.solved &&
          !im_window_request_frame(win, 1000 - game.elapsed % 1000))) {
         failed = true;

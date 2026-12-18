@@ -24,6 +24,22 @@ class Window(unittest.TestCase):
     def test_events_and_layout(self):
         subprocess.run([BUILD / "window-tests.exe"], check=True)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
+    def test_pause_symbol(self):
+        subprocess.run(
+            [
+                sys.executable,
+                ROOT / "tools/check_native.py",
+                "playing",
+                "--program",
+                CAPTURE.resolve(),
+                "--within",
+                "Pause (P)",
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+
     def test_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

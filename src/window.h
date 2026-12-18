@@ -24,7 +24,7 @@ typedef struct {
     Element nodes[14];
     int count;
     Command focus, hover, pressed;
-    bool keyboard;
+    bool keyboard, active;
     uint32_t contact;
     im_pointer_kind device;
     int key;

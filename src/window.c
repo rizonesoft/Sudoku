@@ -153,6 +153,13 @@ Command handle(View *v, const im_event *e) {
     bool owns = !v->key && v->device == device && v->contact == e->pointer_id;
     Command cmd = NONE;
     switch (e->kind) {
+    case IM_WINDOW_FOCUS_LOST:
+    case IM_WINDOW_ACTIVE_CHANGED:
+        if (e->kind == IM_WINDOW_FOCUS_LOST || !e->active) {
+            cancel_press(v);
+            v->hover = NONE;
+        }
+        break;
     case IM_KEY_DOWN:
         if (e->key == 9) {
             cancel_press(v);
@@ -278,7 +285,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                      scaled(r.bottom, v->scale)};
         uint32_t ink = style->colour[e->ink];
         im_rect text_box = b;
-        if (e->fill != ROLE_COUNT)
+        if (e->icon || e->fill != ROLE_COUNT)
             b = (im_rect){snap(b.left), snap(b.top), snap(b.right), snap(b.bottom)};
         if (e->button) {
             Command c = e->button;
@@ -295,7 +302,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                 im_draw_button_for_node(s, &button, &s->palette, b, IM_BUTTON, state);
             } else
                 im_draw_button(s, b, c == NEW_GAME ? IM_BUTTON : IM_BUTTON_SUBTLE, state);
-            if (v->focus == c && v->keyboard) {
+            if (v->active && v->focus == c && v->keyboard) {
                 im_node focus = {.kind = IM_ELEM_BUTTON,
                                  .absolute_rect = r,
                                  .use_system_focus_visuals = true,
@@ -309,8 +316,14 @@ static bool draw(im_surface *s, const Style *style, void *context) {
             im_fixed radius = e->radius * v->scale;
             im_fill_argb(s, b, (im_radii){radius, radius, radius, radius}, style->colour[e->fill]);
         }
-        if (e->icon && !im_icon_draw(s, alloc, e->icon, IM_ICON_REGULAR, r, ink, style->colour[CYAN], false))
-            return false;
+        if (e->icon) {
+            // The approved SVG uses the 20 grid in a pixel-aligned viewport.
+            im_surface device = *s;
+            device.scale = IM_ONE;
+            if (!im_icon_draw_grid(&device, alloc, e->icon, IM_ICON_REGULAR, IM_ICON_GRID_20, b, ink,
+                                   style->colour[CYAN], false))
+                return false;
+        }
         if (e->size && !label(v, s, e, text_box, ink))
             return false;
     }
@@ -320,6 +333,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica) {
     layout(v);
     v->scale = dest->scale;
+    v->active = active;
     surface_draw(dest, style, active, mica);
     return surface_foreground(dest, style, alloc, draw, v);
 }

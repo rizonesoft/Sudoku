@@ -120,6 +120,32 @@ int im_main(void) {
                 return 20;
         }
     }
+    for (int loss = 0; loss < 2; ++loss) {
+        im_event interrupt = {.kind = loss ? IM_WINDOW_ACTIVE_CHANGED : IM_WINDOW_FOCUS_LOST};
+        im_event regain = {.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true};
+        for (int device = 0; device < 4; ++device) {
+            bool key = device == 3;
+            im_event down = {.kind = key           ? IM_KEY_DOWN
+                                     : device == 1 ? IM_TOUCH_DOWN
+                                                   : IM_POINTER_DOWN,
+                             .x = 20,
+                             .y = 20,
+                             .key = key ? 32 : 0,
+                             .pointer_id = 8,
+                             .pointer_kind = key ? IM_POINTER_KIND_MOUSE : device};
+            im_event release = down;
+            release.kind = key ? IM_KEY_UP : device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
+            v.focus = DIFFICULTY;
+            if (handle(&v, &down) || v.pressed != DIFFICULTY)
+                return 31;
+            if (handle(&v, &interrupt) || v.pressed || v.hover || v.key || v.contact)
+                return 32;
+            if (handle(&v, &regain) || handle(&v, &release))
+                return 33;
+            if (handle(&v, &down) || handle(&v, &release) != DIFFICULTY)
+                return 34;
+        }
+    }
     v.entering = true;
     layout(&v);
     e = (im_event){.kind = IM_POINTER_DOWN, .x = 250, .y = 20};
@@ -157,6 +183,17 @@ int im_main(void) {
         if (!render(&v, &dest, &style, true, false))
             return 25;
         uint32_t dark = pixels[0];
+        if (dpi == 96) {
+            // The outer keyboard focus stroke crosses the left margin at x = 3.
+            size_t margin = 20 * w + 3;
+            uint32_t ring = pixels[margin];
+            if (!render(&v, &dest, &style, false, true) || pixels[0] != style.colour[BASE] ||
+                pixels[margin] != pixels[0])
+                return 35;
+            if (!render(&v, &dest, &style, true, false) || pixels[0] != dark || pixels[margin] != ring ||
+                ring == pixels[20 * w])
+                return 36;
+        }
         im_icon_id icons[] = {IM_ICON_CHEVRON_DOWN_SMALL, IM_ICON_PAUSE, IM_ICON_ADD, IM_ICON_MORE};
         int n = 0;
         for (int i = 0; i < v.count; i++) {
