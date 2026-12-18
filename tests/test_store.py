@@ -179,6 +179,38 @@ class Storage(unittest.TestCase):
                 ),
             )
 
+    def test_entered_statistics(self):
+        self.s.origin = 1
+        for level in range(5):
+            for hinted, ms in enumerate((2301, 1200)):
+                self.puzzle(level, 140 + level)
+                g = self.s.game
+                text = bytes(48 + digit for digit in g.clues)
+                draft = (c.c_uint8 * 81)()
+                self.assertEqual(self.lib.own_parse(text, len(text), draft), 9)
+                self.assertEqual(self.lib.game_init(c.byref(g), draft), 2)
+                self.s.seed = 0
+                if hinted:
+                    self.assertEqual(
+                        self.lib.hint_start(c.byref(g), c.byref(Hint()), 8192), 1
+                    )
+                self.restore()
+                self.finish(ms)
+                self.assertEqual(self.credit(), 1)
+                self.restore()
+                self.assertEqual((self.s.origin, self.s.level), (1, level))
+                self.assertEqual(self.credit(), 0)
+                for move in (UNDO, REDO):
+                    self.lib.game_edit(c.byref(self.s.game), move, 0, ms)
+                    self.assertEqual(self.credit(), 0)
+                stats = self.s.stats[level]
+                avg = c.c_uint64()
+                self.assertTrue(self.lib.store_average(c.byref(stats), c.byref(avg)))
+                self.assertEqual(
+                    (stats.solved, stats.clean, stats.best, stats.total, avg.value),
+                    (2, 1, 1200, 3501, 1750) if hinted else (1, 1, 2301, 2301, 2301),
+                )
+
     def test_daily(self):
         self.s.origin = 2
         self.s.streak = Streak(738944, 4)
@@ -224,7 +256,7 @@ class Storage(unittest.TestCase):
         raw = bytearray(self.encode(self.s))
         raw[230] = 1
         i = next(i for i in range(81) if not self.s.game.clues[i])
-        raw[322 + 6*i] = 1 << (1 if self.s.game.answer[i] != 1 else 2)
+        raw[322 + 6 * i] = 1 << (1 if self.s.game.answer[i] != 1 else 2)
         self.assertEqual(self.decode(seal(raw)), 2)
 
     def test_replacement_identity(self):
@@ -233,7 +265,11 @@ class Storage(unittest.TestCase):
 
         def encode():
             return self.lib.store_encode_replacing(
-                c.byref(self.s), c.byref(self.loaded), self.data, len(self.data), c.byref(n)
+                c.byref(self.s),
+                c.byref(self.loaded),
+                self.data,
+                len(self.data),
+                c.byref(n),
             )
 
         self.assertEqual(encode(), 0)

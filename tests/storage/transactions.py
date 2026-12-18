@@ -202,7 +202,7 @@ class Transactions(unittest.TestCase):
             seen = set()
             stages = [1, 2, 3, 4] * 25
             rng.shuffle(stages)
-            for attempt, stage in enumerate(stages + [0] * 20):
+            for attempt, stage in enumerate(stages + [0] * 100):
                 if replacing:
                     self.path.write_bytes(old)
                 else:
