@@ -58,8 +58,12 @@ class FileStorage(unittest.TestCase):
     def test_windows_transactions(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = build(Path(tmp))
+            app = (
+                Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
+                / "Sudoku.exe"
+            )
             if os.name == "nt":
-                command = [sys.executable, HERE / "transactions.py", exe]
+                command = [sys.executable, HERE / "transactions.py", exe, app]
             else:
 
                 def win(p):
@@ -82,8 +86,8 @@ class FileStorage(unittest.TestCase):
                     python = subprocess.check_output(
                         ["wslpath", "-u", py], text=True
                     ).strip()
-                command = [python, win(HERE / "transactions.py"), win(exe)]
+                command = [python, win(HERE / "transactions.py"), win(exe), win(app)]
             result = subprocess.run(
                 command, check=True, stdout=subprocess.PIPE, text=True
             )
-            self.assertEqual(result.stdout.strip(), "Passed 17 Windows storage tests")
+            self.assertEqual(result.stdout.strip(), "Passed 18 Windows storage tests")

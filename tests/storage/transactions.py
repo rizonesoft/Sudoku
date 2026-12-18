@@ -12,6 +12,7 @@ import zlib
 from pathlib import Path
 
 EXE = Path(sys.argv.pop(1))
+APP = Path(sys.argv.pop(1))
 NEW, RESTORED, WRITTEN, QUARANTINED, FUTURE, RETRY, INVALID = range(7)
 
 
@@ -60,7 +61,7 @@ class Transactions(unittest.TestCase):
         line = p.stdout.readline()
         self.assertTrue(line, f"missing status, exit {p.poll()}")
         row = list(map(int, line.split()))
-        self.assertEqual(len(row), 16)
+        self.assertEqual(len(row), 18)
         return row
 
     def finish(self, p):
@@ -86,12 +87,15 @@ class Transactions(unittest.TestCase):
     def test_faults(self):
         self.call("save")
         original = self.path.read_bytes()
-        for fault in [1, 3, 4, 5, 6, 8]:
+        for fault in [1, 3, 4, 5, 6, 8, 9]:
             p = self.start("retry", 2, fault)
             self.assertEqual(self.read(p)[0], RESTORED)
             failure = self.read(p)
             self.assertEqual(failure[:4], [RETRY, 7 if fault == 8 else 4, 1, 1], fault)
             self.assertEqual(failure[9], 2)
+            if fault == 9:
+                self.assertEqual(failure[16], len(original) // 2)
+                self.assertEqual(failure[10:13], [1, 0, 0])
             self.assertEqual(self.path.read_bytes(), original)
             retried = self.finish(p)[0]
             self.assertEqual(retried[:4], [WRITTEN, 0, 1, 0])
@@ -196,12 +200,14 @@ class Transactions(unittest.TestCase):
             new = self.path.read_bytes()
             self.assertGreater(len(new), 480000)
             seen = set()
-            for attempt in range(100):
+            stages = [1, 2, 3, 4] * 25
+            rng.shuffle(stages)
+            for attempt, stage in enumerate(stages + [0] * 20):
                 if replacing:
                     self.path.write_bytes(old)
                 else:
                     self.path.unlink(missing_ok=True)
-                p = self.start("crash", 2)
+                p = self.start("crash", 2, stage)
                 job = kernel.CreateJobObjectW(None, None)
                 self.assertTrue(job)
                 try:
@@ -211,37 +217,34 @@ class Transactions(unittest.TestCase):
                     self.assertEqual(self.read(p)[0], RESTORED if replacing else NEW)
                     self.assertEqual(self.read(p)[8], 1000)
                     p.stdin.close()
-                    if attempt % 5 == 0:
-                        time.sleep(rng.uniform(0, 0.004))
-                    elif attempt % 5 == 1:
-                        self.assertEqual(self.read(p)[0], WRITTEN)
-                    else:
-                        deadline = time.monotonic() + 3
-                        while time.monotonic() < deadline:
-                            with os.scandir(self.path.parent) as entries:
-                                if any(e.name.endswith(".part") for e in entries):
-                                    seen.add("stage")
-                                    break
-                            if self.path.exists() and self.path.stat().st_size == len(
-                                new
-                            ):
-                                break
-                        delay = time.perf_counter() + rng.uniform(0, 0.0006)
-                        while time.perf_counter() < delay:
-                            pass
+                    if stage:
+                        observed = self.read(p)
+                        self.assertEqual(observed[17], stage)
+                        self.assertEqual(
+                            observed[10:13], [int(stage > i) for i in (1, 2, 3)]
+                        )
+                        self.assertEqual(
+                            bool(list(self.path.parent.glob("*.part"))), stage < 4
+                        )
+                        seen.add(stage)
+                    time.sleep(rng.uniform(0, 0.004))
                     self.assertTrue(kernel.TerminateJobObject(job, 55))
                     self.assertEqual(p.wait(timeout=10), 55)
                 finally:
                     kernel.CloseHandle(job)
                 actual = self.path.read_bytes() if self.path.exists() else None
                 self.assertTrue(actual in (old, new), f"partial save at {attempt}")
+                if stage:
+                    self.assertTrue(
+                        actual == (new if stage == 4 else old), (attempt, stage)
+                    )
                 seen.add("old" if actual == old else "new")
                 if list(self.path.parent.glob("*.part")):
                     seen.add("abandoned")
                 self.assertEqual(self.call("save", 3)[-1][0], WRITTEN)
                 self.assertFalse(list(self.path.parent.glob("*.part")))
                 self.stop(p)
-            self.assertEqual(seen, {"old", "new", "stage", "abandoned"})
+            self.assertEqual(seen, {"old", "new", 1, 2, 3, 4, "abandoned"})
 
     def test_sharing_and_failed_move(self):
         import _winapi
@@ -310,7 +313,7 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.finish(p)[0][0], RESTORED)
 
     def test_first_write_failure(self):
-        for fault in (1, 3, 4, 5, 6):
+        for fault in (1, 3, 4, 5, 6, 9):
             p = self.start("retry", 2, fault)
             self.assertEqual(self.read(p)[0], NEW)
             self.assertEqual(self.read(p)[:4], [RETRY, 4, 1, 1])
@@ -342,6 +345,70 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.finish(p)[0][0], WRITTEN)
         self.assertEqual(self.call("open")[0][9], 2)
 
+    def test_window_close_retry(self):
+        from ctypes import wintypes as w
+
+        self.call("save", 1)
+        pending = self.path.read_bytes()
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 4  # SW_SHOWNOACTIVATE lets the SDK paint before close
+        app = subprocess.Popen(
+            [APP],
+            cwd=self.root,
+            env=self.env,
+            startupinfo=startup,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        self.addCleanup(self.stop, app)
+        ui = ctypes.WinDLL("user32", use_last_error=True)
+        ui.WaitForInputIdle.argtypes = [w.HANDLE, w.DWORD]
+        ui.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+        ui.IsWindowVisible.argtypes = [w.HWND]
+        ui.SendMessageTimeoutW.argtypes = [
+            w.HWND,
+            w.UINT,
+            w.WPARAM,
+            w.LPARAM,
+            w.UINT,
+            w.UINT,
+            ctypes.c_void_p,
+        ]
+        self.assertEqual(ui.WaitForInputIdle(int(app._handle), 15000), 0)
+        windows = []
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        def collect(hwnd, unused):
+            pid = w.DWORD()
+            ui.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == app.pid and ui.IsWindowVisible(hwnd):
+                windows.append(hwnd)
+            return True
+
+        self.assertTrue(ui.EnumWindows(collect, 0))
+        self.assertEqual(len(windows), 1)
+
+        def close():
+            self.assertTrue(
+                ui.SendMessageTimeoutW(windows[0], 0x0010, 0, 0, 2, 15000, None)
+            )
+
+        self.call("save", 2)
+        other = self.path.read_bytes()
+        self.assertNotEqual(pending, other)
+        self.path.chmod(0o444)
+        try:
+            close()
+            self.assertTrue(ui.IsWindowVisible(windows[0]))
+            self.assertIsNone(app.poll())
+            self.assertEqual(self.path.read_bytes(), other)
+        finally:
+            self.path.chmod(0o666)
+        close()
+        self.assertEqual(app.wait(timeout=15), 0)
+        self.assertEqual(self.path.read_bytes(), pending)
+
     def test_overlapping_writers(self):
         self.call("save")
         expected = []
@@ -366,7 +433,7 @@ if __name__ == "__main__":
     if (
         not result.wasSuccessful()
         or result.skipped
-        or (len(sys.argv) == 1 and result.testsRun != 17)
+        or (len(sys.argv) == 1 and result.testsRun != 18)
     ):
         sys.exit(1)
     print(f"Passed {result.testsRun} Windows storage tests")

@@ -314,7 +314,7 @@ What is counted, and the bytes that keep it.
 
 **Resumed 2026-12-18:** SDK D07 T01 §23 shipped in 702bdfc, stamped at a0b42bb. The green implementation was adopted in eced34b for Heliograph 1797580671510660-9b60db.
 
-**Parked 2026-12-18:** Impossible SDK owns the cancellable close request in `include/impossible/window.h` (1797587050631349-a99068) and synchronous staging observations plus a separate disk-full fault in `include/impossible/file_test.h` (1797587050617943-ab4851). Resume round 1 findings 3, 6 and 9. Adopt a green SDK, keep the live window on failed publication, and prove each boundary and full-disk retry before completion review.
+**Resumed 2026-12-18:** Adopted SDK file observers and disk-full injection at 8f2a47d in c684e60 and cancellable close at 102c395 in 34ee779. Heliograph 1797620275731105-bbc35b and 1797623833701155-19eab6 fulfill requests 1797587050617943-ab4851 and 1797587050631349-a99068. The window now vetoes a failed close. The Windows fixture exercises four publication stages and partial disk exhaustion.
 
 **Phase:** 1
 **Needs:** storage, recovery
@@ -330,7 +330,7 @@ What is counted, and the bytes that keep it.
 - [x] Write the format with a version and a checksum in `engine/store.c`. Done when: puzzle, entries, notes, colours, steps, clock, settings, daily dates, last credited day, count, hint usage, logical progress and statistics read back equal. Cheaper substitute: plain text with no check.
 - [x] Read any bytes in `engine/store.c`. Done when: each cut-off prefix and 100,000 random files give a clean start or the data and never a crash. Cheaper substitute: trusting the file.
 - [x] Keep what a newer version wrote and this one does not know. Done when: an unknown field is still there after a save. Cheaper substitute: dropping it.
-- [ ] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
+- [x] Replace the file in one step in `src/store_file.c`. Done when: killing the program at 200 random moments leaves the old or the new file. Cheaper substitute: writing in place.
 - [x] Set a damaged file aside as `.damaged` and say so once. Done when: the program starts clean and the old bytes are kept. Cheaper substitute: deleting it.
 - [x] Let two copies of the program share the file. Done when: the last one closed wins whole, and no mixture is ever read. Cheaper substitute: a lock that stops the second.
 - [ ] Commit: `engine: statistics and the kept puzzle`

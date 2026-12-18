@@ -4,6 +4,7 @@
 #include <impossible/text.h>
 
 static SaveFile file;
+static im_file_tx_stage observed;
 
 static void report(SaveResult result) {
     im_file_test_stats stats = im_file_test_get_stats();
@@ -23,7 +24,9 @@ static void report(SaveResult result) {
                          stats.replace_calls,
                          stats.read_alloc_calls,
                          stats.collision_retries,
-                         stats.abandoned_cleaned};
+                         stats.abandoned_cleaned,
+                         stats.disk_full_partial_bytes,
+                         observed};
     im_text t = {0};
     for (unsigned i = 0; i < sizeof values / sizeof values[0]; i++) {
         if (i)
@@ -34,6 +37,17 @@ static void report(SaveResult result) {
     if (!t.failed)
         im_print(t.data);
     im_text_free(&t);
+}
+
+/* The parent terminates this job while the SDK is still inside the callback. */
+static void interrupt_at(im_file_tx_stage stage, const char *target, const char *part, void *context) {
+    (void)target;
+    (void)part;
+    if (stage == *(im_file_tx_stage *)context) {
+        observed = stage;
+        report(SAVE_RETRY);
+        im_thread_sleep_ms(30000);
+    }
 }
 
 static bool resume(void) {
@@ -66,7 +80,7 @@ int im_main(void) {
     const char *mode = args[1];
     unsigned seed = args[2][0] - '0';
     int fault = args[3][0] - '0';
-    if (seed < 1 || seed > 9 || fault < 0 || fault > 8)
+    if (seed < 1 || seed > 9 || fault < 0 || fault > IM_FILE_FAULT_DISK_FULL)
         return 2;
     im_file_test_reset();
     if (im_equal(mode, "retry-open"))
@@ -136,7 +150,11 @@ int im_main(void) {
         if (!resume())
             return 11;
     }
-    im_file_test_fail_next(fault, 0);
+    im_file_tx_stage boundary = (im_file_tx_stage)fault;
+    if (im_equal(mode, "crash"))
+        im_file_test_set_observer(interrupt_at, &boundary);
+    else
+        im_file_test_fail_next(fault, 0);
     SaveResult result = save_publish(&file);
     report(result);
     if (im_equal(mode, "crash"))

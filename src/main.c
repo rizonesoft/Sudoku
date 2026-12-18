@@ -40,6 +40,14 @@ static bool event(im_window *win, const im_event *e) {
         game_pause(view.game, !view.game->paused, now());
     return true;
 }
+/* Publish while the session still owns its window. A failed close can be retried. */
+static bool request_close(im_window *win) {
+    (void)win;
+    game_tick(view.game, now());
+    SaveResult result = save_publish(&file);
+    return result == SAVE_WRITTEN || result == SAVE_QUARANTINED;
+}
+
 int im_main(void) {
     int argc;
     char **argv = im_args(&argc);
@@ -62,11 +70,10 @@ int im_main(void) {
                      .height = view.height - view.offset,
                      .paint = paint,
                      .event = event,
+                     .on_close = request_close,
                      .tick = tick,
                      .backdrop = IM_BACKDROP_MICA};
     if (!im_window_run(&win, false) || !win.painted || failed)
         return 1;
-    game_tick(view.game, now());
-    save_publish(&file);
     return file.dirty ? 1 : 0;
 }
