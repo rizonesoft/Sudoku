@@ -478,6 +478,7 @@ class Transactions(unittest.TestCase):
             return self.line(app)
 
         baseline = {}
+        verified = set()
         for dpi, (x, y) in sorted(monitors.items()):
             self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
             self.assertEqual(ui.GetDpiForWindow(hwnd), dpi)
@@ -524,10 +525,12 @@ class Transactions(unittest.TestCase):
                     baseline.setdefault(theme, pair), pair, strict=True
                 ):
                     self.assertTrue(expected == actual, f"{theme} differs at {dpi} DPI")
+            verified.add(dpi)
             print(
                 f"live window {dpi} DPI, six paints, capture process reported {dpi} DPI for both matching themes",
                 file=sys.stderr,
             )
+        self.assertFalse({96, 144} - verified, "capture proof needs both 96 and 144 DPI")
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 
