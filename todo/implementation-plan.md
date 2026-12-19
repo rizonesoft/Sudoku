@@ -36,7 +36,7 @@ Sections: 16 | Checklist items: 96
 | Status | Reference   | Deliverable                                 | Needs                          | Items |
 | ------ | ----------- | ------------------------------------------- | ------------------------------ | ----- |
 | [x]    | D01 T01 §10 | Selenium UI and the colours of the contract | display-session                | 5     |
-| [ ]    | D01 T01 §11 | Window, first row and foot                  | display-session, toolbar       | 8     |
+| [x]    | D01 T01 §11 | Window, first row and foot                  | display-session, toolbar       | 8     |
 | [ ]    | D01 T01 §12 | Windows 11 title bar                        | display-session, caption       | 6     |
 | [ ]    | D01 T01 §13 | Grid                                        | display-session                | 6     |
 | [ ]    | D01 T01 §14 | Digit keys and tools                        | display-session                | 5     |
@@ -68,6 +68,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 3     |
 
-Progress: 10/27 verified sections, 1 ready to run now.
+Progress: 11/27 verified sections, 2 ready to run now.
 
-Checklist: 65/159 items completed (includes Commit items).
+Checklist: 66/159 items completed (includes Commit items).

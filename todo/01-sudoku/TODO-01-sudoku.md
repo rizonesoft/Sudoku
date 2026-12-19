@@ -42,7 +42,7 @@ title: "TODO-01 -- Sudoku"
 | 8 | §8 | Statistics and the kept puzzle | §6, §4 | [x] |
 | 9 | §9 | Native frames and layouts against the design | -- | [x] |
 | 10 | §10 | Selenium UI and the colours of the contract | §9 | [x] |
-| 11 | §11 | Window, first row and foot | §9, §10, §3 | [ ] |
+| 11 | §11 | Window, first row and foot | §9, §10, §3 | [x] |
 | 12 | §12 | Windows 11 title bar | §11 | [ ] |
 | 13 | §13 | Grid | §11, §6 | [ ] |
 | 14 | §14 | Digit keys and tools | §13 | [ ] |
@@ -456,9 +456,12 @@ The frame of every state.
 - [x] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
 - [x] Draw symbols with the SDK's icon control from the pinned SDK. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: copied outlines.
 - [x] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one (the SDK refuses more than is used). Cheaper substitute: the highest tier.
-- [ ] Commit: `window: first row and foot`
+- [x] Commit: `window: first row and foot`
 
 **Test checkpoint:** Require all listed native component comparisons and negative tests against committed executables, with omissions failing. Also require `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-20 | §11 | 5372dc43d06b431d2cb2c4291b2e4f81c443d88a
+> **Review:** `docs/reviews/d01-t01-s11.json`
 
 ## 12. Windows 11 title bar
 
