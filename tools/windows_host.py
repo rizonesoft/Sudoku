@@ -6,18 +6,37 @@
 
 todo/plan.json names them as probes. The kit's own checks see Windows only when Python runs on it.
 """
+
 import subprocess
 import sys
+from pathlib import Path
 
-CHECKS = {"windows": "Test-Path (Join-Path $env:windir 'System32\\kernel32.dll')",
-          "desktop": "[Environment]::UserInteractive -and [bool](Get-Process explorer -ErrorAction SilentlyContinue)"}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.windows_test import run_windows
+
+CHECKS = {
+    "windows": "Test-Path (Join-Path $env:windir 'System32\\kernel32.dll')",
+    "desktop": "[Environment]::UserInteractive -and [bool](Get-Process explorer -ErrorAction SilentlyContinue)",
+}
 
 
 def met(name):
     try:
-        done = subprocess.run(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", CHECKS[name]],
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=8)
-    except (OSError, subprocess.TimeoutExpired):
+        # Let Windows resolve PowerShell even when WSL does not import Windows PATH.
+        done = run_windows(
+            [
+                "powershell.exe",
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                CHECKS[name],
+            ],
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+    except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0 and done.stdout.strip() == "True"
 

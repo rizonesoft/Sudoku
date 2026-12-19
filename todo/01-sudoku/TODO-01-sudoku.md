@@ -433,6 +433,10 @@ The frame of every state.
 
 **Parked 2026-12-18:** The toolbar probe still needs SDK tooltips (D05 T01 §14). Sudoku adopted activation and authored symbol grids at SDK dfcc923 (requests 1797546137037691-c2484b and 1797555081253444-318632). Focus loss and deactivation cancel pending input. Playing passes all nine component comparisons in both themes, including Pause (P). The Windows desktop reported 144 DPI and repeat 96 DPI captures were byte-identical. Verify tooltips, live appearance changes, idle timer and capture faults before review.
 
+**Requested-by:** impossible/apps 1797672328605141-9589df
+
+**Updated 2026-12-19:** Adopt SDK D05 T01 §14 from 8f96dfb or a green successor and wire `DefaultToolTipStyle` and `ToolTipService` from `ui/controls/tooltip.h` and `ui/controls/tooltip.c` to the three hover labels above. ToolTipTests passed in SDK build 50464431229 at 37a1afa, but the Windows 2/4 build and test job 155730366142 failed in build 50470536058 at 8f96dfb. Keep the current pin until the SDK build is green and verify the stamped toolbar dependency before resuming.
+
 **Phase:** 2
 **Needs:** display-session, toolbar
 **Surface:** yes

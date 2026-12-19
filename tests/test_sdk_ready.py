@@ -49,6 +49,18 @@ class SdkReady(unittest.TestCase):
                     sdk_ready.newest()
                 self.assertEqual(mark.is_file(), marked)
 
+    def test_desktop_probe_uses_windows_launcher(self):
+        from tools import windows_host
+
+        with mock.patch.object(windows_host, "run_windows", create=True) as launch, mock.patch.object(
+                windows_host.subprocess, "run", side_effect=FileNotFoundError):
+            launch.return_value.returncode = 0
+            launch.return_value.stdout = "True\r\n"
+            self.assertTrue(windows_host.met("desktop"))
+            self.assertEqual(launch.call_args.args[0][0], "powershell.exe")
+            launch.return_value.stdout = "False\r\n"
+            self.assertFalse(windows_host.met("desktop"))
+
     def test_every_need_has_its_probe(self):
         plan = json.loads((ROOT / "todo/plan.json").read_text(encoding="utf-8"))
         for name in json.loads((ROOT / "tools/sdk_needs.json").read_text(encoding="utf-8")):
