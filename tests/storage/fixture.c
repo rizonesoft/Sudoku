@@ -134,6 +134,8 @@ int im_main(void) {
         report(SAVE_WRITTEN);
         return 0;
     }
+    if (im_equal(mode, "theme"))
+        file.current.prefs.theme = seed;
     file.current.prefs.x = seed;
     file.current.prefs.y = -((int)seed);
     file.current.stats[0] = (Statistics){seed, seed, seed, seed * seed};

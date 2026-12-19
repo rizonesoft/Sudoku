@@ -150,6 +150,9 @@ static Command hit(View *v, const im_event *e) {
 Command handle(View *v, const im_event *e) {
     im_pointer_kind device =
         e->kind >= IM_TOUCH_DOWN && e->kind <= IM_TOUCH_CANCEL ? IM_POINTER_KIND_TOUCH : e->pointer_kind;
+    if (device == IM_POINTER_KIND_MOUSE && (e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP) &&
+        e->mouse_button != IM_MOUSE_BUTTON_PRIMARY)
+        return NONE;
     bool owns = !v->key && v->device == device && v->contact == e->pointer_id;
     Command cmd = NONE;
     switch (e->kind) {

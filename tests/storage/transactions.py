@@ -356,9 +356,17 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.call("open")[0][9], 2)
 
     def test_window_close_retry(self):
+        import winreg
         from ctypes import wintypes as w
 
-        self.call("save", 1)
+        # Override the system default without changing the operator's settings.
+        key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as settings:
+                dark = bool(winreg.QueryValueEx(settings, "AppsUseLightTheme")[0])
+        except FileNotFoundError:
+            dark = True
+        self.call("theme", 2 if dark else 1)
         pending = self.path.read_bytes()
         startup = subprocess.STARTUPINFO()
         startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
@@ -399,12 +407,30 @@ class Transactions(unittest.TestCase):
         self.assertTrue(ui.EnumWindows(collect, 0))
         self.assertEqual(len(windows), 1)
 
+        if sys.getwindowsversion().build >= 22000:
+
+            class Contrast(ctypes.Structure):
+                _fields_ = [("size", w.UINT), ("flags", w.DWORD), ("scheme", w.LPWSTR)]
+
+            contrast = Contrast(ctypes.sizeof(Contrast))
+            self.assertTrue(
+                ui.SystemParametersInfoW(0x42, contrast.size, ctypes.byref(contrast), 0)
+            )
+            frame = w.BOOL()
+            get_frame = ctypes.WinDLL("dwmapi").DwmGetWindowAttribute
+            get_frame.argtypes = [w.HWND, w.DWORD, ctypes.c_void_p, w.DWORD]
+            # DWMWA_USE_IMMERSIVE_DARK_MODE is cleared in high contrast.
+            self.assertEqual(
+                get_frame(windows[0], 20, ctypes.byref(frame), ctypes.sizeof(frame)), 0
+            )
+            self.assertEqual(bool(frame.value), dark and not (contrast.flags & 1))
+
         def close():
             self.assertTrue(
                 ui.SendMessageTimeoutW(windows[0], 0x0010, 0, 0, 2, 15000, None)
             )
 
-        self.call("save", 2)
+        self.call("save", 3)
         other = self.path.read_bytes()
         self.assertNotEqual(pending, other)
         self.path.chmod(0o444)

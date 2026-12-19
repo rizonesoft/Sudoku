@@ -99,10 +99,27 @@ int im_main(void) {
             int x = (a->box.left + a->box.right) / (2 * IM_ONE);
             im_event press = {.kind = device == 1 ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
                               .pointer_kind = device,
+                              .mouse_button = device == IM_POINTER_KIND_MOUSE ? IM_MOUSE_BUTTON_PRIMARY
+                                                                              : IM_MOUSE_BUTTON_NONE,
                               .x = x,
                               .y = 20};
             im_event up = press;
             up.kind = device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
+            if (device == IM_POINTER_KIND_MOUSE) {
+                for (int button = IM_MOUSE_BUTTON_SECONDARY; button <= IM_MOUSE_BUTTON_MIDDLE; button++) {
+                    im_event other = press;
+                    other.mouse_button = button;
+                    Command focus = v.focus;
+                    if (handle(&v, &other) || v.pressed || v.focus != focus)
+                        return 35;
+                    other.kind = IM_POINTER_UP;
+                    if (handle(&v, &other))
+                        return 36;
+                    handle(&v, &press);
+                    if (handle(&v, &other) || v.pressed != a->button || handle(&v, &up) != a->button)
+                        return 37;
+                }
+            }
             handle(&v, &press);
             if (v.pressed != a->button || v.keyboard)
                 return 17;
@@ -132,6 +149,8 @@ int im_main(void) {
                              .y = 20,
                              .key = key ? 32 : 0,
                              .pointer_id = 8,
+                             .mouse_button = device == IM_POINTER_KIND_MOUSE ? IM_MOUSE_BUTTON_PRIMARY
+                                                                            : IM_MOUSE_BUTTON_NONE,
                              .pointer_kind = key ? IM_POINTER_KIND_MOUSE : device};
             im_event release = down;
             release.kind = key ? IM_KEY_UP : device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
@@ -148,7 +167,7 @@ int im_main(void) {
     }
     v.entering = true;
     layout(&v);
-    e = (im_event){.kind = IM_POINTER_DOWN, .x = 250, .y = 20};
+    e = (im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 250, .y = 20};
     handle(&v, &e);
     if (v.pressed)
         return 21;

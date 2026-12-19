@@ -73,7 +73,11 @@ int im_main(void) {
                      .on_close = request_close,
                      .tick = tick,
                      .backdrop = IM_BACKDROP_MICA};
-    if (!im_window_run(&win, false) || !win.painted || failed)
+    static const im_window_theme_mode frame[] = {[FOLLOW_WINDOWS] = IM_WINDOW_THEME_AUTO,
+                                                 [USE_LIGHT] = IM_WINDOW_THEME_LIGHT,
+                                                 [USE_DARK] = IM_WINDOW_THEME_DARK};
+    if (!im_window_set_theme_mode(&win, frame[file.current.prefs.theme]) || !im_window_run(&win, false) ||
+        !win.painted || failed)
         return 1;
     return file.dirty ? 1 : 0;
 }
