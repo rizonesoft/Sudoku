@@ -58,7 +58,7 @@ class Transactions(unittest.TestCase):
         p.stdout.close()
         p.stdin.close()
 
-    def read(self, p):
+    def line(self, p):
         deadline = time.monotonic() + 15
         os.set_blocking(p.stdout.fileno(), False)
         try:
@@ -70,7 +70,10 @@ class Transactions(unittest.TestCase):
             os.set_blocking(p.stdout.fileno(), True)
         line = p.stdout.readline()
         self.assertTrue(line, f"missing status, exit {p.poll()}")
-        row = list(map(int, line.split()))
+        return line
+
+    def read(self, p):
+        row = list(map(int, self.line(p).split()))
         self.assertEqual(len(row), 18)
         return row
 
@@ -398,24 +401,14 @@ class Transactions(unittest.TestCase):
         self.assertEqual(app.wait(15), 1)
         self.assertEqual(self.path.parent.read_bytes(), b"blocked")
 
-    def test_window_close_retry(self):
-        import winreg
+    def open_window(self, executable):
         from ctypes import wintypes as w
 
-        # Override the system default without changing the operator's settings.
-        key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as settings:
-                dark = bool(winreg.QueryValueEx(settings, "AppsUseLightTheme")[0])
-        except FileNotFoundError:
-            dark = True
-        self.call("theme", 2 if dark else 1)
-        pending = self.path.read_bytes()
         startup = subprocess.STARTUPINFO()
         startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = 4  # SW_SHOWNOACTIVATE lets the SDK paint before close
         app = subprocess.Popen(
-            [APP],
+            [executable],
             cwd=self.root,
             env=self.env,
             startupinfo=startup,
@@ -450,6 +443,102 @@ class Transactions(unittest.TestCase):
         self.assertTrue(ui.EnumWindows(collect, 0))
         self.assertEqual(len(windows), 1)
 
+        return ui, windows, app
+
+    def test_live_paints(self):
+        from ctypes import wintypes as w
+
+        ui = ctypes.WinDLL("user32", use_last_error=True)
+        ui.SetThreadDpiAwarenessContext.restype = w.HANDLE
+        old = ui.SetThreadDpiAwarenessContext(w.HANDLE(-4))
+        self.assertTrue(old)
+        self.addCleanup(ui.SetThreadDpiAwarenessContext, w.HANDLE(old))
+        monitors = {}
+        shcore = ctypes.WinDLL("shcore")
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HANDLE, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+        def monitor(handle, dc, rect, unused):
+            x, y = w.UINT(), w.UINT()
+            if shcore.GetDpiForMonitor(
+                w.HANDLE(handle), 0, ctypes.byref(x), ctypes.byref(y)
+            ):
+                return False
+            monitors.setdefault(x.value, (rect.contents.left, rect.contents.top))
+            return True
+
+        self.assertTrue(ui.EnumDisplayMonitors(None, None, monitor, 0))
+        self.assertTrue(monitors)
+        ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
+        hwnd = w.HWND(windows[0])
+
+        def paint(step):
+            self.assertTrue(
+                ui.SendMessageTimeoutW(hwnd, 0x100, ord("0") + step, 0, 2, 15000, None)
+            )
+            return self.line(app)
+
+        baseline = {}
+        for dpi, (x, y) in sorted(monitors.items()):
+            self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
+            self.assertEqual(ui.GetDpiForWindow(hwnd), dpi)
+            samples = []
+            for step in range(6):
+                number, scale, left, right = map(int, paint(step).split())
+                self.assertEqual((number, scale), (step, dpi))
+                samples.append((left, right))
+            dark, light, contrast, inactive, opaque, fallback = samples
+            self.assertNotEqual(dark, light)
+            self.assertEqual(contrast[0], contrast[1])
+            self.assertEqual(inactive[0], inactive[1])
+            self.assertNotEqual(dark[0], dark[1])
+            self.assertEqual(dark[0] >> 24, 204)
+            self.assertEqual(opaque[0] >> 24, 255)
+            self.assertEqual(fallback, opaque)
+            for theme in ("dark", "light"):
+                dest = self.root / f"{dpi}-{theme}"
+                child = subprocess.Popen(
+                    [
+                        APP.with_name("Sudoku-capture.exe"),
+                        "--design-state",
+                        "playing",
+                        "--theme",
+                        theme,
+                        "--out",
+                        dest,
+                    ],
+                    cwd=self.root,
+                    env=self.env,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                )
+                self.addCleanup(self.stop, child)
+                self.assertEqual(child.wait(20), 0)
+                pair = (
+                    (dest / f"playing-{theme}.png").read_bytes(),
+                    (dest / "layout.json").read_bytes(),
+                )
+                self.assertEqual(baseline.setdefault(theme, pair), pair)
+            print(
+                f"live window {dpi} DPI, six paints, both captures match",
+                file=sys.stderr,
+            )
+        self.assertEqual(paint(6), b"draw failed\n")
+        self.assertEqual(app.wait(15), 1)
+
+    def test_window_close_retry(self):
+        import winreg
+        from ctypes import wintypes as w
+
+        # Override the system default without changing the operator's settings.
+        key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as settings:
+                dark = bool(winreg.QueryValueEx(settings, "AppsUseLightTheme")[0])
+        except FileNotFoundError:
+            dark = True
+        self.call("theme", 2 if dark else 1)
+        pending = self.path.read_bytes()
+        ui, windows, app = self.open_window(APP)
         if sys.getwindowsversion().build >= 22000:
 
             class Contrast(ctypes.Structure):
@@ -515,7 +604,7 @@ if __name__ == "__main__":
     if (
         not result.wasSuccessful()
         or result.skipped
-        or (len(sys.argv) == 1 and result.testsRun != 20)
+        or (len(sys.argv) == 1 and result.testsRun != 21)
     ):
         sys.exit(1)
     print(f"Passed {result.testsRun} Windows storage tests")

@@ -60,9 +60,66 @@ static int hover_tests(im_surface *dest, Style *style) {
     return 0;
 }
 
+static bool geometry(void) {
+    const im_fixed unit = IM_ONE;
+    const im_fixed bottom = 562 * unit + 418 * unit * 31 / 250;
+    const im_rect grid = {16 * unit, 76 * unit, 434 * unit, 494 * unit};
+    const im_rect tools = {16 * unit, 502 * unit, 434 * unit, 554 * unit};
+    const im_rect digits = {16 * unit, 562 * unit, 434 * unit, bottom};
+    const im_rect message = {16 * unit, bottom + 12 * unit, 434 * unit, bottom + 96 * unit};
+    const im_rect empty = {0};
+    im_rect boxes[14];
+    for (int step = 0; step < 3; step++) {
+        v.message = step == 1;
+        layout(&v);
+        if (v.height != (step == 1 ? 752 : 656) || v.count != 14 || memcmp(&v.grid, &grid, sizeof grid) ||
+            memcmp(&v.tools, &tools, sizeof tools) || memcmp(&v.digits, &digits, sizeof digits) ||
+            memcmp(&v.notice, step == 1 ? &message : &empty, sizeof message))
+            return false;
+        for (int i = 0; i < v.count; ++i) {
+            im_rect b = v.nodes[i].box;
+            if (i >= 10 && step == 1) {
+                b.top -= 96 * unit;
+                b.bottom -= 96 * unit;
+            }
+            if (!step)
+                boxes[i] = b;
+            else if (memcmp(&b, &boxes[i], sizeof b))
+                return false;
+        }
+    }
+    return true;
+}
+
+static bool traversal(void) {
+    const Command order[] = {DIFFICULTY, PAUSE, NEW_GAME, MORE};
+    const Command limited[] = {DIFFICULTY, NEW_GAME, MORE};
+    for (int state = 0; state < 4; ++state) {
+        v.entering = state == 1;
+        game.board.solved = state == 2;
+        bool disabled = v.entering || game.board.solved;
+        const Command *expected = disabled ? limited : order;
+        int n = disabled ? 3 : 4;
+        for (int reverse = 0; reverse <= 1; ++reverse) {
+            v.focus = NONE;
+            for (int i = 0; i <= n; ++i) {
+                im_event tab = {.kind = IM_KEY_DOWN, .key = 9, .mods = reverse ? IM_MOD_SHIFT : 0};
+                if (handle(&v, &tab) || v.focus != expected[reverse ? n - 1 - i % n : i % n] || !v.keyboard)
+                    return false;
+            }
+        }
+    }
+    v.focus = NONE;
+    return true;
+}
+
 int im_main(void) {
     if (!view_init(&v, &game))
         return 1;
+    if (!geometry())
+        return 62;
+    if (!traversal())
+        return 63;
     im_event move = {.kind = IM_POINTER_MOVE, .x = 20, .y = 20};
     handle(&v, &move);
     if (v.hover != DIFFICULTY)

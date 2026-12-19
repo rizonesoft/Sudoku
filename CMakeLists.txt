@@ -10,3 +10,4 @@ impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c 
 impossible_add_program(appearance-tests CONSOLE TIER 0 SOURCES tests/appearance_tests.c ${STYLE})
 impossible_add_program(window-tests CONSOLE TIER 0 SOURCES tests/window_tests.c src/window.c ${ENGINE} ${STYLE})
 impossible_add_program(Sudoku-capture CONSOLE TIER 0 SOURCES tests/capture.c src/window.c ${ENGINE} ${STYLE})
+impossible_add_program(live-window WINDOW TIER 1 SOURCES tests/live_window.c src/window.c src/store_file.c ${ENGINE} ${STYLE})
