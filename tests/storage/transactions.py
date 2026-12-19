@@ -505,6 +505,8 @@ class Transactions(unittest.TestCase):
                         theme,
                         "--out",
                         dest,
+                        "--monitor",
+                        f"{x + 10},{y + 10}",
                     ],
                     cwd=self.root,
                     env=self.env,
@@ -513,13 +515,17 @@ class Transactions(unittest.TestCase):
                 )
                 self.addCleanup(self.stop, child)
                 self.assertEqual(child.wait(20), 0)
+                self.assertEqual(child.stdout.read().strip(), str(dpi).encode())
                 pair = (
                     (dest / f"playing-{theme}.png").read_bytes(),
                     (dest / "layout.json").read_bytes(),
                 )
-                self.assertEqual(baseline.setdefault(theme, pair), pair)
+                for expected, actual in zip(
+                    baseline.setdefault(theme, pair), pair, strict=True
+                ):
+                    self.assertTrue(expected == actual, f"{theme} differs at {dpi} DPI")
             print(
-                f"live window {dpi} DPI, six paints, both captures match",
+                f"live window {dpi} DPI, six paints, capture process reported {dpi} DPI for both matching themes",
                 file=sys.stderr,
             )
         self.assertEqual(paint(6), b"draw failed\n")

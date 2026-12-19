@@ -107,7 +107,16 @@ static void release(void *ctx, void *ptr, size_t size) {
     im_free(ptr);
 }
 
-static bool capture(const char *folder, bool dark) {
+static bool capture(const char *folder, bool dark, const im_canvas *host) {
+    if (host) {
+        im_text dpi = {0};
+        im_add_number(&dpi, (unsigned)(host->scale * 96 + 0.5f), 1);
+        im_add(&dpi, "\n");
+        bool reported = !dpi.failed && im_print(dpi.data);
+        im_text_free(&dpi);
+        if (!reported)
+            return false;
+    }
     if (!playing())
         return false;
     im_appearance system;
@@ -133,12 +142,54 @@ static bool capture(const char *folder, bool dark) {
     im_text_free(&json);
     return ok;
 }
+/* Only the monitor proof opens a native window. Report its actual paint DPI
+   while rendering to the same fixed surface as a headless capture. */
+typedef struct {
+    const char *folder;
+    bool dark, attempted, written;
+} Proof;
+
+static void paint(im_window *win, im_canvas *canvas) {
+    Proof *proof = win->user;
+    if (!proof->attempted) {
+        proof->attempted = true;
+        proof->written = capture(proof->folder, proof->dark, canvas);
+    }
+}
+
+static bool coordinate(const char **text, int *result) {
+    const char *p = *text;
+    bool negative = *p == '-';
+    if (negative)
+        p++;
+    if (*p < '0' || *p > '9')
+        return false;
+    int n = 0;
+    while (*p >= '0' && *p <= '9') {
+        n = 10 * n + (*p++ - '0');
+        if (n > 32767)
+            return false;
+    }
+    *result = negative ? -n : n;
+    *text = p;
+    return true;
+}
+
+static int monitor_capture(const char *folder, bool dark, const char *pos) {
+    im_window_placement placement = {.width = 320, .height = 240, .state = IM_WINDOW_NORMAL};
+    if (!coordinate(&pos, &placement.left) || *pos++ != ',' || !coordinate(&pos, &placement.top) || *pos)
+        return 2;
+    Proof proof = {.folder = folder, .dark = dark};
+    im_window win = {.title = L"Sudoku capture", .width = 240, .height = 160, .paint = paint, .user = &proof};
+    return im_window_set_placement(&win, &placement) && im_window_run(&win, true) && proof.written ? 0 : 1;
+}
+
 int im_main(void) {
     int count;
     char **args = im_args(&count);
     if (!args)
         return 1;
-    const char *state = NULL, *theme = NULL, *folder = NULL;
+    const char *state = NULL, *theme = NULL, *folder = NULL, *monitor = NULL;
     for (int i = 1; i + 1 < count; i += 2) {
         if (im_equal(args[i], "--design-state"))
             state = args[i + 1];
@@ -146,11 +197,14 @@ int im_main(void) {
             theme = args[i + 1];
         else if (im_equal(args[i], "--out"))
             folder = args[i + 1];
+        else if (im_equal(args[i], "--monitor"))
+            monitor = args[i + 1];
     }
     int status = 2;
-    if (count == 7 && state && theme && folder && *folder && im_equal(state, "playing") &&
+    if (count == (monitor ? 9 : 7) && state && theme && folder && *folder && im_equal(state, "playing") &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
-        status = capture(folder, im_equal(theme, "dark")) ? 0 : 1;
+        status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
+                         : capture(folder, im_equal(theme, "dark"), NULL) ? 0 : 1;
     im_args_free(args);
     return status;
 }
