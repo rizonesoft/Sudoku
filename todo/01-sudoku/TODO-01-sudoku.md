@@ -491,8 +491,13 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
 
 ## 13. Grid
+> **Started:** 2026-12-19T23:59Z
 
 The grid as approved, in all its states.
+
+**Corrected 2026-12-20:** The checklist omitted precedence, overlays, capture setup and proof of incremental work. Follow design/SPEC.md "Grid" and design/sudoku.html lines 140 to 143, 258 and 271 to 272. Use the live game and its preferences in the window. Recreate the four approved states through the test-only capture program, including notes before the final Playing edit, labels, note weights, tints and message height. Emit geometry and styles from the same grid used for paint. Test the orange hint ring, hover, selected clashes, locked notes, same and peer toggles, own entry, high contrast and clue protection. Show differences by luminance, weight and underline as specified. §15 owns editing input, §16 hint actions, §19 own puzzle entry and §25 adaptive text.
+
+**Corrected 2026-12-20:** Exercise shared half-open cell boundaries, seams, outside points and the 32 DIP client offset across scales from 96 to 288 DPI. Check hit and focus against an independent oracle at a million points. Verify cached incremental output byte for byte against fresh full renders after 1,000 deterministic random scripts, including theme, scale and state changes. Count actual repainted squares, including zero on unchanged frames and only affected squares on local edits. Prove recovery after cache or drawing failure. Require the four native comparisons and the one-pixel rejection in the test suite without changing acceptance limits.
 
 **Phase:** 2
 **Needs:** display-session
