@@ -1,7 +1,6 @@
 """Run the isolated file fault fixture and its process tests on Windows."""
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,6 +8,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.windows_test import launcher, run_windows, windows_python
+
 HERE = ROOT / "tests/storage"
 
 
@@ -62,32 +64,24 @@ class FileStorage(unittest.TestCase):
                 Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
                 / "Sudoku.exe"
             )
-            if os.name == "nt":
-                command = [sys.executable, HERE / "transactions.py", exe, app]
-            else:
 
-                def win(p):
-                    return subprocess.check_output(
-                        ["wslpath", "-w", str(p)], text=True
-                    ).strip()
+            def native(path):
+                if os.name == "nt":
+                    return str(path)
+                return subprocess.check_output(
+                    ["wslpath", "-w", str(path)], text=True
+                ).strip()
 
-                python = shutil.which("python.exe")
-                if not python:
-                    where = (
-                        shutil.which("where.exe")
-                        or subprocess.check_output(
-                            ["wslpath", "-u", r"C:\Windows\System32\where.exe"],
-                            text=True,
-                        ).strip()
-                    )
-                    py = subprocess.check_output(
-                        [where, "python.exe"], text=True
-                    ).splitlines()[0]
-                    python = subprocess.check_output(
-                        ["wslpath", "-u", py], text=True
-                    ).strip()
-                command = [python, win(HERE / "transactions.py"), win(exe), win(app)]
-            result = subprocess.run(
-                command, check=True, stdout=subprocess.PIPE, text=True
-            )
+            # Keep the controller, its window and all concurrent writers on one desktop.
+            command = [
+                windows_python(),
+                "-B",
+                native(HERE / "transactions.py"),
+                native(exe),
+                native(app),
+                native(launcher()["__file__"]),
+            ]
+            result = run_windows(command, capture_output=True, text=True, timeout=600)
+            sys.stderr.write(result.stderr)
+            result.check_returncode()
             self.assertEqual(result.stdout.strip(), "Passed 18 Windows storage tests")

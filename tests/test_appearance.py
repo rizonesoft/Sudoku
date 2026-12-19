@@ -4,12 +4,14 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.windows_test import run_windows
+
 APP = (
     Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
     / "appearance-tests.exe"
@@ -19,7 +21,11 @@ LAYOUT = json.loads((ROOT / "design/layout.json").read_text(encoding="utf8"))
 
 
 def capture(*args):
-    return subprocess.check_output([APP, *args], timeout=30).decode().splitlines()
+    return (
+        run_windows([APP, *args], timeout=30, capture_output=True, check=True)
+        .stdout.decode()
+        .splitlines()
+    )
 
 
 def argb(css):

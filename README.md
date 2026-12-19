@@ -10,6 +10,8 @@ Clone Impossible SDK beside this folder at the commit in `sdk.json`, then run th
 python ../SDK/tools/app_build.py .
 ```
 
+Local Windows tests and native frame captures use the pinned SDK’s private desktop. From WSL, install Windows Python so `python.exe` is available through PATH or `where.exe`. The storage controller runs on the same invisible desktop as its child windows so it can exercise close and retry without taking keyboard focus.
+
 `engine/` has no window and calls no Windows function. `src/` is the program around it.
 
 ## Design

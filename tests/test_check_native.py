@@ -111,8 +111,26 @@ class Capture(unittest.TestCase):
             self.assertIn("playing", output)
         return output
 
+    def test_windows_capture_never_launches_directly(self):
+        from unittest.mock import patch
+
+        from tools import check_native as native
+
+        with (
+            patch.object(
+                native.subprocess, "Popen", side_effect=AssertionError("visible launch")
+            ),
+            patch.object(native, "run_windows", create=True) as launcher,
+        ):
+            launcher.return_value.returncode = 0
+            native.run(["powershell.exe", "-NoProfile"], 20)
+            launcher.assert_called_once_with(
+                ["powershell.exe", "-NoProfile"], timeout=20
+            )
+
     def test_default_capture(self):
         from unittest.mock import patch
+
         from tools import check_native
 
         with (

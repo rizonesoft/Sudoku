@@ -9,6 +9,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.windows_test import run_windows
+
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
 CAPTURE = BUILD / "Sudoku-capture.exe"
 RELEASE = BUILD / "Sudoku.exe"
@@ -22,7 +25,7 @@ def native(folder):
 
 class Window(unittest.TestCase):
     def test_events_and_layout(self):
-        subprocess.run([BUILD / "window-tests.exe"], check=True)
+        run_windows([BUILD / "window-tests.exe"], check=True)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
     def test_pause_symbol(self):
@@ -55,7 +58,7 @@ class Window(unittest.TestCase):
                         "--out",
                         native(folder),
                     ]
-                    subprocess.run([CAPTURE, *flags], check=True)
+                    run_windows([CAPTURE, *flags], check=True)
                     frame = f"playing-{theme}.png"
                     self.assertEqual(
                         {p.name for p in folder.iterdir()}, {frame, "layout.json"}
@@ -99,7 +102,7 @@ class Window(unittest.TestCase):
                 "--out",
                 native(folder),
             ]
-            self.assertEqual(subprocess.call([RELEASE, *flags]), 2)
+            self.assertEqual(run_windows([RELEASE, *flags]).returncode, 2)
             for args in [
                 [],
                 flags[:-1],
@@ -109,15 +112,18 @@ class Window(unittest.TestCase):
                 [*flags[:3], "missing", *flags[4:]],
                 [*flags[:2], *flags[:2], *flags[4:]],
             ]:
-                self.assertEqual(subprocess.call([CAPTURE, *args]), 2, args)
+                self.assertEqual(run_windows([CAPTURE, *args]).returncode, 2, args)
             self.assertEqual(
-                subprocess.call([CAPTURE, *flags[:-1], native(folder / "missing")]), 1
+                run_windows(
+                    [CAPTURE, *flags[:-1], native(folder / "missing")]
+                ).returncode,
+                1,
             )
             self.assertFalse(list(folder.iterdir()))
             for name in ["layout.json", "playing-dark.png"]:
                 p = folder / name
                 p.write_bytes(b"existing")
-                self.assertEqual(subprocess.call([CAPTURE, *flags]), 1)
+                self.assertEqual(run_windows([CAPTURE, *flags]).returncode, 1)
                 self.assertEqual(list(folder.iterdir()), [p])
                 self.assertEqual(p.read_bytes(), b"existing")
                 p.unlink()

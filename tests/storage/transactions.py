@@ -3,6 +3,7 @@
 import ctypes
 import os
 import random
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,15 @@ from pathlib import Path
 
 EXE = Path(sys.argv.pop(1))
 APP = Path(sys.argv.pop(1))
+desktop = runpy.run_path(sys.argv.pop(1))
+current = desktop["current_desktop_name"]()
+if (
+    not current
+    or current != os.getenv("IMPOSSIBLE_PRIVATE_DESKTOP_NAME")
+    or current == desktop["input_desktop_name"]()
+):
+    raise SystemExit("Storage tests require the SDK private desktop")
+
 NEW, RESTORED, WRITTEN, QUARANTINED, FUTURE, RETRY, INVALID = range(7)
 
 

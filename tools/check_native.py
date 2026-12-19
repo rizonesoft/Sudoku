@@ -20,6 +20,9 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.windows_test import run_windows
+
 sys.path.insert(0, str(ROOT / "design"))
 sys.path.insert(0, str(ROOT / ".conclave"))
 import check_design as design
@@ -50,6 +53,11 @@ def group_running(group):
 
 
 def run(command, timeout):
+    if Path(command[0]).suffix.lower() == ".exe":
+        code = run_windows(command, timeout=timeout).returncode
+        if code:
+            raise ValueError(f"{command[0]} exited with {code}")
+        return
     with subprocess.Popen(
         command, start_new_session=True, stdin=subprocess.DEVNULL
     ) as process:
