@@ -1,7 +1,8 @@
 #include "window.h"
 #include <button.h>
-#include <input.h>
 #include <impossible/base.h>
+#include <impossible/text.h>
+#include <input.h>
 
 #define PX(n) ((n) * IM_ONE)
 static const char *titles[] = {"Easy",       "Medium", "Hard", "Expert", "Master", "Puzzle of the day",
@@ -67,20 +68,21 @@ static Element *node(View *v, const char *name, im_rect rect, Role ink) {
 static void symbol(View *v, im_icon_id icon, im_fixed x, int size, Role ink) {
     node(v, "symbol", box(x, PX(52 - size / 2), PX(size), PX(size)), ink)->icon = icon;
 }
-static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed w, im_icon_id icon) {
+static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed w, im_icon_id icon,
+                    int size) {
     Role ink = enabled(v, cmd) ? PRIMARY : DISABLED;
     int h = cmd == NEW_GAME ? 32 : 36;
     Element *e = node(v, name, box(x, PX(52 - h / 2), w, PX(h)), ink);
     e->button = cmd;
     e->radius = 4;
     if (cmd == NEW_GAME) {
-        e->size = 14;
+        e->size = size;
         e->fill = CONTROL;
         symbol(v, icon, x + PX(12), 16, ink);
     } else if (cmd == DIFFICULTY) {
         Element *label = node(v, titles[v->title], box(x + PX(10), PX(40), w - PX(46), PX(24)), ink);
         label->face = SEMIBOLD;
-        label->size = 18;
+        label->size = size;
         symbol(v, icon, x + w - PX(28), 18, ink);
     } else
         symbol(v, icon, x + PX(11), 18, ink);
@@ -102,14 +104,22 @@ void layout(View *v) {
         cancel_press(v);
     im_fixed nw = width(v, "New puzzle", REGULAR, 14) + PX(48);
     im_fixed pause = PX(400 - 42) - nw;
-    im_fixed timer = width(v, v->clock, REGULAR, 16);
-    control(v, "Difficulty", DIFFICULTY, PX(6), width(v, titles[v->title], SEMIBOLD, 18) + PX(46),
-            IM_ICON_CHEVRON_DOWN_SMALL);
+    // Keep the full daily title and elapsed time even after minutes gain digits.
+    int heading_size = 18, clock_size = 16;
+    im_fixed title = width(v, titles[v->title], SEMIBOLD, heading_size) + PX(46);
+    im_fixed timer = v->hide_timer ? 0 : width(v, v->clock, REGULAR, clock_size);
+    while (title + timer + PX(10) > pause) {
+        if (heading_size > clock_size)
+            title = width(v, titles[v->title], SEMIBOLD, --heading_size) + PX(46);
+        else
+            timer = width(v, v->clock, REGULAR, --clock_size);
+    }
+    control(v, "Difficulty", DIFFICULTY, PX(6), title, IM_ICON_CHEVRON_DOWN_SMALL, heading_size);
     if (!v->hide_timer)
-        node(v, v->clock, box(pause - PX(2) - timer, PX(42), timer, PX(20)), SECONDARY)->size = 16;
-    control(v, "Pause (P)", PAUSE, pause, PX(40), IM_ICON_PAUSE);
-    control(v, "New puzzle", NEW_GAME, PX(400) - nw, nw, IM_ICON_ADD);
-    control(v, "More", MORE, PX(402), PX(40), IM_ICON_MORE);
+        node(v, v->clock, box(pause - PX(2) - timer, PX(42), timer, PX(20)), SECONDARY)->size = clock_size;
+    control(v, "Pause (P)", PAUSE, pause, PX(40), IM_ICON_PAUSE, 0);
+    control(v, "New puzzle", NEW_GAME, PX(400) - nw, nw, IM_ICON_ADD, 14);
+    control(v, "More", MORE, PX(402), PX(40), IM_ICON_MORE, 0);
     im_fixed mid = v->digits.bottom + PX(22 + (v->message ? 96 : 0));
     im_fixed w = width(v, v->place, REGULAR, 12), remaining = width(v, v->left, REGULAR, 12);
     node(v, v->place, box(PX(18), mid - PX(10), w, PX(20)), SECONDARY)->size = 12;
@@ -127,6 +137,8 @@ bool view_init(View *v, Game *game) {
     *v = (View){.game = game, .offset = 32, .scale = IM_ONE};
     if (!typeface_init(&v->fonts))
         return false;
+    im_tooltip_service_init(&v->tips);
+    im_tooltip_init(&v->tip, NULL, &v->tips);
     layout(v);
     return true;
 }
@@ -147,9 +159,57 @@ static Command hit(View *v, const im_event *e) {
     }
     return NONE;
 }
+static void dismiss(View *v) {
+    im_tooltip_on_pointer_press(&v->tip, v->now_ms);
+    v->tip_owner = NONE;
+}
+
+static void tooltip(View *v, const im_event *e) {
+    Command owner = v->hover == NEW_GAME ? NONE : v->hover;
+    if (owner && owner != v->tip_owner) {
+        dismiss(v);
+        for (int i = 0; i < v->count; i++) {
+            Element *a = &v->nodes[i];
+            if (a->button != owner)
+                continue;
+            v->tip_owner = owner;
+            v->tip.owner_rect = a->box;
+            v->tip.owner_rect.top -= PX(v->offset);
+            v->tip.owner_rect.bottom -= PX(v->offset);
+            v->tip.work_area = box(0, 0, PX(450), PX(v->height - v->offset));
+            im_tooltip_set_text(&v->tip, &v->fonts.face[REGULAR], a->name, im_length(a->name));
+            break;
+        }
+    }
+    if (!v->tip_owner)
+        return;
+    int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale;
+    int64_t y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale;
+    if (x < 0 || x >= PX(450) || y < 0 || y >= PX(v->height - v->offset))
+        dismiss(v);
+    else
+        im_tooltip_on_pointer_move(&v->tip, x, y, v->now_ms);
+}
+
+/* The SDK uses one wake-up for both the clock and hover feedback. */
+uint32_t next_frame(const View *v) {
+    const Game *g = v->game;
+    uint32_t delay =
+        g->started && !g->paused && !g->board.solved && !v->hide_timer ? 1000 - g->elapsed % 1000 : 0;
+    uint32_t tip = 0;
+    if (v->tip.is_pending)
+        tip = v->tips.initial_delay_ms - (v->now_ms - v->tip.pending_since_ms);
+    else if (v->tip.is_open && im_tooltip_open_progress(&v->tip, v->now_ms) < IM_ONE)
+        tip = 16;
+    return tip && (!delay || tip < delay) ? tip : delay;
+}
+
 Command handle(View *v, const im_event *e) {
     im_pointer_kind device =
         e->kind >= IM_TOUCH_DOWN && e->kind <= IM_TOUCH_CANCEL ? IM_POINTER_KIND_TOUCH : e->pointer_kind;
+    if (e->kind == IM_POINTER_DOWN || e->kind == IM_TOUCH_DOWN || e->kind == IM_KEY_DOWN ||
+        e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL)
+        dismiss(v);
     if (device == IM_POINTER_KIND_MOUSE && (e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP) &&
         e->mouse_button != IM_MOUSE_BUTTON_PRIMARY)
         return NONE;
@@ -159,6 +219,7 @@ Command handle(View *v, const im_event *e) {
     case IM_WINDOW_FOCUS_LOST:
     case IM_WINDOW_ACTIVE_CHANGED:
         if (e->kind == IM_WINDOW_FOCUS_LOST || !e->active) {
+            dismiss(v);
             cancel_press(v);
             v->hover = NONE;
         }
@@ -197,10 +258,16 @@ Command handle(View *v, const im_event *e) {
             v->hover = v->pressed = v->focus = hit(v, e);
         }
         break;
+    case IM_POINTER_LEAVE:
+        dismiss(v);
+        v->hover = NONE;
+        break;
     case IM_POINTER_MOVE:
     case IM_TOUCH_MOVE:
         if (!v->pressed || owns)
             v->hover = hit(v, e);
+        if (!v->pressed && device != IM_POINTER_KIND_TOUCH)
+            tooltip(v, e);
         break;
     case IM_POINTER_UP:
     case IM_TOUCH_UP:
@@ -330,6 +397,10 @@ static bool draw(im_surface *s, const Style *style, void *context) {
         if (e->size && !label(v, s, e, text_box, ink))
             return false;
     }
+    if (v->tip.is_open) {
+        im_tooltip_set_allocator(&v->tip, alloc);
+        im_tooltip_paint(&v->tip, s, v->now_ms);
+    }
     return true;
 }
 
@@ -337,6 +408,9 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
     layout(v);
     v->scale = dest->scale;
     v->active = active;
+    if (!active || !enabled(v, v->tip_owner))
+        dismiss(v);
+    im_tooltip_step_timers(&v->tip, v->now_ms);
     surface_draw(dest, style, active, mica);
     return surface_foreground(dest, style, alloc, draw, v);
 }

@@ -355,6 +355,47 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.finish(p)[0][0], WRITTEN)
         self.assertEqual(self.call("open")[0][9], 2)
 
+    def test_capture_output(self):
+        folder = self.path.parent
+        folder.mkdir()
+        frame, layout = folder / "playing-dark.png", folder / "layout.json"
+        for output in (1, 2):
+            for fault in (1, 3, 4, 5, 9):
+                with self.subTest(output=output, fault=fault):
+                    self.assertEqual(self.start("capture", output, fault).wait(15), 1)
+                    self.assertEqual(list(folder.iterdir()), [])
+            # The SDK retries a positive short write. Both files must be complete.
+            self.assertEqual(self.start("capture", output, 2).wait(15), 0)
+            self.assertEqual(frame.read_bytes(), b"frame")
+            self.assertEqual(layout.read_bytes(), b"layout")
+            frame.unlink()
+            layout.unlink()
+
+        import msvcrt
+
+        for target in (frame, layout):
+            with target.open("w+b") as f:
+                f.write(b"existing")
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 8)
+                self.assertEqual(self.start("capture").wait(15), 1)
+                self.assertEqual(list(folder.iterdir()), [target])
+            self.assertEqual(target.read_bytes(), b"existing")
+            target.unlink()
+
+    def test_window_startup_failure(self):
+        self.path.parent.write_bytes(b"blocked")
+        app = subprocess.Popen(
+            [APP],
+            cwd=self.root,
+            env=self.env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        self.addCleanup(self.stop, app)
+        self.assertEqual(app.wait(15), 1)
+        self.assertEqual(self.path.parent.read_bytes(), b"blocked")
+
     def test_window_close_retry(self):
         import winreg
         from ctypes import wintypes as w
@@ -469,7 +510,7 @@ if __name__ == "__main__":
     if (
         not result.wasSuccessful()
         or result.skipped
-        or (len(sys.argv) == 1 and result.testsRun != 18)
+        or (len(sys.argv) == 1 and result.testsRun != 20)
     ):
         sys.exit(1)
     print(f"Passed {result.testsRun} Windows storage tests")

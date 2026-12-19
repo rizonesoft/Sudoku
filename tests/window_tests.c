@@ -3,9 +3,73 @@
 
 static View v;
 static Game game;
+static int hover_tests(im_surface *dest, Style *style) {
+    const char *labels[] = {NULL, "Difficulty", "Pause (P)", NULL, "More"};
+    v.now_ms = UINT32_MAX - 500;
+    game.started = true;
+    game.elapsed = 999;
+    if (next_frame(&v) != 1)
+        return 40;
+    game.paused = true;
+    for (int i = 0; i < v.count; i++) {
+        Element *a = &v.nodes[i];
+        if (!a->button)
+            continue;
+        im_event move = {.kind = IM_POINTER_MOVE,
+                         .pointer_kind = a->button == MORE ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_MOUSE,
+                         .x = (a->box.left + a->box.right) / (2 * IM_ONE),
+                         .y = 20};
+        v.now_ms += 600;
+        handle(&v, &move);
+        if (a->button == NEW_GAME) {
+            if (v.tip.is_open || next_frame(&v))
+                return 41;
+            continue;
+        }
+        if (next_frame(&v) != 1000 || !im_equal(v.tip.text, labels[a->button]))
+            return 42;
+        v.now_ms += 999;
+        if (!render(&v, dest, style, true, false) || v.tip.is_open || next_frame(&v) != 1)
+            return 43;
+        v.now_ms++;
+        if (!render(&v, dest, style, true, false) || !v.tip.is_open || next_frame(&v) != 16)
+            return 44;
+        im_rect b = v.tip.placed_rect;
+        int x = (b.left + b.right) / (2 * IM_ONE), y = (b.top + b.bottom) / (2 * IM_ONE);
+        if (x < 0 || x >= dest->width || y < 38 || y >= dest->height)
+            return 45;
+        uint32_t before = dest->pixels[y * dest->stride + x];
+        v.now_ms += 300;
+        if (!render(&v, dest, style, true, false) || next_frame(&v) ||
+            dest->pixels[y * dest->stride + x] == before)
+            return 46;
+        handle(&v, &(im_event){.kind = IM_POINTER_MOVE, .x = x, .y = y});
+        if (!v.tip.is_open)
+            return 47;
+        handle(&v, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
+        if (v.tip.is_open)
+            return 48;
+        handle(&v, &move);
+        if (!v.tip.is_open)
+            return 49;
+        handle(&v, &(im_event){.kind = a->button == MORE ? IM_WINDOW_FOCUS_LOST : IM_POINTER_LEAVE});
+        if (v.tip.is_open || next_frame(&v))
+            return 50;
+    }
+    game.started = game.paused = false;
+    return 0;
+}
+
 int im_main(void) {
     if (!view_init(&v, &game))
         return 1;
+    im_event move = {.kind = IM_POINTER_MOVE, .x = 20, .y = 20};
+    handle(&v, &move);
+    if (v.hover != DIFFICULTY)
+        return 38;
+    handle(&v, &(im_event){.kind = IM_POINTER_LEAVE});
+    if (v.hover)
+        return 39;
     game.board.selected = 41;
     game.elapsed = 59999;
     layout(&v);
@@ -150,7 +214,7 @@ int im_main(void) {
                              .key = key ? 32 : 0,
                              .pointer_id = 8,
                              .mouse_button = device == IM_POINTER_KIND_MOUSE ? IM_MOUSE_BUTTON_PRIMARY
-                                                                            : IM_MOUSE_BUTTON_NONE,
+                                                                             : IM_MOUSE_BUTTON_NONE,
                              .pointer_kind = key ? IM_POINTER_KIND_MOUSE : device};
             im_event release = down;
             release.kind = key ? IM_KEY_UP : device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
@@ -203,6 +267,11 @@ int im_main(void) {
             return 25;
         uint32_t dark = pixels[0];
         if (dpi == 96) {
+            int result = hover_tests(&dest, &style);
+            if (result)
+                return result;
+            if (!render(&v, &dest, &style, true, false))
+                return 51;
             // The outer keyboard focus stroke crosses the left margin at x = 3.
             size_t margin = 20 * w + 3;
             uint32_t ring = pixels[margin];
@@ -242,5 +311,41 @@ int im_main(void) {
         im_appearance_defaults(&system);
         im_free(pixels);
     }
+    // Drive the footer from real moves and the idle clock from elapsed time.
+    memset(&game, 0, sizeof game);
+    v.notes = v.entering = false;
+    v.lock = 0;
+    v.focus = NONE;
+    game.answer[0] = 5;
+    Action edits[] = {NOTE, PLACE, ERASE, UNDO, REDO};
+    const char *remaining[] = {"81 to go", "80 to go", "81 to go", "80 to go", "81 to go"};
+    for (int i = 0; i < 5; i++) {
+        if (game_edit(&game, edits[i], i < 2 ? 5 : 0, 100) != CHANGED)
+            return 52;
+        layout(&v);
+        if (!im_equal(v.left, remaining[i]))
+            return 53;
+    }
+    game_tick(&game, 1100);
+    layout(&v);
+    if (!im_equal(v.clock, "00:01") || next_frame(&v) != 1000)
+        return 54;
+    game_pause(&game, true, 1100);
+    game_tick(&game, 9100);
+    layout(&v);
+    if (!im_equal(v.clock, "00:01") || next_frame(&v))
+        return 55;
+    im_surface invalid = {.scale = IM_ONE};
+    if (render(&v, &invalid, &style, true, false))
+        return 56;
+    v.title = 5;
+    game.elapsed = 1000ULL * 60000;
+    layout(&v);
+    if (v.nodes[0].box.right >= v.nodes[3].box.left || !im_equal(v.clock, "1000:00"))
+        return 57;
+    game.elapsed = UINT64_MAX;
+    layout(&v);
+    if (v.nodes[0].box.right >= v.nodes[3].box.left || !im_equal(v.clock, "307445734561825:51"))
+        return 58;
     return 0;
 }

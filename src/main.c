@@ -19,10 +19,14 @@ static void paint(im_window *win, im_canvas *canvas) {
                           .stride = canvas->width,
                           .scale = (im_fixed)(canvas->scale * IM_ONE)};
     Game *game = view.game;
-    game_tick(game, now());
+    uint64_t time = now();
+    game_tick(game, time);
+    view.now_ms = (uint32_t)time;
+    im_tooltip_set_text_scale(&view.tip, im_scale_text_size(IM_ONE, system.text_scale_percent));
+    im_tooltip_set_reduced_motion(&view.tip, system.reduced_animation);
+    uint32_t delay;
     if (!render(&view, &surface, &style, im_window_is_active(win), win->backdrop_active) ||
-        (game->started && !game->paused && !game->board.solved &&
-         !im_window_request_frame(win, 1000 - game->elapsed % 1000))) {
+        ((delay = next_frame(&view)) && !im_window_request_frame(win, delay))) {
         failed = true;
         im_window_close(win);
     }
@@ -35,6 +39,7 @@ static void tick(im_window *win) {
 }
 static bool event(im_window *win, const im_event *e) {
     (void)win;
+    view.now_ms = (uint32_t)now();
     Command command = handle(&view, e);
     if (command == PAUSE)
         game_pause(view.game, !view.game->paused, now());

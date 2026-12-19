@@ -1,6 +1,6 @@
 #include "window.h"
 #include <impossible/text.h>
-#include <impossible/file.h>
+#include "capture_output.h"
 #include <png.h>
 
 static Game game;
@@ -126,21 +126,10 @@ static bool capture(const char *folder, bool dark) {
     size_t size = 0;
     if (im_png_encode(&image, NULL, &alloc, &png, &size) != IM_IMAGE_OK)
         return false;
-    im_text frame = {0}, path = {0}, json = {0};
-    im_add(&frame, folder);
-    im_add(&frame, dark ? "\\playing-dark.png" : "\\playing-light.png");
-    im_add(&path, folder);
-    im_add(&path, "\\layout.json");
+    im_text json = {0};
     record(&json, &style);
-    bool ok = !frame.failed && !path.failed && !json.failed && !im_exists(path.data) &&
-              im_write(frame.data, png, size, false, "frame") == IM_OK;
-    if (ok && im_write(path.data, json.data, json.length, false, "layout") != IM_OK) {
-        im_delete(frame.data);
-        ok = false;
-    }
+    bool ok = capture_output(folder, dark, png, size, &json);
     im_free(png);
-    im_text_free(&frame);
-    im_text_free(&path);
     im_text_free(&json);
     return ok;
 }

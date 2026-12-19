@@ -431,11 +431,9 @@ The frame of every state.
 
 **Corrected 2026-12-17:** Verify tools/sdk_ready.py --pinned toolbar after adoption for activation and tooltips (SDK D05 T01 §14, Heliograph 1797491695889748-3851db). Test hover labels Difficulty, Pause (P) and More and their dismissal. Check Enter and Space for each enabled focus target, repeats, focus loss mid-press and mixed contacts. Cancel without firing. Default tools/check_native.py to Sudoku-capture.exe and separately test Sudoku.exe refusal.
 
-**Parked 2026-12-18:** The toolbar probe still needs SDK tooltips (D05 T01 §14). Sudoku adopted activation and authored symbol grids at SDK dfcc923 (requests 1797546137037691-c2484b and 1797555081253444-318632). Focus loss and deactivation cancel pending input. Playing passes all nine component comparisons in both themes, including Pause (P). The Windows desktop reported 144 DPI and repeat 96 DPI captures were byte-identical. Verify tooltips, live appearance changes, idle timer and capture faults before review.
-
 **Requested-by:** impossible/apps 1797672328605141-9589df
 
-**Updated 2026-12-19:** Adopt SDK D05 T01 §14 from 8f96dfb or a green successor and wire `DefaultToolTipStyle` and `ToolTipService` from `ui/controls/tooltip.h` and `ui/controls/tooltip.c` to the three hover labels above. ToolTipTests passed in SDK build 50464431229 at 37a1afa, but the Windows 2/4 build and test job 155730366142 failed in build 50470536058 at 8f96dfb. Keep the current pin until the SDK build is green and verify the stamped toolbar dependency before resuming.
+**Resumed 2026-12-19:** SDK build 50495773832 passed all seven jobs at ced4706. Sudoku adopted that stamped successor of 8f96dfb in 8b29610 for request 1797692402915589-6a5020. The pinned toolbar probe and 79 tests passed. Use the SDK DefaultToolTipStyle and ToolTipService for Difficulty, Pause (P) and More. Activation and authored symbol grids came through requests 1797546137037691-c2484b and 1797555081253444-318632. The earlier 144 DPI desktop produced identical repeat captures at 96 DPI.
 
 **Phase:** 2
 **Needs:** display-session, toolbar
@@ -452,11 +450,11 @@ The frame of every state.
 2. Walk it by keyboard. Done when: the order of focus is the contract's.
 
 - [x] Lay out the window by `design/SPEC.md` "Layout" in `src/window.c`. Done when: the size equals `design/layout.json` with and without a message. Cheaper substitute: a fixed window.
-- [ ] Draw level, time, pause, New puzzle and More in the first row. Done when: each digit keeps its place and every level's name fits. Cheaper substitute: moving digits.
+- [x] Draw level, time, pause, New puzzle and More in the first row. Done when: each digit keeps its place and every level's name fits. Cheaper substitute: moving digits.
 - [x] Draw place, progress and squares to go in the foot. Done when: each of the contract's five texts appears when it should. Cheaper substitute: one text.
-- [ ] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion, transparency off, 96 DPI and grey text smoothing verified in capture mode, and leave its per-theme frame and element list as §9 specifies in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
-- [ ] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
-- [ ] Draw symbols with the SDK's icon control from the pinned SDK. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: copied outlines.
+- [x] Start in one state with `--design-state` and `--theme`, with the clock stopped, no motion, transparency off, 96 DPI and grey text smoothing verified in capture mode, and leave its per-theme frame and element list as §9 specifies in `--out`. Done when: a release build refuses it, two runs give the same bytes, and name, box, text, type, radius, ink and fill come from the live element tree in the notation of `design/layout.json`. Cheaper substitute: a list written by hand.
+- [x] Draw that window at 96 DPI whatever the scale of the desktop, with its client area from y = 32 until the title bar is hosted. Done when: a desktop at 150 percent gives the same frames. Cheaper substitute: refusing to run.
+- [x] Draw symbols with the SDK's icon control from the pinned SDK. Done when: `python3 design/check_design.py --symbols --pinned` passes. Cheaper substitute: copied outlines.
 - [x] Raise the program from tier 0 to tier 1 in `app.json` and `CMakeLists.txt` with the first window call. Done when: the build's measured tier equals the declared one (the SDK refuses more than is used). Cheaper substitute: the highest tier.
 - [ ] Commit: `window: first row and foot`
 
@@ -871,6 +869,8 @@ What a person downloads, proved over time.
 ## 27. The operator's look
 
 The design was approved by eye, so the program is looked at too. No other section waits for this one.
+
+**Design feedback from §11:** The approved progress bar counts occupied squares including clues. Consider whether to count player entries instead, strengthen the unfilled track and align the two footer labels with the board edges. Keep the approved calculation, track and 2 px inset unless the operator changes the contract.
 
 **Phase:** 99
 **Needs:** operator

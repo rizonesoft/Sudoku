@@ -1,6 +1,7 @@
 #pragma once
 #include "game.h"
 #include "style.h"
+#include <controls/tooltip.h>
 #include <icon.h>
 #include <impossible/window.h>
 
@@ -30,9 +31,14 @@ typedef struct {
     int key;
     im_fixed scale;
     int offset;
+    uint32_t now_ms;
+    im_tooltip_service tips;
+    im_tooltip tip;
+    Command tip_owner;
 } View;
 bool view_init(View *v, Game *game);
 void layout(View *v);
 Command handle(View *v, const im_event *event);
+uint32_t next_frame(const View *v);
 void cancel_press(View *v);
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica);

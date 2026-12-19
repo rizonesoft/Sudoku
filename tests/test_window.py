@@ -28,20 +28,33 @@ class Window(unittest.TestCase):
         run_windows([BUILD / "window-tests.exe"], check=True)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
-    def test_pause_symbol(self):
-        subprocess.run(
-            [
-                sys.executable,
-                ROOT / "tools/check_native.py",
-                "playing",
-                "--program",
-                CAPTURE.resolve(),
-                "--within",
-                "Pause (P)",
-            ],
-            cwd=ROOT,
-            check=True,
-        )
+    def test_components(self):
+        for name in (
+            "Difficulty",
+            "Easy",
+            "02:38",
+            "Pause (P)",
+            "New puzzle",
+            "More",
+            "Row 5, column 6",
+            "bar",
+            "i",
+            "38 to go",
+        ):
+            with self.subTest(component=name):
+                subprocess.run(
+                    [
+                        sys.executable,
+                        ROOT / "tools/check_native.py",
+                        "playing",
+                        "--program",
+                        CAPTURE.resolve(),
+                        "--within",
+                        name,
+                    ],
+                    cwd=ROOT,
+                    check=True,
+                )
 
     def test_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,6 +103,37 @@ class Window(unittest.TestCase):
                         self.assertEqual(
                             p.read_bytes(), (root / f"{theme} 0" / p.name).read_bytes()
                         )
+
+                if sys.platform.startswith("linux"):
+                    self.check_faults(folder / frame, data)
+
+    def check_faults(self, path, data):
+        from copy import deepcopy
+
+        import numpy as np
+        from PIL import Image
+
+        from tools.check_native import design
+
+        for name, field, bad in (
+            ("Easy", "text", "Hard"),
+            ("More", "box", [403, 34, 40, 36]),
+            ("Pause (P)", "ink", "rgb(255, 0, 0)"),
+            ("i", "box", [119, 634, 100, 3]),
+        ):
+            altered = deepcopy(data)
+            next(i for i in altered["items"] if i["name"] == name)[field] = bad
+            self.assertTrue(design.compare_layout(data, altered), (name, field))
+
+        with Image.open(path) as im:
+            frame = np.array(im.convert("RGB"))
+        want = json.loads(design.LAYOUT.read_text())["playing"]
+        ref, layout = design.part(frame, want, False, "Pause (P)")
+        for replacement in (frame[80:98, 250:268], frame[43:61, 413:431]):
+            changed = frame.copy()
+            changed[43:61, 250:268] = replacement
+            got, _ = design.part(changed, want, False, "Pause (P)")
+            self.assertTrue(design.compare_frame(ref, got, layout, (0, 0)))
 
     def test_refusal(self):
         with tempfile.TemporaryDirectory() as tmp:

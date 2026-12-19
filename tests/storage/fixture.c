@@ -1,4 +1,5 @@
 #include "store_file.h"
+#include "../capture_output.h"
 #include <impossible/thread.h>
 #include <impossible/file_test.h>
 #include <impossible/text.h>
@@ -83,6 +84,14 @@ int im_main(void) {
     if (seed < 1 || seed > 9 || fault < 0 || fault > IM_FILE_FAULT_DISK_FULL)
         return 2;
     im_file_test_reset();
+    if (im_equal(mode, "capture")) {
+        im_text json = {0};
+        im_add(&json, "layout");
+        im_file_test_fail_next(fault, seed - 1);
+        bool ok = capture_output(args[4], true, "frame", 5, &json);
+        im_text_free(&json);
+        return ok ? 0 : 1;
+    }
     if (im_equal(mode, "retry-open"))
         im_file_test_fail_next(fault, 0);
     if (im_equal(mode, "startup")) {

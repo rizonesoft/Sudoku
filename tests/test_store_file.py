@@ -84,4 +84,4 @@ class FileStorage(unittest.TestCase):
             result = run_windows(command, capture_output=True, text=True, timeout=600)
             sys.stderr.write(result.stderr)
             result.check_returncode()
-            self.assertEqual(result.stdout.strip(), "Passed 18 Windows storage tests")
+            self.assertEqual(result.stdout.strip(), "Passed 20 Windows storage tests")
