@@ -68,21 +68,23 @@ static Element *node(View *v, const char *name, im_rect rect, Role ink) {
 static void symbol(View *v, im_icon_id icon, im_fixed x, int size, Role ink) {
     node(v, "symbol", box(x, PX(52 - size / 2), PX(size), PX(size)), ink)->icon = icon;
 }
-static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed w, im_icon_id icon,
-                    int size) {
-    Role ink = enabled(v, cmd) ? PRIMARY : DISABLED;
+static bool pressed(View *v, Command cmd) { return v->pressed == cmd && (v->key || v->hover == cmd); }
+static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed w, im_icon_id icon) {
+    Role ink = !enabled(v, cmd) ? DISABLED : pressed(v, cmd) ? SECONDARY : PRIMARY;
     int h = cmd == NEW_GAME ? 32 : 36;
     Element *e = node(v, name, box(x, PX(52 - h / 2), w, PX(h)), ink);
     e->button = cmd;
     e->radius = 4;
     if (cmd == NEW_GAME) {
-        e->size = size;
+        e->size = body.size;
+        e->face = body.face;
         e->fill = CONTROL;
         symbol(v, icon, x + PX(12), 16, ink);
     } else if (cmd == DIFFICULTY) {
-        Element *label = node(v, titles[v->title], box(x + PX(10), PX(40), w - PX(46), PX(24)), ink);
-        label->face = SEMIBOLD;
-        label->size = size;
+        Element *label =
+            node(v, titles[v->title], box(x + PX(10), PX(40), w - PX(46), PX(heading.line_height)), ink);
+        label->face = heading.face;
+        label->size = heading.size;
         symbol(v, icon, x + w - PX(28), 18, ink);
     } else
         symbol(v, icon, x + PX(11), 18, ink);
@@ -102,27 +104,31 @@ void layout(View *v) {
         v->focus = NONE;
     if (!enabled(v, v->pressed))
         cancel_press(v);
-    im_fixed nw = width(v, "New puzzle", REGULAR, 14) + PX(48);
+    im_fixed nw = width(v, "New puzzle", body.face, body.size) + PX(48);
     im_fixed pause = PX(400 - 42) - nw;
-    // Keep the full daily title and elapsed time even after minutes gain digits.
-    int heading_size = 18, clock_size = 16;
-    im_fixed title = width(v, titles[v->title], SEMIBOLD, heading_size) + PX(46);
-    im_fixed timer = v->hide_timer ? 0 : width(v, v->clock, REGULAR, clock_size);
-    while (title + timer + PX(10) > pause) {
-        if (heading_size > clock_size)
-            title = width(v, titles[v->title], SEMIBOLD, --heading_size) + PX(46);
-        else
-            timer = width(v, v->clock, REGULAR, --clock_size);
+    im_fixed title = width(v, titles[v->title], heading.face, heading.size);
+    im_fixed timer = v->hide_timer ? 0 : width(v, v->clock, REGULAR, 16);
+    // Wrap a long clock below the title inside the same 40 DIP row.
+    bool wrap = title + PX(56) + timer > pause;
+    im_fixed column = wrap && timer > title ? timer : title;
+    control(v, "Difficulty", DIFFICULTY, PX(6), column + PX(46), IM_ICON_CHEVRON_DOWN_SMALL);
+    if (!v->hide_timer) {
+        im_rect time = box(pause - PX(2) - timer, PX(42), timer, PX(20));
+        if (wrap) {
+            v->nodes[1].box = box(PX(16), PX(32), title, PX(20));
+            time = box(PX(16), PX(52), timer, PX(20));
+        }
+        node(v, v->clock, time, SECONDARY)->size = 16;
     }
-    control(v, "Difficulty", DIFFICULTY, PX(6), title, IM_ICON_CHEVRON_DOWN_SMALL, heading_size);
-    if (!v->hide_timer)
-        node(v, v->clock, box(pause - PX(2) - timer, PX(42), timer, PX(20)), SECONDARY)->size = clock_size;
-    control(v, "Pause (P)", PAUSE, pause, PX(40), IM_ICON_PAUSE, 0);
-    control(v, "New puzzle", NEW_GAME, PX(400) - nw, nw, IM_ICON_ADD, 14);
-    control(v, "More", MORE, PX(402), PX(40), IM_ICON_MORE, 0);
+    control(v, "Pause (P)", PAUSE, pause, PX(40), IM_ICON_PAUSE);
+    control(v, "New puzzle", NEW_GAME, PX(400) - nw, nw, IM_ICON_ADD);
+    control(v, "More", MORE, PX(402), PX(40), IM_ICON_MORE);
     im_fixed mid = v->digits.bottom + PX(22 + (v->message ? 96 : 0));
-    im_fixed w = width(v, v->place, REGULAR, 12), remaining = width(v, v->left, REGULAR, 12);
-    node(v, v->place, box(PX(18), mid - PX(10), w, PX(20)), SECONDARY)->size = 12;
+    im_fixed w = width(v, v->place, small.face, small.size),
+             remaining = width(v, v->left, small.face, small.size);
+    Element *place = node(v, v->place, box(PX(18), mid - PX(10), w, PX(20)), SECONDARY);
+    place->size = small.size;
+    place->face = small.face;
     im_fixed x = PX(32) + w, bar = PX(418) - remaining - x;
     for (int i = 0; i < 2; i++) {
         Element *e =
@@ -131,7 +137,9 @@ void layout(View *v) {
         e->radius = 2;
         e->fill = i ? CYAN : LINE;
     }
-    node(v, v->left, box(PX(432) - remaining, mid - PX(10), remaining, PX(20)), SECONDARY)->size = 12;
+    Element *left = node(v, v->left, box(PX(432) - remaining, mid - PX(10), remaining, PX(20)), SECONDARY);
+    left->size = small.size;
+    left->face = small.face;
 }
 bool view_init(View *v, Game *game) {
     *v = (View){.game = game, .offset = 32, .scale = IM_ONE};
@@ -205,8 +213,9 @@ uint32_t next_frame(const View *v) {
 }
 
 Command handle(View *v, const im_event *e) {
-    im_pointer_kind device =
-        e->kind >= IM_TOUCH_DOWN && e->kind <= IM_TOUCH_CANCEL ? IM_POINTER_KIND_TOUCH : e->pointer_kind;
+    im_pointer_kind device = e->pointer_kind;
+    if (device == IM_POINTER_KIND_MOUSE && e->kind >= IM_TOUCH_DOWN && e->kind <= IM_TOUCH_CANCEL)
+        device = IM_POINTER_KIND_TOUCH;
     if (e->kind == IM_POINTER_DOWN || e->kind == IM_TOUCH_DOWN || e->kind == IM_KEY_DOWN ||
         e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL)
         dismiss(v);
@@ -236,7 +245,8 @@ Command handle(View *v, const im_event *e) {
             while (!enabled(v, v->focus));
         } else if (e->key == 27)
             cancel_press(v);
-        else if ((e->key == 13 || e->key == 32) && !v->pressed && v->focus && enabled(v, v->focus)) {
+        else if (!e->key_repeat && (e->key == 13 || e->key == 32) && !v->pressed && v->focus &&
+                 enabled(v, v->focus)) {
             v->pressed = v->focus;
             v->key = e->key;
             v->keyboard = true;
@@ -359,10 +369,10 @@ static bool draw(im_surface *s, const Style *style, void *context) {
             b = (im_rect){snap(b.left), snap(b.top), snap(b.right), snap(b.bottom)};
         if (e->button) {
             Command c = e->button;
-            im_button_state state = !enabled(v, c)                                 ? IM_DISABLED
-                                    : v->pressed == c && (v->key || v->hover == c) ? IM_PRESSED
-                                    : v->hover == c                                ? IM_HOVER
-                                                                                   : IM_REST;
+            im_button_state state = !enabled(v, c)  ? IM_DISABLED
+                                    : pressed(v, c) ? IM_PRESSED
+                                    : v->hover == c ? IM_HOVER
+                                                    : IM_REST;
             if (c == NEW_GAME && state == IM_REST && style->palette.theme != IM_CONTRAST) {
                 im_resource_override border = {
                     .kind = 1,
@@ -379,6 +389,8 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                                  .focus_state = IM_FOCUS_KEYBOARD,
                                  .focus_visual_margin = {-PX(3), -PX(3), -PX(3), -PX(3)},
                                  .focus_visual_primary_thickness = {PX(2), PX(2), PX(2), PX(2)}};
+                if (r.top < PX(3))
+                    focus.focus_visual_margin.top = -r.top;
                 if (!im_input_draw_focus_visual(s, &focus))
                     return false;
             }

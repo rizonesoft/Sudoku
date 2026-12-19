@@ -51,3 +51,22 @@ def run_windows(command, **options):
         # The SDK's WSL bridge invokes python.exe by name.
         env["PATH"] = str(Path(windows_python()).parent) + os.pathsep + env["PATH"]
     return sdk["run"](command, env=env, force_private=True, **options)
+
+
+@functools.cache
+def capture_root():
+    """The SDK publishes atomically on a local Windows drive, never a WSL UNC path."""
+    if os.name == "nt":
+        return None
+    result = run_windows(
+        [windows_python(), "-I", "-c", "import tempfile; print(tempfile.gettempdir())"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    return Path(
+        subprocess.check_output(
+            ["wslpath", "-u", result.stdout.strip()], text=True, timeout=5
+        ).strip()
+    )

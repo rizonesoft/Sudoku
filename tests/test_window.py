@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.windows_test import run_windows
+from tools.windows_test import capture_root, run_windows
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
 CAPTURE = BUILD / "Sudoku-capture.exe"
@@ -57,12 +57,11 @@ class Window(unittest.TestCase):
                 )
 
     def test_capture(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=capture_root()) as tmp:
             root = Path(tmp)
             for theme in ("dark", "light"):
                 for repeat in range(2):
                     folder = root / f"{theme} {repeat}"
-                    folder.mkdir()
                     flags = [
                         "--design-state",
                         "playing",
@@ -136,7 +135,7 @@ class Window(unittest.TestCase):
             self.assertTrue(design.compare_frame(ref, got, layout, (0, 0)))
 
     def test_refusal(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=capture_root()) as tmp:
             folder = Path(tmp)
             flags = [
                 "--design-state",
@@ -159,10 +158,11 @@ class Window(unittest.TestCase):
                 self.assertEqual(run_windows([CAPTURE, *args]).returncode, 2, args)
             self.assertEqual(
                 run_windows(
-                    [CAPTURE, *flags[:-1], native(folder / "missing")]
+                    [CAPTURE, *flags[:-1], native(folder / "missing" / "out")]
                 ).returncode,
                 1,
             )
+            self.assertEqual(run_windows([CAPTURE, *flags]).returncode, 1)
             self.assertFalse(list(folder.iterdir()))
             for name in ["layout.json", "playing-dark.png"]:
                 p = folder / name

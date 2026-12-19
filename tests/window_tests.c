@@ -15,7 +15,7 @@ static int hover_tests(im_surface *dest, Style *style) {
         Element *a = &v.nodes[i];
         if (!a->button)
             continue;
-        im_event move = {.kind = IM_POINTER_MOVE,
+        im_event move = {.kind = a->button == MORE ? IM_TOUCH_MOVE : IM_POINTER_MOVE,
                          .pointer_kind = a->button == MORE ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_MOUSE,
                          .x = (a->box.left + a->box.right) / (2 * IM_ONE),
                          .y = 20};
@@ -117,6 +117,12 @@ int im_main(void) {
     for (int k = 0; k < 4; k++) {
         for (int key = 13; key <= 32; key += 19) {
             im_event e = {.kind = IM_KEY_DOWN, .key = key};
+            handle(&v, &e);
+            handle(&v, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
+            e.key_repeat = true;
+            if (handle(&v, &e) || v.pressed)
+                return 59;
+            e.key_repeat = false;
             if (handle(&v, &e) || handle(&v, &e))
                 return 10;
             e.kind = IM_KEY_UP;
@@ -161,14 +167,14 @@ int im_main(void) {
             if (!a->button)
                 continue;
             int x = (a->box.left + a->box.right) / (2 * IM_ONE);
-            im_event press = {.kind = device == 1 ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
+            im_event press = {.kind = device == 1 || device == 2 ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
                               .pointer_kind = device,
                               .mouse_button = device == IM_POINTER_KIND_MOUSE ? IM_MOUSE_BUTTON_PRIMARY
                                                                               : IM_MOUSE_BUTTON_NONE,
                               .x = x,
                               .y = 20};
             im_event up = press;
-            up.kind = device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
+            up.kind = device == 1 || device == 2 ? IM_TOUCH_UP : IM_POINTER_UP;
             if (device == IM_POINTER_KIND_MOUSE) {
                 for (int button = IM_MOUSE_BUTTON_SECONDARY; button <= IM_MOUSE_BUTTON_MIDDLE; button++) {
                     im_event other = press;
@@ -187,6 +193,9 @@ int im_main(void) {
             handle(&v, &press);
             if (v.pressed != a->button || v.keyboard)
                 return 17;
+            layout(&v);
+            if (a->ink != SECONDARY || v.nodes[i + 1].ink != SECONDARY)
+                return 60;
             up.y = 60;
             if (handle(&v, &up) || v.pressed)
                 return 18;
@@ -195,7 +204,7 @@ int im_main(void) {
             if (handle(&v, &up) != a->button || handle(&v, &up))
                 return 19;
             handle(&v, &press);
-            handle(&v, &(im_event){.kind = device == 1 ? IM_TOUCH_CANCEL : IM_POINTER_CANCEL,
+            handle(&v, &(im_event){.kind = device == 1 || device == 2 ? IM_TOUCH_CANCEL : IM_POINTER_CANCEL,
                                    .pointer_kind = device});
             if (handle(&v, &up) || v.pressed)
                 return 20;
@@ -206,9 +215,9 @@ int im_main(void) {
         im_event regain = {.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true};
         for (int device = 0; device < 4; ++device) {
             bool key = device == 3;
-            im_event down = {.kind = key           ? IM_KEY_DOWN
-                                     : device == 1 ? IM_TOUCH_DOWN
-                                                   : IM_POINTER_DOWN,
+            im_event down = {.kind = key                          ? IM_KEY_DOWN
+                                     : device == 1 || device == 2 ? IM_TOUCH_DOWN
+                                                                  : IM_POINTER_DOWN,
                              .x = 20,
                              .y = 20,
                              .key = key ? 32 : 0,
@@ -217,7 +226,7 @@ int im_main(void) {
                                                                              : IM_MOUSE_BUTTON_NONE,
                              .pointer_kind = key ? IM_POINTER_KIND_MOUSE : device};
             im_event release = down;
-            release.kind = key ? IM_KEY_UP : device == 1 ? IM_TOUCH_UP : IM_POINTER_UP;
+            release.kind = key ? IM_KEY_UP : device == 1 || device == 2 ? IM_TOUCH_UP : IM_POINTER_UP;
             v.focus = DIFFICULTY;
             if (handle(&v, &down) || v.pressed != DIFFICULTY)
                 return 31;
@@ -275,6 +284,8 @@ int im_main(void) {
             // The outer keyboard focus stroke crosses the left margin at x = 3.
             size_t margin = 20 * w + 3;
             uint32_t ring = pixels[margin];
+            if (pixels[20] == pixels[0] || pixels[w + 20] == pixels[w])
+                return 61;
             if (!render(&v, &dest, &style, false, true) || pixels[0] != style.colour[BASE] ||
                 pixels[margin] != pixels[0])
                 return 35;
@@ -341,11 +352,13 @@ int im_main(void) {
     v.title = 5;
     game.elapsed = 1000ULL * 60000;
     layout(&v);
-    if (v.nodes[0].box.right >= v.nodes[3].box.left || !im_equal(v.clock, "1000:00"))
+    if (v.nodes[1].box.bottom > v.nodes[3].box.top || v.nodes[0].box.right >= v.nodes[4].box.left ||
+        v.nodes[1].size != 18 || v.nodes[3].size != 16 || !im_equal(v.clock, "1000:00"))
         return 57;
     game.elapsed = UINT64_MAX;
     layout(&v);
-    if (v.nodes[0].box.right >= v.nodes[3].box.left || !im_equal(v.clock, "307445734561825:51"))
+    if (v.nodes[1].box.bottom > v.nodes[3].box.top || v.nodes[0].box.right >= v.nodes[4].box.left ||
+        v.nodes[1].size != 18 || v.nodes[3].size != 16 || !im_equal(v.clock, "307445734561825:51"))
         return 58;
     return 0;
 }

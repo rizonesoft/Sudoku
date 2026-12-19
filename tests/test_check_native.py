@@ -22,6 +22,7 @@ parser.add_argument('--theme', choices=['dark','light'], required=True)
 parser.add_argument('--out', type=Path, required=True)
 a = parser.parse_args()
 s, t, out = a.design_state, a.theme, a.out
+out.mkdir()
 base = Path(__file__).parent
 key = s+'-'+t
 with (base/'calls').open('a') as f:
@@ -280,7 +281,7 @@ class Capture(unittest.TestCase):
             patch.dict(os.environ, FAULT="hang"),
             self.assertRaises(subprocess.TimeoutExpired),
         ):
-            native.launch(self.app, "playing", "dark", self.base, 1)
+            native.launch(self.app, "playing", "dark", self.base / "output", 1)
         for pid in (self.base / "pids").read_text().split():
             status = Path("/proc") / pid / "stat"
             try:
@@ -320,6 +321,7 @@ class Fixture {
         if (args.Length == 0) { Thread.Sleep(40000); return 0; }
         var self = Process.GetCurrentProcess();
         if (args[1]=="paused" && args.Length==7) {
+            Directory.CreateDirectory(args[5]);
             using (File.Create(Path.Combine(args[5],"held"))) Thread.Sleep(40000);
             return 0;
         }

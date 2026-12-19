@@ -37,14 +37,6 @@ static void tick(im_window *win) {
         im_window_close(win);
     }
 }
-static bool event(im_window *win, const im_event *e) {
-    (void)win;
-    view.now_ms = (uint32_t)now();
-    Command command = handle(&view, e);
-    if (command == PAUSE)
-        game_pause(view.game, !view.game->paused, now());
-    return true;
-}
 /* Publish while the session still owns its window. A failed close can be retried. */
 static bool request_close(im_window *win) {
     (void)win;
@@ -53,6 +45,24 @@ static bool request_close(im_window *win) {
     return result == SAVE_WRITTEN || result == SAVE_QUARANTINED;
 }
 
+static bool event(im_window *win, const im_event *e) {
+    if (e->kind == IM_KEY_DOWN && (e->mods & IM_MOD_ALT) && e->key == 0x73) { // Alt+F4
+        if (!e->key_repeat && request_close(win) && !im_window_close(win))
+            failed = true;
+        return true;
+    }
+    if ((e->kind == IM_KEY_DOWN || (e->kind == IM_KEY_UP && e->key != view.key)) && (e->mods & IM_MOD_ALT))
+        return false;
+    Command old_hover = view.hover;
+    bool pending = view.tip.is_pending, open = view.tip.is_open;
+    view.now_ms = (uint32_t)now();
+    Command command = handle(&view, e);
+    if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE)
+        return old_hover != view.hover || pending != view.tip.is_pending || open != view.tip.is_open;
+    if (command == PAUSE)
+        game_pause(view.game, !view.game->paused, now());
+    return true;
+}
 int im_main(void) {
     int argc;
     char **argv = im_args(&argc);

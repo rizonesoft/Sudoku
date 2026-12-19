@@ -87,8 +87,11 @@ int im_main(void) {
     if (im_equal(mode, "capture")) {
         im_text json = {0};
         im_add(&json, "layout");
-        im_file_test_fail_next(fault, seed - 1);
-        bool ok = capture_output(args[4], true, "frame", 5, &json);
+        if (fault == IM_FILE_FAULT_REPLACE)
+            im_file_test_fail_next(fault, 0);
+        else
+            im_file_test_fail_next_output(fault, seed - 1, 0);
+        bool ok = capture_output("Sudoku/capture", true, "frame", 5, &json);
         im_text_free(&json);
         return ok ? 0 : 1;
     }

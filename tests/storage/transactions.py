@@ -356,23 +356,25 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.call("open")[0][9], 2)
 
     def test_capture_output(self):
-        folder = self.path.parent
-        folder.mkdir()
+        folder = self.path.parent / "capture"
+        folder.parent.mkdir()
         frame, layout = folder / "playing-dark.png", folder / "layout.json"
         for output in (1, 2):
             for fault in (1, 3, 4, 5, 9):
                 with self.subTest(output=output, fault=fault):
                     self.assertEqual(self.start("capture", output, fault).wait(15), 1)
-                    self.assertEqual(list(folder.iterdir()), [])
+                    self.assertEqual(list(folder.parent.iterdir()), [])
             # The SDK retries a positive short write. Both files must be complete.
             self.assertEqual(self.start("capture", output, 2).wait(15), 0)
             self.assertEqual(frame.read_bytes(), b"frame")
             self.assertEqual(layout.read_bytes(), b"layout")
             frame.unlink()
             layout.unlink()
+            folder.rmdir()
 
         import msvcrt
 
+        folder.mkdir()
         for target in (frame, layout):
             with target.open("w+b") as f:
                 f.write(b"existing")
@@ -482,7 +484,10 @@ class Transactions(unittest.TestCase):
             self.assertEqual(self.path.read_bytes(), other)
         finally:
             self.path.chmod(0o666)
-        close()
+        # Send WM_SYSKEYDOWN with the Alt context bit and VK_F4.
+        self.assertTrue(
+            ui.SendMessageTimeoutW(windows[0], 0x104, 0x73, 1 << 29, 2, 15000, None)
+        )
         self.assertEqual(app.wait(timeout=15), 0)
         self.assertEqual(self.path.read_bytes(), pending)
 

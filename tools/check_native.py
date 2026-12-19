@@ -21,7 +21,7 @@ from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.windows_test import run_windows
+from tools.windows_test import capture_root, run_windows
 
 sys.path.insert(0, str(ROOT / "design"))
 sys.path.insert(0, str(ROOT / ".conclave"))
@@ -122,8 +122,14 @@ def ordinary(path):
 
 def capture(app, state, theme, size, out):
     key = f"{state}-{theme}"
-    folder = out / key
-    folder.mkdir()
+    if app.suffix.lower() == ".exe":
+        with tempfile.TemporaryDirectory(dir=capture_root()) as tmp:
+            return collect(app, state, theme, size, out, Path(tmp) / key)
+    return collect(app, state, theme, size, out, out / key)
+
+
+def collect(app, state, theme, size, out, folder):
+    key = f"{state}-{theme}"
     launch(app, state, theme, folder)
     if folder.is_symlink():
         raise ValueError("capture directory replaced")
@@ -136,7 +142,7 @@ def capture(app, state, theme, size, out):
             raise ValueError("incomplete PNG")
     with Image.open(path) as image:
         image.load()
-    path.rename(out / path.name)
+    shutil.copyfile(path, out / path.name)
     record = json.loads(ordinary(folder / "layout.json").read_text(encoding="utf-8"))
     if list(record) != [state] or record[state]["size"] != size:
         raise ValueError("wrong layout state or size")
@@ -200,7 +206,8 @@ def main():
             parser.error(f"unknown state {state!r}")
     app = (
         args.program
-        or Path(os.getenv("IMPOSSIBLE_BUILD", ROOT / "build/linux")) / "Sudoku-capture.exe"
+        or Path(os.getenv("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
+        / "Sudoku-capture.exe"
     )
     if not args.program and not app.exists() and "IMPOSSIBLE_BUILD" not in os.environ:
         app = Path(shutil.which("Sudoku-capture.exe") or app)
