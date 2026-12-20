@@ -499,6 +499,8 @@ The grid as approved, in all its states.
 
 **Corrected 2026-12-20:** Exercise shared half-open cell boundaries, seams, outside points and the 32 DIP client offset across scales from 96 to 288 DPI. Check hit and focus against an independent oracle at a million points. Verify cached incremental output byte for byte against fresh full renders after 1,000 deterministic random scripts, including theme, scale and state changes. Count actual repainted squares, including zero on unchanged frames and only affected squares on local edits. Prove recovery after cache or drawing failure. Require the four native comparisons and the one-pixel rejection in the test suite without changing acceptance limits.
 
+**Corrected 2026-12-20:** The first plan missed five checks. Keep circle, triangle and square corner marks distinct even with identical fills, and remove them on clear (SPEC line 70). Render keyboard-only focus around the selected square, including edge and hint cases, and test pointer takeover, loss and restoration. Feed mouse and pen motion through the live event callback, checking affected cells on enter, move, leave, cancel and focus loss. Toggle Mark clashes off and on with the same duplicate board and check warning ink and underline. Force a grid drawing fault through the actual paint callback, retry once from an empty cache with a full repaint, preserve the game and compare the next incremental edit. If the fresh draw fails, close with nonzero status as in §11.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes
