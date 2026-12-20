@@ -1,0 +1,300 @@
+#include "window.h"
+#include <impossible/base.h>
+
+#define DIP(n) ((n) * IM_ONE)
+
+static int pixel(im_fixed n, im_fixed scale) {
+    return (int)(((int64_t)n * scale + (int64_t)IM_ONE * IM_ONE / 2) >> 32);
+}
+// Retain ninths until after scaling. At 144 DPI a box edge can land
+// exactly halfway between pixels, even though a third is not representable.
+static int64_t edge(im_fixed origin, im_fixed width, int i, bool end, bool separators) {
+    int64_t x = (int64_t)origin * 9;
+    if (separators && (i == 3 || i == 6))
+        return x + (int64_t)width * i + (end ? -9 : 9) * IM_ONE;
+    return x + (int64_t)(width + IM_ONE) * i - (end ? 9 * IM_ONE : 0);
+}
+im_rect grid_cell(im_rect b, int index) {
+    int row = index / 9, col = index % 9;
+    im_fixed w = b.right - b.left;
+    return (im_rect){edge(b.left, w, col, false, false) / 9, edge(b.top, w, row, false, false) / 9,
+                     edge(b.left, w, col + 1, true, false) / 9, edge(b.top, w, row + 1, true, false) / 9};
+}
+im_rect grid_note(im_rect b, int digit) {
+    im_fixed step = (b.right - b.left - DIP(4)) / 3;
+    im_fixed x = b.left + DIP(2) + step * ((digit - 1) % 3);
+    im_fixed y = b.top + DIP(2) + step * ((digit - 1) / 3);
+    return (im_rect){x, y, x + step, y + step};
+}
+
+/* Shared half-open edges in device pixels, relative to the client origin. */
+static int snap(const View *v, im_fixed origin, int i, bool end) {
+    int64_t n = edge(origin, v->grid.right - v->grid.left, i, end, true);
+    return (int)((n * v->scale + 9LL * IM_ONE * IM_ONE / 2) / (9LL * IM_ONE * IM_ONE));
+}
+im_rect grid_focus(const View *v, int index) {
+    im_fixed x = v->grid.left, y = v->grid.top - DIP(v->offset);
+    int row = index / 9, col = index % 9;
+    return (im_rect){snap(v, x, col, false), snap(v, y, row, false), snap(v, x, col + 1, true),
+                     snap(v, y, row + 1, true)};
+}
+int grid_hit(const View *v, int x, int y) {
+    int col = -1, row = -1;
+    for (int i = 0; i < 9; i++) {
+        im_rect r = grid_focus(v, i * 10);
+        if (x >= r.left && x < r.right)
+            col = i;
+        if (y >= r.top && y < r.bottom)
+            row = i;
+    }
+    return row < 0 || col < 0 ? -1 : row * 9 + col;
+}
+static bool peer(int i, int j) {
+    return i != j && (i / 9 == j / 9 || i % 9 == j % 9 || (i / 27 == j / 27 && i % 9 / 3 == j % 9 / 3));
+}
+static Square describe(const View *v, int i) {
+    const Position *p = &v->game->board;
+    int sel = p->selected, cur = p->grid[sel], digit = p->grid[i];
+    bool fixed = v->game->clues[i] && !v->entering;
+    Square c = {.digit = digit,
+                .fixed = fixed,
+                .notes = p->notes[i],
+                .tint = p->colour[i],
+                .fill = SQUARE,
+                .ink = fixed ? PRIMARY : CYAN,
+                .hint = v->hint_cell == i,
+                .hover = v->hovered_cell == i};
+    c.bold = c.notes & ((1u << cur) | (1u << v->lock));
+    if (v->peers && peer(i, sel))
+        c.fill = PEER;
+    if (v->same && digit && digit == cur)
+        c.fill = MATCH;
+    if (v->clashes && digit && !fixed)
+        for (int j = 0; j < 81; j++)
+            if (peer(i, j) && p->grid[j] == digit) {
+                c.clash = true;
+                c.ink = WARN;
+                break;
+            }
+    if (i == sel) {
+        c.fill = c.clash ? CLASH_FILL : PICK;
+        c.ink = c.clash ? CLASH_TEXT : SELECTED_TEXT;
+    }
+    return c;
+}
+
+void grid_release(Grid *g) {
+    if (g->image.pixels) {
+        g->image.glyphs = NULL;
+        im_glyph_cache_destroy(&g->glyphs);
+        g->allocator.free(g->allocator.ctx, g->image.pixels, (size_t)g->image.stride * g->image.height * 4);
+    }
+    *g = (Grid){0};
+}
+
+static uint32_t mix(uint32_t base, uint32_t top) {
+    unsigned alpha = top >> 24;
+    uint32_t result = (alpha + ((base >> 24) * (255 - alpha) + 127) / 255) << 24;
+    for (int shift = 0; shift < 24; shift += 8) {
+        unsigned a = base >> shift & 255, b = top >> shift & 255;
+        result |= ((a * (255 - alpha) + b * alpha + 127) / 255) << shift;
+    }
+    return result;
+}
+
+static void fill(im_surface *s, int x, int y, int w, int h, uint32_t colour) {
+    for (int j = y; j < y + h; ++j) {
+        uint32_t *line = s->pixels + (size_t)j * s->stride;
+        for (int i = x; i < x + w; ++i)
+            line[i] = colour;
+    }
+}
+static void ring(im_surface *s, int inset, int width, uint32_t colour) {
+    int w = s->width - 2 * inset, h = s->height - 2 * inset;
+    fill(s, inset, inset, w, width, colour);
+    fill(s, inset, inset + h - width, w, width, colour);
+    fill(s, inset, inset, width, h, colour);
+    fill(s, inset + w - width, inset, width, h, colour);
+}
+
+/* A square is its own clipped surface, so an edit cannot damage adjacent ink. */
+static bool digit(im_surface *s, im_allocator alloc, const im_font *font, int d, im_fixed size, im_fixed cx,
+                  im_fixed cy, uint32_t ink) {
+    im_font_metrics m = im_font_get_metrics(font);
+    im_fixed dx = advance(font, '0' + d, size, false);
+    int up = pixel(im_font_scale_units(font, m.ascent, size), IM_ONE);
+    int down = pixel(im_font_scale_units(font, -m.descent, size), IM_ONE);
+    im_fixed baseline = (cy + DIP(up - down) / 2) / IM_ONE * IM_ONE;
+    return im_font_draw_glyph(s, alloc, font, im_font_glyph_index(font, '0' + d), cx - dx / 2, baseline, size,
+                              ink);
+}
+static im_fixed scale(im_fixed n, im_fixed factor) { return (int64_t)n * factor / IM_ONE; }
+
+static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
+    Grid *g = &v->board;
+    const uint32_t *col = g->colours;
+    im_rect r = grid_focus(v, i), b = grid_cell(v->grid, i);
+    im_surface s = g->image;
+    int x = r.left - pixel(v->grid.left, v->scale), y = r.top - pixel(v->grid.top - DIP(v->offset), v->scale);
+    s.pixels += y * s.stride + x;
+    s.width = r.right - r.left;
+    s.height = r.bottom - r.top;
+    uint32_t bg = col[c.fill];
+    if (c.tint && !g->contrast)
+        bg = mix(bg, col[TINT_ORANGE + c.tint - 1]);
+    fill(&s, 0, 0, s.width, s.height, bg);
+    int unit = pixel(IM_ONE, v->scale);
+    uint32_t ink = col[c.ink];
+    if (g->contrast && c.ink == CYAN)
+        ink = col[PRIMARY];
+    if (c.hint || c.hover)
+        ring(&s, 0, pixel(DIP(c.hint ? 3 : 2), v->scale), g->contrast ? ink : col[c.hint ? ORANGE : CYAN]);
+    if (g->contrast && (c.fill == MATCH || c.fill == PEER))
+        ring(&s, unit, c.fill == MATCH ? 2 * unit : unit, ink);
+    im_fixed width = v->grid.right - v->grid.left;
+    // Prefer an empty corner. With all four occupied, leave a gutter
+    // beside the top right note without changing its row or column.
+    bool left = (c.notes & (1 << 3)) && !(c.notes & (1 << 1));
+    bool bottom = (c.notes & (1 << 3)) && !left && (!(c.notes & (1 << 9)) || !(c.notes & (1 << 7)));
+    if (bottom)
+        left = c.notes & (1 << 9);
+    if (c.digit) {
+        im_fixed size = scale((int64_t)width * 62 / 1000, v->scale);
+        if (!digit(&s, alloc, &v->fonts.face[SEMIBOLD], c.digit, size,
+                   scale((b.left + b.right) / 2, v->scale) - DIP(r.left),
+                   scale((b.top + b.bottom) / 2 - DIP(v->offset), v->scale) - DIP(r.top), ink))
+            return false;
+        if (c.clash) {
+            int w = pixel(advance(&v->fonts.face[SEMIBOLD], '0' + c.digit, size, true), IM_ONE);
+            fill(&s, (s.width - w) / 2, s.height / 2 + pixel(DIP(12), v->scale), w, 2 * unit, ink);
+        }
+    } else
+        for (int d = 1; d <= 9; d++) {
+            if (!(c.notes & (1u << d)))
+                continue;
+            bool bold = c.bold & (1u << d);
+            im_rect note = grid_note(b, d);
+            if (c.tint && d == 3 && !left && !bottom) {
+                note.left -= DIP(4);
+                note.right -= DIP(4);
+            }
+            if (!digit(&s, alloc, &v->fonts.face[bold ? BOLD : REGULAR], d,
+                       scale((int64_t)width * 29 / 1000, v->scale),
+                       scale((note.left + note.right) / 2, v->scale) - DIP(r.left),
+                       scale((note.top + note.bottom) / 2 - DIP(v->offset), v->scale) - DIP(r.top),
+                       bold && c.fill != PICK && !g->contrast ? col[ORANGE] : ink))
+                return false;
+        }
+    if (c.tint) {
+        int n = pixel(DIP(6), v->scale);
+        int mx = left ? unit : s.width - unit - n, my = bottom ? s.height - unit - n : unit;
+        uint32_t marker = col[c.fill == PICK || c.fill == CLASH_FILL ? SELECTED_TEXT : PRIMARY];
+        for (int j = 0; j < n; j++)
+            for (int k = 0; k < n; k++) {
+                int dx = 2 * k + 1 - n, dy = 2 * j + 1 - n;
+                if (c.tint == 1 ? dx * dx + dy * dy <= n * n : c.tint == 2 ? (dx < 0 ? -dx : dx) <= j : true)
+                    s.pixels[(my + j) * s.stride + mx + k] = mix(bg, marker);
+            }
+    }
+    return true;
+}
+
+static bool same_square(Square a, Square b) {
+    return a.fill == b.fill && a.ink == b.ink && a.digit == b.digit && a.notes == b.notes &&
+           a.bold == b.bold && a.tint == b.tint && a.clash == b.clash && a.hint == b.hint &&
+           a.hover == b.hover && a.fixed == b.fixed;
+}
+
+bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc) {
+    Grid *g = &v->board;
+    if (!dest->pixels || dest->width <= 0 || dest->height <= 0 || dest->stride < dest->width ||
+        v->scale < IM_ONE || v->scale > 5 * IM_ONE)
+        return false;
+    im_rect first = grid_focus(v, 0), last = grid_focus(v, 80);
+    int left = first.left, top = first.top, w = last.right - left, h = last.bottom - top;
+    if (w < 300 || h < 300 || w > 4096 || h > 4096 || left < 0 || top < 0)
+        return false;
+    bool contrast = style->palette.theme == IM_CONTRAST;
+    if (g->scale != v->scale || g->image.width != w || g->image.height != h || g->offset != v->offset) {
+        grid_release(g);
+        g->offset = v->offset;
+        g->allocator = alloc;
+        g->image = (im_surface){.premul_alpha = true,
+                                .pixels = alloc.alloc(alloc.ctx, (size_t)w * h * 4),
+                                .width = w,
+                                .height = h,
+                                .stride = w,
+                                .scale = IM_ONE};
+        if (!g->image.pixels || !im_glyph_cache_init(&g->glyphs, alloc, 1024 * 1024)) {
+            grid_release(g);
+            return false;
+        }
+        g->image.glyphs = &g->glyphs;
+    }
+    bool all = g->scale != v->scale || g->contrast != contrast ||
+               memcmp(g->colours, style->colour, sizeof g->colours);
+    g->scale = v->scale;
+    g->contrast = contrast;
+    g->repainted = 0;
+    if (all) {
+        memcpy(g->colours, style->colour, sizeof g->colours);
+        fill(&g->image, 0, 0, w, h, g->colours[GRID_BASE]);
+    }
+    for (int i = 0; i < 81; i++) {
+        Square c = describe(v, i);
+        if (!all && same_square(c, g->cells[i]))
+            continue;
+        if (!draw_cell(v, i, c, alloc)) {
+            grid_release(g);
+            return false;
+        }
+        g->repainted++;
+        g->cells[i] = c;
+    }
+    if (all)
+        for (int k = 1; k <= 2; k++) {
+            im_rect before = grid_focus(v, (k * 3 - 1) * 10), after = grid_focus(v, k * 30);
+            fill(&g->image, before.right - left, 0, after.left - before.right, h, style->colour[BLOCK]);
+            fill(&g->image, 0, before.bottom - top, w, after.top - before.bottom, style->colour[BLOCK]);
+        }
+    int radius = pixel(DIP(8), v->scale), edge_width = pixel(IM_ONE, v->scale);
+    for (int j = -edge_width; j < h + edge_width && top + j < dest->height; j++) {
+        if (top + j < 0)
+            continue;
+        int dy = j < radius ? radius - j - 1 : j >= h - radius ? j - h + radius : 0;
+        int inset = 0, outer = -edge_width;
+        while (inset < radius && (radius - inset) * (radius - inset) + dy * dy > radius * radius)
+            inset++;
+        while (outer < radius &&
+               (radius - outer) * (radius - outer) + dy * dy > (radius + edge_width) * (radius + edge_width))
+            outer++;
+        uint32_t *line = dest->pixels + (size_t)(top + j) * dest->stride;
+        bool border = j < 0 || j >= h;
+        for (int x = outer; x < w - outer; x++) {
+            if (!border && x == inset) {
+                x = w - inset - 1;
+                continue;
+            }
+            if (left + x >= 0 && left + x < dest->width)
+                line[left + x] = mix(line[left + x], g->colours[GRID_LINE]);
+        }
+        int end = w - inset;
+        if (end > dest->width - left)
+            end = dest->width - left;
+        if (!border && end > inset)
+            memcpy(line + left + inset, g->image.pixels + j * w + inset,
+                   (size_t)(end - inset) * sizeof(uint32_t));
+    }
+    if (v->grid_keyboard && v->keyboard && v->active && !v->focus_lost) {
+        im_rect r = grid_focus(v, v->game->board.selected);
+        int pad = pixel(DIP(3), v->scale);
+        if (r.left >= pad && r.top >= pad && r.right + pad <= dest->width && r.bottom + pad <= dest->height) {
+            im_surface focus = *dest;
+            focus.pixels += (r.top - pad) * dest->stride + r.left - pad;
+            focus.width = r.right - r.left + 2 * pad;
+            focus.height = r.bottom - r.top + 2 * pad;
+            ring(&focus, 0, pixel(DIP(2), v->scale), style->colour[PRIMARY]);
+        }
+    }
+    return true;
+}

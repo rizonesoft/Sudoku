@@ -5,29 +5,66 @@
 
 static Game game;
 static View view;
-static uint32_t pixels[450 * 656];
+static uint32_t pixels[450 * 752];
+static const char *scene;
 
-static bool playing(void) {
-    const char *board = "009004012821609040030801000003450078007060400450087900000706050010305284390200700";
+static bool prepare(void) {
+    bool medium = im_equal(scene, "all-notes"), clash = im_equal(scene, "clash");
+    const char *board =
+        medium ? "000070009890420070600019025004060007000541000300080500180230006060058034200090000"
+               : "009004012821609040030801000003450078007060400450087900000706050010305284390200700";
     uint8_t clues[81];
     for (int i = 0; i < 81; i++)
         clues[i] = board[i] - '0';
-    if (game_init(&game, clues) != SOLVE_UNIQUE)
+    if (game_init(&game, clues) != SOLVE_UNIQUE || !view_init(&view, &game))
         return false;
-    for (int i = 0, blank = 0; i < 81; i++) {
-        if (clues[i])
-            continue;
-        if (!blank || blank == 9 || blank == 13 || i == 41) {
-            game.board.selected = i;
-            if (game_edit(&game, PLACE, game.answer[i], 0) != CHANGED)
-                return false;
+    if (medium) {
+        view.title = 1;
+        game.board.selected = 38;
+        if (game_edit(&game, FILL, 0, 0) != CHANGED)
+            return false;
+        game.elapsed = 61000;
+    } else if (clash) {
+        if (game_edit(&game, PLACE, 9, 0) != CHANGED)
+            return false;
+        game.elapsed = 12000;
+        view.message = true;
+    } else {
+        for (int i = 0, k = 0; i < 81; i++)
+            if (!clues[i]) {
+                if (k == 0 || k == 9 || k == 13) {
+                    game.board.selected = i;
+                    if (game_edit(&game, PLACE, game.answer[i], 0) != CHANGED)
+                        return false;
+                }
+                k++;
+            }
+        if (game_edit(&game, FILL, 0, 0) != CHANGED)
+            return false;
+        for (int i = 0; i < 81; i++) {
+            uint16_t mask = game.board.notes[i];
+            game.board.notes[i] = 0;
+            if (i == 22 || i == 53 || i == 60)
+                for (int d = 1, n = 0; d <= 9 && n < 3; d++)
+                    if (mask & (1u << d)) {
+                        game.board.notes[i] |= 1u << d;
+                        n++;
+                    }
         }
-        blank++;
+        game.board.selected = 41;
+        if (game_edit(&game, PLACE, game.answer[41], 0) != CHANGED)
+            return false;
+        game.elapsed = 158000;
+        if (im_equal(scene, "colours-and-lock")) {
+            game.board.colour[2] = game.board.colour[20] = game.board.colour[29] = 1;
+            game.board.colour[6] = game.board.colour[24] = game.board.colour[42] = 2;
+            game.board.colour[60] = 3;
+            view.lock = 3;
+        }
     }
-    game.board.selected = 41;
-    game.elapsed = 158000;
     game.started = 0;
-    return view_init(&view, &game);
+    layout(&view);
+    return true;
 }
 
 static void decimal(im_text *json, im_fixed n) {
@@ -36,13 +73,9 @@ static void decimal(im_text *json, im_fixed n) {
     im_add(json, ".");
     im_add_number(json, hundredths % 100, 2);
 }
-static void colour(im_text *json, const Style *s, Role role) {
-    if (role == ROLE_COUNT) {
-        im_add(json, "\"\"");
-        return;
-    }
-    uint32_t value = s->colour[role], a = value >> 24;
-    im_add(json, a == 255 ? "\"rgb(" : "\"rgba(");
+static void rgba(im_text *json, uint32_t value) {
+    uint32_t a = value >> 24;
+    im_add(json, a == 255 ? "rgb(" : "rgba(");
     for (int i = 16; i >= 0; i -= 8) {
         im_add_number(json, (value >> i) & 255, 1);
         if (i)
@@ -58,11 +91,113 @@ static void colour(im_text *json, const Style *s, Role role) {
             }
         }
     }
-    im_add(json, ")\"");
+    im_add(json, ")");
 }
-/* Only the renderer's fixed ASCII labels occur in Playing. */
+static void colour(im_text *j, const Style *s, Role role) {
+    im_add(j, "\"");
+    if (role != ROLE_COUNT)
+        rgba(j, s->colour[role]);
+    im_add(j, "\"");
+}
+static void bounds(im_text *json, im_rect r) {
+    im_add(json, "\",\"box\":[");
+    decimal(json, r.left);
+    im_add(json, ",");
+    decimal(json, r.top);
+    im_add(json, ",");
+    decimal(json, r.right - r.left);
+    im_add(json, ",");
+    decimal(json, r.bottom - r.top);
+}
+static void background(im_text *json, const Style *s, Role role, int tint) {
+    if (tint) {
+        im_add(json, "\"linear-gradient(");
+        rgba(json, s->colour[TINT_ORANGE + tint - 1]);
+        im_add(json, ", ");
+        rgba(json, s->colour[TINT_ORANGE + tint - 1]);
+        im_add(json, ")\"");
+    } else if ((role == PEER || role == MATCH) && s->palette.theme == IM_DARK) {
+        // CSS serializes color-mix in normalized sRGB with six decimal places.
+        int weight = role == PEER ? 13 : 34;
+        im_add(json, "\"color(srgb");
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            unsigned a = s->colour[PICK] >> shift & 255, b = s->colour[SQUARE] >> shift & 255;
+            int channel = (a * weight + b * (100 - weight));
+            im_add(json, " 0.");
+            im_add_number(json, ((int64_t)channel * 1000000 + 12750) / 25500, 6);
+        }
+        im_add(json, ")\"");
+    } else
+        colour(json, s, role);
+}
+static void grid_item(im_text *j, const Style *s, int index, int note) {
+    im_add(j, ",{\"name\":\"");
+    im_rect r = view.grid;
+    Role ink = PRIMARY, fill = GRID_BASE;
+    int value = 0, weight = 600, tint = 0;
+    if (index < 0)
+        im_add(j, "Sudoku grid");
+    else {
+        Square c = view.board.cells[index];
+        r = grid_cell(r, index);
+        ink = c.ink;
+        if (note) {
+            r = grid_note(r, note);
+            value = note;
+            im_add_number(j, note, 1);
+            fill = ROLE_COUNT;
+            weight = c.bold & (1u << note) ? 700 : 400;
+            if (weight == 700 && c.fill != PICK)
+                ink = ORANGE;
+        } else {
+            fill = c.fill;
+            value = c.digit;
+            tint = c.tint;
+            im_add(j, "Row ");
+            im_add_number(j, index / 9 + 1, 1);
+            im_add(j, ", column ");
+            im_add_number(j, index % 9 + 1, 1);
+            if (c.digit) {
+                im_add(j, ", ");
+                im_add_number(j, value, 1);
+                if (c.fixed)
+                    im_add(j, ", fixed");
+            } else if (c.notes) {
+                const char *sep = ", notes ";
+                for (int d = 1; d <= 9; d++)
+                    if (c.notes & (1u << d)) {
+                        im_add(j, sep);
+                        im_add_number(j, d, 1);
+                        sep = ", ";
+                    }
+            } else
+                im_add(j, ", empty");
+        }
+    }
+    bounds(j, r);
+    im_add(j, index < 0 ? "],\"radius\":8" : "],\"radius\":0");
+    if (value) {
+        im_add(j, ",\"text\":\"");
+        im_add_number(j, value, 1);
+        im_add(j, "\",\"type\":[");
+        unsigned size = (view.grid.right - view.grid.left) / IM_ONE * (note ? 29 : 62);
+        im_add_number(j, size / 1000, 1);
+        im_add(j, ".");
+        im_add_number(j, size % 1000, 3);
+        im_add(j, ",");
+        im_add_number(j, weight, 1);
+        im_add(j, "]");
+    }
+    im_add(j, ",\"ink\":");
+    colour(j, s, ink);
+    im_add(j, ",\"fill\":");
+    background(j, s, fill, tint);
+    im_add(j, "}");
+}
 static void record(im_text *json, const Style *style) {
-    im_add(json, "{\"playing\":{\"size\":[450,");
+    im_add(json, "{\"");
+    im_add(json, scene);
+    im_add(json, "\":{\"size\":[450,");
     im_add_number(json, view.height, 1);
     im_add(json, "],\"items\":[");
     for (int i = 0; i < view.count; i++) {
@@ -72,14 +207,7 @@ static void record(im_text *json, const Style *style) {
             im_add(json, ",");
         im_add(json, "{\"name\":\"");
         im_add(json, e->name);
-        im_add(json, "\",\"box\":[");
-        decimal(json, r.left);
-        im_add(json, ",");
-        decimal(json, r.top);
-        im_add(json, ",");
-        decimal(json, r.right - r.left);
-        im_add(json, ",");
-        decimal(json, r.bottom - r.top);
+        bounds(json, r);
         im_add(json, "],\"radius\":");
         im_add_number(json, e->radius, 1);
         if (e->size) {
@@ -94,6 +222,13 @@ static void record(im_text *json, const Style *style) {
         im_add(json, ",\"fill\":");
         colour(json, style, e->fill);
         im_add(json, "}");
+    }
+    grid_item(json, style, -1, 0);
+    for (int i = 0; i < 81; i++) {
+        grid_item(json, style, i, 0);
+        for (int d = 1; d <= 9; d++)
+            if (view.board.cells[i].notes & (1u << d))
+                grid_item(json, style, i, d);
     }
     im_add(json, "]}}");
 }
@@ -117,7 +252,7 @@ static bool capture(const char *folder, bool dark, const im_canvas *host) {
         if (!reported)
             return false;
     }
-    if (!playing())
+    if (!prepare())
         return false;
     im_appearance system;
     im_appearance_defaults(&system);
@@ -126,10 +261,11 @@ static bool capture(const char *folder, bool dark, const im_canvas *host) {
     Style style;
     appearance(&style, &system, dark ? USE_DARK : USE_LIGHT);
     view.offset = 0;
-    im_surface dest = {.pixels = pixels, .width = 450, .height = 656, .stride = 450, .scale = IM_ONE};
+    im_surface dest = {.pixels = pixels, .width = 450, .height = view.height, .stride = 450, .scale = IM_ONE};
     if (!render(&view, &dest, &style, true, false))
         return false;
-    im_image image = {450, 656, 450 * 4, IM_PIXEL_BGRA8, (uint8_t *)pixels, sizeof pixels};
+    im_image image = {
+        450, view.height, 450 * 4, IM_PIXEL_BGRA8, (uint8_t *)pixels, (size_t)view.height * 450 * 4};
     im_png_alloc alloc = {allocate, release, NULL};
     uint8_t *png = NULL;
     size_t size = 0;
@@ -137,7 +273,7 @@ static bool capture(const char *folder, bool dark, const im_canvas *host) {
         return false;
     im_text json = {0};
     record(&json, &style);
-    bool ok = capture_output(folder, dark, png, size, &json);
+    bool ok = capture_output(folder, scene, dark, png, size, &json);
     im_free(png);
     im_text_free(&json);
     return ok;
@@ -201,10 +337,14 @@ int im_main(void) {
             monitor = args[i + 1];
     }
     int status = 2;
-    if (count == (monitor ? 9 : 7) && state && theme && folder && *folder && im_equal(state, "playing") &&
+    scene = state;
+    if (count == (monitor ? 9 : 7) && state && theme && folder && *folder &&
+        (im_equal(state, "playing") || im_equal(state, "clash") || im_equal(state, "colours-and-lock") ||
+         im_equal(state, "all-notes")) &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
         status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
-                         : capture(folder, im_equal(theme, "dark"), NULL) ? 0 : 1;
+                 : capture(folder, im_equal(theme, "dark"), NULL) ? 0
+                                                                  : 1;
     im_args_free(args);
     return status;
 }

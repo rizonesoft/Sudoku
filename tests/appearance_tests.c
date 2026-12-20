@@ -116,6 +116,10 @@ int im_main(void) {
         style.colour[PICK] != system.palette.slot[IM_SLOT_COLOR_HIGHLIGHT] ||
         style.colour[DISABLED] != system.palette.slot[IM_SLOT_COLOR_GRAY_TEXT] || style.transparency)
         return 8;
+    if (style.colour[CLASH_FILL] != style.colour[PICK] ||
+        style.colour[CLASH_TEXT] != style.colour[SELECTED_TEXT] ||
+        style.colour[GRID_BASE] != system.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT])
+        return 61;
     static const char slots[] = "wwthhbbhtwttwwht tttgwwbbbtttwwwttttw bbs";
     const char *slot = slots;
     if (style.colour[SELECTED_TEXT] != system.palette.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT])

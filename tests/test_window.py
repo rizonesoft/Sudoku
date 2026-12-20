@@ -56,7 +56,33 @@ class Window(unittest.TestCase):
                     check=True,
                 )
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
+    def test_grid(self):
+        subprocess.run(
+            [
+                sys.executable,
+                ROOT / "tools/check_native.py",
+                "playing",
+                "all-notes",
+                "clash",
+                "colours-and-lock",
+                "--program",
+                CAPTURE.resolve(),
+                "--within",
+                "Sudoku grid",
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+
     def test_capture(self):
+        reference = json.loads((ROOT / "design/layout.json").read_bytes())["playing"][
+            "items"
+        ]
+        start = next(
+            i for i, item in enumerate(reference) if item["name"] == "Sudoku grid"
+        )
+        grid_names = [item["name"] for item in reference[start : start + 1 + 81 + 6]]
         with tempfile.TemporaryDirectory(dir=capture_root()) as tmp:
             root = Path(tmp)
             for theme in ("dark", "light"):
@@ -93,6 +119,7 @@ class Window(unittest.TestCase):
                             "bar",
                             "i",
                             "38 to go",
+                            *grid_names,
                         ],
                     )
                     self.assertEqual(
@@ -125,8 +152,22 @@ class Window(unittest.TestCase):
             self.assertTrue(design.compare_layout(data, altered), (name, field))
 
         with Image.open(path) as im:
+            self.assertEqual(
+                im.convert("RGBA")
+                .getchannel("A")
+                .crop((24, 76, 426, 494))
+                .getextrema(),
+                (255, 255),
+            )
             frame = np.array(im.convert("RGB"))
         want = json.loads(design.LAYOUT.read_text())["playing"]
+        _, grid = design.part(frame, data, False, "Sudoku grid")
+        moved = deepcopy(grid)
+        next(i for i in moved["items"] if i["name"].startswith("Row 5, column 5,"))[
+            "box"
+        ][0] += 1
+        self.assertFalse(design.compare_layout(grid, grid))
+        self.assertTrue(design.compare_layout(grid, moved))
         ref, layout = design.part(frame, want, False, "Pause (P)")
         for replacement in (frame[80:98, 250:268], frame[43:61, 413:431]):
             changed = frame.copy()

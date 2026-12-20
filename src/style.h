@@ -44,6 +44,12 @@ typedef enum {
     ACTION_BOTTOM,
     ACTION_TEXT,
     SELECTED_TEXT,
+    CLASH_FILL,
+    CLASH_TEXT,
+    TINT_ORANGE,
+    TINT_GREEN,
+    TINT_VIOLET,
+    GRID_BASE,
     ROLE_COUNT
 } Role;
 

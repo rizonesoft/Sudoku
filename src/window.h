@@ -1,6 +1,6 @@
 #pragma once
 #include "game.h"
-#include "style.h"
+#include "grid.h"
 #include <controls/tooltip.h>
 #include <icon.h>
 #include <impossible/window.h>
@@ -15,8 +15,12 @@ typedef struct {
     Face face;
     Role ink, fill;
 } Element;
-typedef struct {
+typedef struct View {
     Game *game;
+    Grid board;
+    im_allocator allocator;
+    bool peers, same, clashes, grid_keyboard, focus_lost;
+    int hovered_cell, hint_cell;
     Typeface fonts;
     int title, lock, height;
     bool notes, message, entering, hide_timer;

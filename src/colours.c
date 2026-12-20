@@ -25,6 +25,7 @@ static const enum im_brush_id resources[] = {
 
 static enum im_color_slot contrast(Role role) {
     switch (role) {
+    case CLASH_TEXT:
     case SELECTED_TEXT:
         return IM_SLOT_COLOR_HIGHLIGHT_TEXT;
     case DISABLED:
@@ -39,6 +40,7 @@ static enum im_color_slot contrast(Role role) {
         return IM_SLOT_COLOR_BUTTON_FACE;
     case ACTION_TEXT:
         return IM_SLOT_COLOR_BUTTON_TEXT;
+    case CLASH_FILL:
     case PICK:
     case HOT:
     case CYAN:
@@ -83,6 +85,12 @@ void appearance(Style *s, const im_appearance *system, Preference preference) {
     s->colour[ACTION_BOTTOM] = 0xffff9a3d;
     s->colour[ACTION_TEXT] = 0xff231504;
     s->colour[SELECTED_TEXT] = light ? 0xffffffff : 0xff0d2636;
+    s->colour[CLASH_FILL] = 0xffffb4b0;
+    s->colour[CLASH_TEXT] = 0xff621110;
+    s->colour[TINT_ORANGE] = 0x66ffa95c;
+    s->colour[TINT_GREEN] = 0x5c7cdfac;
+    s->colour[TINT_VIOLET] = 0x66c1abff;
+    s->colour[GRID_BASE] = light ? s->colour[GRID_LINE] : 0xff2d3948;
     s->background[0] = (im_gradient_stop){0, light ? 0xffeef4fa : 0xff1f2936};
     s->background[1] = (im_gradient_stop){(55 * IM_ONE + 50) / 100, light ? 0xffeaf0f7 : 0xff1b232f};
     s->background[2] = (im_gradient_stop){IM_ONE, light ? 0xffe6eef8 : 0xff1a2434};

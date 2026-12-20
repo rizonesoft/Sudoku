@@ -525,6 +525,7 @@ class Transactions(unittest.TestCase):
                     baseline.setdefault(theme, pair), pair, strict=True
                 ):
                     self.assertTrue(expected == actual, f"{theme} differs at {dpi} DPI")
+            self.assertEqual(paint(7), b"grid recovered and repainted\n")
             verified.add(dpi)
             print(
                 f"live window {dpi} DPI, six paints, capture process reported {dpi} DPI for both matching themes",

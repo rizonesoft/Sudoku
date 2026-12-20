@@ -91,7 +91,7 @@ int im_main(void) {
             im_file_test_fail_next(fault, 0);
         else
             im_file_test_fail_next_output(fault, seed - 1, 0);
-        bool ok = capture_output("Sudoku/capture", true, "frame", 5, &json);
+        bool ok = capture_output("Sudoku/capture", "playing", true, "frame", 5, &json);
         im_text_free(&json);
         return ok ? 0 : 1;
     }

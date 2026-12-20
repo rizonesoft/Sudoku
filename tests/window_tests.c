@@ -113,6 +113,7 @@ static bool traversal(void) {
     return true;
 }
 
+int grid_tests(void);
 int im_main(void) {
     if (!view_init(&v, &game))
         return 1;
@@ -417,5 +418,6 @@ int im_main(void) {
     if (v.nodes[1].box.bottom > v.nodes[3].box.top || v.nodes[0].box.right >= v.nodes[4].box.left ||
         v.nodes[1].size != 18 || v.nodes[3].size != 16 || !im_equal(v.clock, "307445734561825:51"))
         return 58;
-    return 0;
+    grid_release(&v.board);
+    return grid_tests();
 }

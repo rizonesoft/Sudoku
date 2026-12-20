@@ -59,7 +59,13 @@ class Appearance(unittest.TestCase):
             expected = [argb(row[i + 1]) for row in rows]
             selected = expected.pop()
             expected += [argb(v) for v in ("ffb267", "ff9a3d", "231504")]
-            self.assertEqual(values, [*expected, selected])
+            grid = [
+                argb(v)
+                for v in ("ffb4b0", "621110", "ffa95c66", "7cdfac5c", "c1abff66")
+            ]
+            self.assertEqual(
+                values, [*expected, selected, *grid, argb(("2d3948", "cfdce8")[i])]
+            )
         self.assertEqual(i, 1)
 
     def test_embedded_type(self):

@@ -53,12 +53,14 @@ static bool event(im_window *win, const im_event *e) {
     }
     if ((e->kind == IM_KEY_DOWN || (e->kind == IM_KEY_UP && e->key != view.key)) && (e->mods & IM_MOD_ALT))
         return false;
+    int old_cell = view.hovered_cell;
     Command old_hover = view.hover;
     bool pending = view.tip.is_pending, open = view.tip.is_open;
     view.now_ms = (uint32_t)now();
     Command command = handle(&view, e);
     if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE)
-        return old_hover != view.hover || pending != view.tip.is_pending || open != view.tip.is_open;
+        return old_cell != view.hovered_cell || old_hover != view.hover || pending != view.tip.is_pending ||
+               open != view.tip.is_open;
     if (command == PAUSE)
         game_pause(view.game, !view.game->paused, now());
     return true;
@@ -77,6 +79,9 @@ int im_main(void) {
     view.title = file.current.origin == DAILY_PUZZLE ? LEVELS
                  : file.current.origin == OWN_PUZZLE ? LEVELS + 1
                                                      : file.current.level;
+    view.peers = file.current.prefs.peers;
+    view.same = file.current.prefs.same;
+    view.clashes = file.current.prefs.clashes;
     view.hide_timer = !file.current.prefs.timer;
     if (file.dirty)
         save_publish(&file);
@@ -91,8 +96,9 @@ int im_main(void) {
     static const im_window_theme_mode frame[] = {[FOLLOW_WINDOWS] = IM_WINDOW_THEME_AUTO,
                                                  [USE_LIGHT] = IM_WINDOW_THEME_LIGHT,
                                                  [USE_DARK] = IM_WINDOW_THEME_DARK};
-    if (!im_window_set_theme_mode(&win, frame[file.current.prefs.theme]) || !im_window_run(&win, false) ||
-        !win.painted || failed)
+    bool ran = im_window_set_theme_mode(&win, frame[file.current.prefs.theme]) && im_window_run(&win, false);
+    grid_release(&view.board);
+    if (!ran || !win.painted || failed)
         return 1;
     return file.dirty ? 1 : 0;
 }

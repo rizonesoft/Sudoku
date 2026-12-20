@@ -515,11 +515,11 @@ The grid as approved, in all its states.
 1. Write `src/grid.c`. Done when: the grid states pass.
 2. Draw only what changed. Done when: both ways give the same frame.
 
-- [ ] Draw clues, entries, notes and the lines between boxes in `src/grid.c`. Done when: the grid of the states Playing and All notes passes in both themes. Cheaper substitute: digits only.
-- [ ] Draw the chosen square, its row, column and box, the same digit and its notes. Done when: each can be told from the others without colour. Cheaper substitute: one shade.
-- [ ] Draw clashes underlined and colours under the digit. Done when: the grid of the states Clash and Colours and lock passes. Cheaper substitute: a red digit.
-- [ ] Use one geometry for drawing, hit testing and focus. Done when: a million points agree. Cheaper substitute: two.
-- [ ] Draw only squares that changed. Done when: 1,000 random scripts equal a full redraw. Cheaper substitute: everything.
+- [x] Draw clues, entries, notes and the lines between boxes in `src/grid.c`. Done when: the grid of the states Playing and All notes passes in both themes. Cheaper substitute: digits only.
+- [x] Draw the chosen square, its row, column and box, the same digit and its notes. Done when: each can be told from the others without colour. Cheaper substitute: one shade.
+- [x] Draw clashes underlined and colours under the digit. Done when: the grid of the states Clash and Colours and lock passes. Cheaper substitute: a red digit.
+- [x] Use one geometry for drawing, hit testing and focus. Done when: a million points agree. Cheaper substitute: two.
+- [x] Draw only squares that changed. Done when: 1,000 random scripts equal a full redraw. Cheaper substitute: everything.
 - [ ] Commit: `window: the grid`
 
 **Test checkpoint:** `python3 tools/check_native.py "Playing" "All notes" "Clash" "Colours and lock" --within "Sudoku grid"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.

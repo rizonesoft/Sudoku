@@ -141,8 +141,17 @@ void layout(View *v) {
     left->size = small.size;
     left->face = small.face;
 }
+static const im_allocator alloc;
 bool view_init(View *v, Game *game) {
-    *v = (View){.game = game, .offset = 32, .scale = IM_ONE};
+    *v = (View){.game = game,
+                .allocator = alloc,
+                .offset = 32,
+                .scale = IM_ONE,
+                .hovered_cell = -1,
+                .hint_cell = -1,
+                .clashes = true,
+                .same = true,
+                .peers = true};
     if (!typeface_init(&v->fonts))
         return false;
     im_tooltip_service_init(&v->tips);
@@ -157,6 +166,8 @@ void cancel_press(View *v) {
     v->contact = 0;
 }
 static Command hit(View *v, const im_event *e) {
+    if (v->scale <= 0)
+        return NONE;
     int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale,
             y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale + PX(v->offset);
     for (int i = 0; i < v->count; i++) {
@@ -224,6 +235,13 @@ Command handle(View *v, const im_event *e) {
         return NONE;
     bool owns = !v->key && v->device == device && v->contact == e->pointer_id;
     Command cmd = NONE;
+    if (e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL ||
+        e->kind == IM_WINDOW_FOCUS_LOST || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active))
+        v->hovered_cell = -1;
+    if (e->kind == IM_WINDOW_FOCUS_LOST)
+        v->focus_lost = true;
+    if (e->kind == IM_WINDOW_ACTIVE_CHANGED && e->active)
+        v->focus_lost = false;
     switch (e->kind) {
     case IM_WINDOW_FOCUS_LOST:
     case IM_WINDOW_ACTIVE_CHANGED:
@@ -234,7 +252,12 @@ Command handle(View *v, const im_event *e) {
         }
         break;
     case IM_KEY_DOWN:
-        if (e->key == 9) {
+        v->focus_lost = false;
+        if (e->key >= 37 && e->key <= 40 && !v->pressed) {
+            v->grid_keyboard = v->keyboard = true;
+            v->focus = NONE;
+        } else if (e->key == 9) {
+            v->grid_keyboard = false;
             cancel_press(v);
             v->keyboard = true;
             int step = e->mods & IM_MOD_SHIFT ? 3 : 1;
@@ -262,7 +285,8 @@ Command handle(View *v, const im_event *e) {
     case IM_POINTER_DOWN:
     case IM_TOUCH_DOWN:
         if (!v->pressed) {
-            v->keyboard = false;
+            v->hovered_cell = device == IM_POINTER_KIND_TOUCH ? -1 : grid_hit(v, e->x, e->y);
+            v->grid_keyboard = v->keyboard = false;
             v->contact = e->pointer_id;
             v->device = device;
             v->hover = v->pressed = v->focus = hit(v, e);
@@ -276,8 +300,10 @@ Command handle(View *v, const im_event *e) {
     case IM_TOUCH_MOVE:
         if (!v->pressed || owns)
             v->hover = hit(v, e);
-        if (!v->pressed && device != IM_POINTER_KIND_TOUCH)
+        if (!v->pressed && device != IM_POINTER_KIND_TOUCH) {
+            v->hovered_cell = grid_hit(v, e->x, e->y);
             tooltip(v, e);
+        }
         break;
     case IM_POINTER_UP:
     case IM_TOUCH_UP:
@@ -424,5 +450,10 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
         dismiss(v);
     im_tooltip_step_timers(&v->tip, v->now_ms);
     surface_draw(dest, style, active, mica);
+    if (!grid_draw(v, dest, style, v->allocator)) {
+        grid_release(&v->board);
+        if (!grid_draw(v, dest, style, v->allocator))
+            return false;
+    }
     return surface_foreground(dest, style, alloc, draw, v);
 }
