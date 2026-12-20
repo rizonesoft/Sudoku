@@ -536,6 +536,10 @@ Six tools, nine digits, and how many of each are left.
 
 **Corrected 2026-12-20:** Test mouse, touch and pen press ownership, drag out and return, leave, cancel, focus loss, disabled keys, scale changes and input interleaving. Use SDK double-click events, the 470 ms hold and Shift with either digit block. Verify deadlines, repeats, release suppression, unlocking, lock replacement, active ring and foot, protected clues and occupied squares, persistence and undo after locked placements. Run the live callback on the private desktop and reject a one-pixel layout displacement. The SDK request 1797732372338422-2e2855 covers local calendar dates for restored daily games and §18. Never infer a local credit date from UTC.
 
+**Corrected 2026-12-20:** The plan review found eight gaps. Exercise production callback releases for all fifteen buttons. Check ordinary placement and replacement, adding and removing notes, erasing either, selection and history through undo and redo, and the effects of Check and Hint. Carry fixed, occupied, automatically marked wrong and full incorrect results to the message consumer. Refusals preserve board and history. Keep disabled digits disabled for lock gestures and placements too. At nine occurrences clear the lock. Undo restores availability without relocking. Prove stationary long press on an idle live window with no clock wakeups, cancellation of its deadline, keyboard traversal, visible focus, activation and cancellation. Compare rendered tool state and command eligibility against all fourteen layout fixtures in an executable test, including covered boards.
+
+**Corrected 2026-12-20:** Test interrupted writes, disk exhaustion, flush and replace faults and concurrent publication using the storage integration suite. Keep the last complete save and retry dirty edits. Credit a completion before publishing it, once across history and restart. If the local date is missing or credit fails, refuse the completing move without losing earlier progress and allow retry. Test the restored daily game and the locked final digit.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes
