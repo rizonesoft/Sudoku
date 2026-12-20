@@ -1,4 +1,5 @@
 #include "store_file.h"
+#include "game_internal.h"
 #include <impossible/text.h>
 #include <impossible/thread.h>
 
@@ -187,22 +188,41 @@ bool save_take_notice(SaveFile *f) {
     return true;
 }
 
-static void changed(SaveFile *file, Date today) {
-    if (store_credit(&file->current, today) == CREDIT_INVALID) {
-        file->dirty = true;
+// Completion and credit are one transition. Publication can be retried
+// from memory, but an uncredited solved position cannot be serialized.
+static Save *begin_edit(SaveFile *file) {
+    Save *next = im_alloc(sizeof *next);
+    if (next)
+        *next = file->current;
+    else
+        file->error = IM_NO_MEMORY;
+    return next;
+}
+static bool commit_edit(SaveFile *file, Save *next, Date today) {
+    if (store_credit(next, today) == CREDIT_INVALID) {
         file->error = IM_INVALID;
-        return;
+        return false;
     }
+    file->current = *next;
     save_publish(file);
+    return true;
 }
 
-Move save_edit(SaveFile *file, Action action, unsigned value, uint64_t now, Date today) {
+Move save_edit_at(SaveFile *file, unsigned cell, Action action, unsigned value, uint64_t now, Date today) {
     if (!file || !file->ready)
         return BAD_MOVE;
-    Move result = game_edit(&file->current.game, action, value, now);
-    if (result == CHANGED || result == WRONG || result == FULL_WRONG || result == FINISHED)
-        changed(file, today);
+    Save *next = begin_edit(file);
+    if (!next)
+        return BAD_MOVE;
+    Move result = game_edit_at(&next->game, cell, action, value, now);
+    if ((result == CHANGED || result == WRONG || result == FULL_WRONG || result == FINISHED) &&
+        !commit_edit(file, next, today))
+        result = BAD_MOVE;
+    im_free(next);
     return result;
+}
+Move save_edit(SaveFile *file, Action action, unsigned value, uint64_t now, Date today) {
+    return file ? save_edit_at(file, file->current.game.board.selected, action, value, now, today) : BAD_MOVE;
 }
 HintStatus save_hint(SaveFile *file, Hint *hint) {
     if (!file || !file->ready)
@@ -217,8 +237,17 @@ HintStatus save_hint(SaveFile *file, Hint *hint) {
 HintStatus save_apply_hint(SaveFile *file, Hint *hint, uint64_t now, Date today) {
     if (!file || !file->ready)
         return HINT_INVALID;
-    HintStatus result = hint_apply(&file->current.game, hint, now);
-    if (result == HINT_APPLIED)
-        changed(file, today);
+    if (!hint)
+        return HINT_INVALID;
+    Save *next = begin_edit(file);
+    if (!next)
+        return HINT_INVALID;
+    Hint saved = *hint;
+    HintStatus result = hint_apply(&next->game, hint, now);
+    if (result == HINT_APPLIED && !commit_edit(file, next, today)) {
+        *hint = saved;
+        result = HINT_INVALID;
+    }
+    im_free(next);
     return result;
 }

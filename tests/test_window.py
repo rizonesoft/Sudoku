@@ -75,6 +75,57 @@ class Window(unittest.TestCase):
             check=True,
         )
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
+    def test_keys(self):
+        subprocess.run(
+            [
+                sys.executable,
+                ROOT / "tools/check_native.py",
+                "playing",
+                "all-notes",
+                "colours-and-lock",
+                "--below-title",
+                "--program",
+                CAPTURE.resolve(),
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+
+    def test_tool_states(self):
+        layouts = json.loads((ROOT / "design/layout.json").read_bytes())
+        result = run_windows(
+            [CAPTURE, "--tool-states"], check=True, capture_output=True, text=True
+        )
+        states = {}
+        for line in result.stdout.splitlines():
+            name, *values = line.split()
+            states[name] = list(map(int, values))
+        self.assertEqual(states.keys(), layouts.keys())
+        self.assertEqual(len(states), 14)
+        for name, layout in layouts.items():
+            covered = name in {
+                "paused",
+                "new-puzzle",
+                "difficulty-menu",
+                "more-menu",
+                "statistics",
+                "how-to-play",
+                "settings",
+            }
+            expected = []
+            for tool in ("Undo", "Redo", "Erase", "Notes", "Check", "Hint"):
+                item = next(
+                    i
+                    for i in layout["items"]
+                    if i["name"] == tool and i["box"][1] == 502
+                )
+                shown = item["ink"][0] != "rgba(255, 255, 255, 0.365)"
+                expected.append(
+                    shown + 2 * (shown and not covered) + 4 * bool(item["fill"][0])
+                )
+            self.assertEqual(states[name], expected, name)
+
     def test_capture(self):
         reference = json.loads((ROOT / "design/layout.json").read_bytes())["playing"][
             "items"
@@ -83,6 +134,12 @@ class Window(unittest.TestCase):
             i for i, item in enumerate(reference) if item["name"] == "Sudoku grid"
         )
         grid_names = [item["name"] for item in reference[start : start + 1 + 81 + 6]]
+        key_names = [
+            i["name"]
+            for i in reference
+            if 502 <= i["box"][1] < 614 and i["name"] != "symbol"
+        ]
+        self.assertEqual(len(key_names), 33)
         with tempfile.TemporaryDirectory(dir=capture_root()) as tmp:
             root = Path(tmp)
             for theme in ("dark", "light"):
@@ -119,11 +176,12 @@ class Window(unittest.TestCase):
                             "bar",
                             "i",
                             "38 to go",
+                            *key_names,
                             *grid_names,
                         ],
                     )
                     self.assertEqual(
-                        sum(i["name"] == "symbol" for i in data["items"]), 4
+                        sum(i["name"] == "symbol" for i in data["items"]), 10
                     )
                     for p in folder.iterdir():
                         self.assertEqual(
@@ -160,6 +218,19 @@ class Window(unittest.TestCase):
                 (255, 255),
             )
             frame = np.array(im.convert("RGB"))
+        if path.name == "playing-light.png":
+            for item in data["items"]:
+                if item["name"] == "button":
+                    x, y, w, h = item["box"]
+                    mid = round(x + w / 2)
+                    bottom = round(y + h)
+                    self.assertLess(
+                        int(frame[bottom, mid, 0]), int(frame[bottom + 2, mid, 0]) - 20
+                    )
+                    self.assertLess(
+                        int(frame[round(y) - 1, mid, 0]),
+                        int(frame[round(y) - 2, mid, 0]) - 5,
+                    )
         want = json.loads(design.LAYOUT.read_text())["playing"]
         _, grid = design.part(frame, data, False, "Sudoku grid")
         moved = deepcopy(grid)
@@ -168,6 +239,9 @@ class Window(unittest.TestCase):
         ][0] += 1
         self.assertFalse(design.compare_layout(grid, grid))
         self.assertTrue(design.compare_layout(grid, moved))
+        moved = deepcopy(data)
+        next(i for i in moved["items"] if i["name"] == "button")["box"][0] += 1
+        self.assertTrue(design.compare_layout(data, moved))
         ref, layout = design.part(frame, want, False, "Pause (P)")
         for replacement in (frame[80:98, 250:268], frame[43:61, 413:431]):
             changed = frame.copy()

@@ -50,6 +50,8 @@ typedef enum {
     TINT_GREEN,
     TINT_VIOLET,
     GRID_BASE,
+    KEY_EDGE,
+    KEY_SHADOW,
     ROLE_COUNT
 } Role;
 

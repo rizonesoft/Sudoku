@@ -64,7 +64,15 @@ class Appearance(unittest.TestCase):
                 for v in ("ffb4b0", "621110", "ffa95c66", "7cdfac5c", "c1abff66")
             ]
             self.assertEqual(
-                values, [*expected, selected, *grid, argb(("2d3948", "cfdce8")[i])]
+                values,
+                [
+                    *expected,
+                    selected,
+                    *grid,
+                    argb(("2d3948", "cfdce8")[i]),
+                    argb(("ffffff17", "0b25400d")[i]),
+                    argb(("00000022", "0b25401f")[i]),
+                ],
             )
         self.assertEqual(i, 1)
 

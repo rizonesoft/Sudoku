@@ -1,0 +1,223 @@
+#include "window.h"
+#include <button.h>
+
+#define DIP(x) ((x) * IM_ONE)
+
+static int remaining(const Game *g, int digit) {
+    int left = 9;
+    for (int i = 0; i < 81; i++)
+        left -= g->board.grid[i] == digit;
+    return left > 0 ? left : 0;
+}
+
+static bool available(const View *v, Command c) {
+    const Game *g = v->game;
+    const Position *p = &g->board;
+    int i = p->selected;
+    if (c == TOOL_UNDO)
+        return g->cursor > 0;
+    if (c == TOOL_REDO)
+        return g->cursor < g->used;
+    if (p->solved)
+        return false;
+    if (c == TOOL_ERASE)
+        return (!g->clues[i] || v->entering) && (p->grid[i] || p->notes[i]);
+    if (c == LOCK_CELL)
+        return v->lock && !v->entering && remaining(g, v->lock);
+    if (c >= DIGIT_1 && c <= DIGIT_9)
+        return v->entering || remaining(g, c - DIGIT_1 + 1);
+    return !v->entering;
+}
+
+bool key_enabled(const View *v, Command c) { return !v->covered && !v->game->paused && available(v, c); }
+
+Element *element(View *v, int index) {
+    return index < v->count ? &v->nodes[index] : &v->keys[index - v->count];
+}
+
+static Element *add(View *v, Command owner, const char *name, im_rect r, Role ink) {
+    Element *e = &v->keys[v->key_count++];
+    *e = (Element){.owner = owner, .name = name, .box = r, .fill = ROLE_COUNT, .ink = ink, .face = REGULAR};
+    return e;
+}
+static im_rect centered(const im_font *font, const char *text, im_fixed size, im_fixed x, im_fixed y,
+                        im_fixed h) {
+    im_fixed width = 0;
+    for (const char *p = text; *p; p++)
+        width += advance(font, *p, size, false);
+    return (im_rect){x - width / 2, y, x + width / 2, y + h};
+}
+void key_layout(View *v) {
+    static const char *names[] = {"Undo", "Redo", "Erase", "Notes", "Check", "Hint"};
+    static const im_icon_id icons[] = {IM_ICON_UNDO, IM_ICON_REDO,      IM_ICON_DELETE,
+                                       IM_ICON_EDIT, IM_ICON_CHECKMARK, IM_ICON_LIGHTBULB};
+    v->key_count = 0;
+    im_fixed width = v->tools.right - v->tools.left;
+    for (int i = 0; i < 6; i++) {
+        Command c = TOOL_UNDO + i;
+        im_rect r = v->tools;
+        r.left += width * i / 6;
+        r.right = v->tools.left + width * (i + 1) / 6;
+        im_fixed x = (r.left + r.right) / 2, y = r.top + DIP(13) / 2;
+        bool on = c == TOOL_NOTES && v->notes;
+        Role ink = !available(v, c) ? DISABLED : on ? CYAN : c == TOOL_HINT ? ORANGE : PRIMARY;
+        Element *e = add(v, c, names[i], r, ink);
+        e->size = 12;
+        e->caption = centered(&v->fonts.face[REGULAR], e->name, DIP(12), x, y + DIP(23), DIP(16));
+        e->button = c;
+        e->radius = 4;
+        if (on)
+            e->fill = SUBTLE_SECONDARY;
+        add(v, c, "symbol", (im_rect){x - DIP(10), y, x + DIP(10), y + DIP(20)}, ink)->icon = icons[i];
+    }
+    width = v->digits.right - v->digits.left;
+    im_fixed gap = width / 100, size = (int64_t)width * 58 / 1000;
+    for (int i = 0; i < 9; i++) {
+        Command c = DIGIT_1 + i;
+        im_rect r = v->digits;
+        r.left += (width + gap) * i / 9;
+        r.right = v->digits.left + (width + gap) * (i + 1) / 9 - gap;
+        Element *e = add(v, c, v->lock == i + 1 ? "lock" : "button", r, PRIMARY);
+        e->radius = 6;
+        e->button = c;
+        e->fill = KEY;
+        im_fixed x = (r.left + r.right) / 2,
+                 y = (r.top + r.bottom - size - (v->hide_counts ? 0 : DIP(14))) / 2;
+        char *number = v->digits_text[i];
+        number[0] = '1' + i;
+        e = add(v, c, number, centered(&v->fonts.face[SEMIBOLD], number, size, x, y, size), PRIMARY);
+        e->digit_size = size;
+        e->face = SEMIBOLD;
+        if (!v->hide_counts && !v->entering) {
+            char *text = v->remaining[i];
+            text[0] = '0' + remaining(v->game, i + 1);
+            memcpy(text + 1, " left", 6);
+            add(v, c, text, centered(&v->fonts.face[REGULAR], text, DIP(11), x, y + size + DIP(3), DIP(11)),
+                SECONDARY)
+                ->size = 11;
+        }
+    }
+}
+void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b) {
+    Command c = e->button;
+    bool enabled = available(v, c);
+    bool hot = enabled && v->hover == c;
+    bool down = enabled && v->pressed == c && (v->key || hot);
+    im_button_state state = !enabled ? IM_DISABLED : down ? IM_PRESSED : hot ? IM_HOVER : IM_REST;
+    if (c < DIGIT_1) {
+        if (c == TOOL_NOTES && v->notes && enabled && !down)
+            state = IM_HOVER;
+        im_draw_button(s, b, IM_BUTTON_SUBTLE, state);
+        return;
+    }
+    if (down) {
+        im_fixed dx = (b.right - b.left) / 50, dy = (b.bottom - b.top) / 50;
+        b.left += dx;
+        b.right -= dx;
+        b.top += dy;
+        b.bottom -= dy;
+    }
+    im_fixed radius = e->radius * v->scale;
+    im_radii radii = {radius, radius, radius, radius};
+    bool locked = v->lock == (int)c - DIGIT_1 + 1;
+    if (style->palette.theme == IM_CONTRAST)
+        im_draw_button(s, b, IM_BUTTON, state);
+    else {
+        uint32_t fill = style->colour[hot ? HOT : KEY];
+        if (!enabled)
+            fill = (fill & ((1u << 24) - 1)) | (((fill >> 24) * 35 / 100) << 24);
+        im_fill_argb(s, b, radii, fill);
+        if (!locked) {
+            im_fixed unit = v->scale;
+            im_rect outer = im_inset(b, -unit);
+            if (style->palette.theme == IM_LIGHT)
+                im_stroke_argb(s, outer, radii, unit, style->colour[KEY_EDGE]);
+            else
+                im_stroke_edges_argb(s, b, radii, 0, unit, 0, 0, style->colour[KEY_EDGE]);
+            im_stroke_edges_argb(s, outer, radii, 0, 0, 0, unit, style->colour[KEY_SHADOW]);
+            outer.bottom += unit;
+            im_stroke_edges_argb(s, outer, radii, 0, 0, 0, unit / 4, style->colour[KEY_SHADOW]);
+        }
+    }
+    if (locked)
+        im_stroke_argb(s, b, radii, 2 * v->scale, style->colour[CYAN]);
+}
+
+#define HOLD_MS 470u
+
+static bool digit(Command c) { return c >= DIGIT_1 && c <= DIGIT_9; }
+static void toggle(View *v, Command c) {
+    if (v->entering || !digit(c) || !key_enabled(v, c))
+        return;
+    int n = c - DIGIT_1 + 1;
+    v->lock = v->lock == n ? 0 : n;
+}
+
+uint32_t hold_delay(const View *v) {
+    if (v->key || v->held || v->entering || !digit(v->pressed) || !key_enabled(v, v->pressed))
+        return 0;
+    uint32_t elapsed = v->now_ms - v->down_ms;
+    return elapsed >= HOLD_MS ? 1 : HOLD_MS - elapsed;
+}
+
+void hold_step(View *v) {
+    if (hold_delay(v) && v->now_ms - v->down_ms >= HOLD_MS) {
+        toggle(v, v->pressed);
+        v->held = true;
+    }
+}
+
+bool lock_shortcut(View *v, const im_event *e) {
+    if (e->key == 27) {
+        v->lock = 0;
+        return false;
+    }
+    if (e->mods != IM_MOD_SHIFT)
+        return false;
+    int n = e->key >= 0x61 && e->key <= 0x69 ? e->key - 0x60 : e->key - '0';
+    if (n < 1 || n > 9)
+        return false;
+    if (!e->key_repeat && !v->pressed)
+        toggle(v, DIGIT_1 + n - 1);
+    return true;
+}
+Command key_release(View *v, Command c) {
+    if (!key_enabled(v, c))
+        return NONE;
+    hold_step(v);
+    if (v->held)
+        return NONE;
+    if (v->double_click && digit(c) && !v->entering) {
+        toggle(v, c);
+        return NONE;
+    }
+    return c;
+}
+
+// Windows reports a mouse double click on the second down. For a pen
+// or touch contact let the SDK match the two taps on the same button.
+void key_contact(View *v, const im_event *e, bool down) {
+    if (down) {
+        v->double_click = e->is_double_click && v->device == IM_POINTER_KIND_MOUSE;
+        if (v->last_tap != v->pressed || v->last_device != v->device)
+            im_gesture_init(&v->taps, 0);
+        v->last_tap = NONE;
+    }
+    if (v->device == IM_POINTER_KIND_MOUSE || !digit(v->pressed) || v->held)
+        return;
+    im_input_event input = {.kind = down ? IM_INPUT_POINTER_DOWN : IM_INPUT_POINTER_UP,
+                            .device = v->device == IM_POINTER_KIND_TOUCH ? IM_DEVICE_TOUCH : IM_DEVICE_PEN,
+                            .pointer_id = e->pointer_id,
+                            .timestamp_ms = e->timestamp_ms ? e->timestamp_ms : v->now_ms,
+                            .dev_x = DIP(e->x),
+                            .dev_y = DIP(e->y)};
+    im_gesture_event out = {0};
+    im_gesture_process(&v->taps, &input, v->scale, &out);
+    if (!down) {
+        v->double_click = out.kind == IM_GESTURE_DOUBLE_TAP;
+        if (out.kind == IM_GESTURE_TAP) {
+            v->last_tap = v->pressed;
+            v->last_device = v->device;
+        }
+    }
+}

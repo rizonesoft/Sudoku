@@ -9,7 +9,7 @@ static uint32_t pixels[450 * 752];
 static const char *scene;
 
 static bool prepare(void) {
-    bool medium = im_equal(scene, "all-notes"), clash = im_equal(scene, "clash");
+    bool medium = im_equal(scene, "all-notes") || im_equal(scene, "hint"), clash = im_equal(scene, "clash");
     const char *board =
         medium ? "000070009890420070600019025004060007000541000300080500180230006060058034200090000"
                : "009004012821609040030801000003450078007060400450087900000706050010305284390200700";
@@ -18,7 +18,27 @@ static bool prepare(void) {
         clues[i] = board[i] - '0';
     if (game_init(&game, clues) != SOLVE_UNIQUE || !view_init(&view, &game))
         return false;
-    if (medium) {
+    if (im_equal(scene, "hint")) {
+        game.board.selected = 52;
+    } else if (im_equal(scene, "own-puzzle")) {
+        memset(&game, 0, sizeof game);
+        view.entering = true;
+        game.board.selected = 27;
+        int cells[] = {0, 1, 4, 9, 12, 13, 14, 19, 20, 25};
+        int digits[] = {5, 3, 7, 6, 1, 9, 5, 9, 8, 6};
+        for (int i = 0; i < 10; i++)
+            game.clues[cells[i]] = game.board.grid[cells[i]] = digits[i];
+    } else if (im_equal(scene, "solved")) {
+        for (int i = 0; i < 81; i++)
+            if (!clues[i]) {
+                game.board.selected = i;
+                Move m = game_edit(&game, PLACE, game.answer[i], 0);
+                if (m != CHANGED && m != FINISHED)
+                    return false;
+            }
+        if (!game.board.solved)
+            return false;
+    } else if (medium) {
         view.title = 1;
         game.board.selected = 38;
         if (game_edit(&game, FILL, 0, 0) != CHANGED)
@@ -65,6 +85,33 @@ static bool prepare(void) {
     game.started = 0;
     layout(&view);
     return true;
+}
+
+static bool tool_states(void) {
+    const char *states[] = {"playing",     "all-notes",       "hint",       "clash",
+                            "solved",      "paused",          "own-puzzle", "colours-and-lock",
+                            "new-puzzle",  "difficulty-menu", "more-menu",  "statistics",
+                            "how-to-play", "settings"};
+    im_text rows = {0};
+    for (unsigned i = 0; i < sizeof states / sizeof states[0]; i++) {
+        scene = states[i];
+        if (!prepare())
+            return false;
+        view.covered = i >= 8;
+        game.paused = im_equal(scene, "paused");
+        layout(&view);
+        im_add(&rows, scene);
+        for (int j = 0; j < 6; j++) {
+            Element *e = &view.keys[2 * j];
+            int bits = (e->ink != DISABLED) + 2 * key_enabled(&view, e->button) + 4 * (e->fill != ROLE_COUNT);
+            im_add(&rows, " ");
+            im_add_number(&rows, bits, 1);
+        }
+        im_add(&rows, "\n");
+    }
+    bool ok = !rows.failed && im_print(rows.data);
+    im_text_free(&rows);
+    return ok;
 }
 
 static void decimal(im_text *json, im_fixed n) {
@@ -200,8 +247,8 @@ static void record(im_text *json, const Style *style) {
     im_add(json, "\":{\"size\":[450,");
     im_add_number(json, view.height, 1);
     im_add(json, "],\"items\":[");
-    for (int i = 0; i < view.count; i++) {
-        Element *e = &view.nodes[i];
+    for (int i = 0; i < view.count + view.key_count; i++) {
+        Element *e = element(&view, i);
         im_rect r = e->box;
         if (i)
             im_add(json, ",");
@@ -210,11 +257,17 @@ static void record(im_text *json, const Style *style) {
         bounds(json, r);
         im_add(json, "],\"radius\":");
         im_add_number(json, e->radius, 1);
-        if (e->size) {
+        if (e->size || e->digit_size) {
             im_add(json, ",\"text\":\"");
             im_add(json, e->name);
             im_add(json, "\",\"type\":[");
-            im_add_number(json, e->size, 1);
+            if (e->digit_size) {
+                unsigned size = ((int64_t)e->digit_size * 1000 + IM_ONE / 2) / IM_ONE;
+                im_add_number(json, size / 1000, 1);
+                im_add(json, ".");
+                im_add_number(json, size % 1000, 3);
+            } else
+                im_add_number(json, e->size, 1);
             im_add(json, e->face == SEMIBOLD ? ",600]" : ",400]");
         }
         im_add(json, ",\"ink\":");
@@ -325,6 +378,10 @@ int im_main(void) {
     char **args = im_args(&count);
     if (!args)
         return 1;
+    if (count == 2 && im_equal(args[1], "--tool-states")) {
+        im_args_free(args);
+        return tool_states() ? 0 : 1;
+    }
     const char *state = NULL, *theme = NULL, *folder = NULL, *monitor = NULL;
     for (int i = 1; i + 1 < count; i += 2) {
         if (im_equal(args[i], "--design-state"))

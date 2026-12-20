@@ -92,14 +92,25 @@ static bool geometry(void) {
 }
 
 static bool traversal(void) {
-    const Command order[] = {DIFFICULTY, PAUSE, NEW_GAME, MORE};
-    const Command limited[] = {DIFFICULTY, NEW_GAME, MORE};
-    for (int state = 0; state < 4; ++state) {
+    for (int state = 0; state < 4; state++) {
         v.entering = state == 1;
         game.board.solved = state == 2;
-        bool disabled = v.entering || game.board.solved;
-        const Command *expected = disabled ? limited : order;
-        int n = disabled ? 3 : 4;
+        game.paused = state == 3;
+        Command expected[20] = {DIFFICULTY};
+        int n = 1;
+        if (!game.board.solved && !v.entering)
+            expected[n++] = PAUSE;
+        expected[n++] = NEW_GAME;
+        expected[n++] = MORE;
+        if (!game.board.solved && !game.paused) {
+            if (!v.entering) {
+                expected[n++] = TOOL_NOTES;
+                expected[n++] = TOOL_CHECK;
+                expected[n++] = TOOL_HINT;
+            }
+            for (int i = 0; i < 9; i++)
+                expected[n++] = DIGIT_1 + i;
+        }
         for (int reverse = 0; reverse <= 1; ++reverse) {
             v.focus = NONE;
             for (int i = 0; i <= n; ++i) {
@@ -109,11 +120,13 @@ static bool traversal(void) {
             }
         }
     }
+    game.paused = false;
     v.focus = NONE;
     return true;
 }
 
 int grid_tests(void);
+int key_tests(void);
 int im_main(void) {
     if (!view_init(&v, &game))
         return 1;
@@ -337,6 +350,7 @@ int im_main(void) {
             int result = hover_tests(&dest, &style);
             if (result)
                 return result;
+            handle(&v, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true});
             if (!render(&v, &dest, &style, true, false))
                 return 51;
             // The outer keyboard focus stroke crosses the left margin at x = 3.
@@ -419,5 +433,6 @@ int im_main(void) {
         v.nodes[1].size != 18 || v.nodes[3].size != 16 || !im_equal(v.clock, "307445734561825:51"))
         return 58;
     grid_release(&v.board);
-    return grid_tests();
+    int keys = key_tests();
+    return keys ? keys : grid_tests();
 }

@@ -28,6 +28,7 @@ SaveResult save_publish(SaveFile *file);
 bool save_take_notice(SaveFile *file);
 
 /* Mutating actions save immediately. The caller reads dirty/error and retries on failure. */
+Move save_edit_at(SaveFile *file, unsigned cell, Action action, unsigned value, uint64_t now, Date today);
 Move save_edit(SaveFile *file, Action action, unsigned value, uint64_t now, Date today);
 HintStatus save_hint(SaveFile *file, Hint *hint);
 HintStatus save_apply_hint(SaveFile *file, Hint *hint, uint64_t now, Date today);

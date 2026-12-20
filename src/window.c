@@ -59,7 +59,9 @@ static im_fixed width(View *v, const char *s, Face face, int size) {
     return w;
 }
 static im_rect box(im_fixed x, im_fixed y, im_fixed w, im_fixed h) { return (im_rect){x, y, x + w, y + h}; }
-static bool enabled(View *v, Command cmd) { return cmd != PAUSE || (!v->game->board.solved && !v->entering); }
+static bool enabled(View *v, Command cmd) {
+    return cmd >= TOOL_UNDO ? key_enabled(v, cmd) : cmd != PAUSE || (!v->game->board.solved && !v->entering);
+}
 static Element *node(View *v, const char *name, im_rect rect, Role ink) {
     Element *e = &v->nodes[v->count++];
     *e = (Element){.name = name, .box = rect, .ink = ink, .fill = ROLE_COUNT, .face = REGULAR};
@@ -91,6 +93,8 @@ static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed
 }
 
 void layout(View *v) {
+    if (v->lock && (v->entering || v->game->board.solved || (!v->game->paused && !key_enabled(v, LOCK_CELL))))
+        v->lock = 0;
     int full = labels(v);
     v->height = v->message ? 752 : 656;
     v->grid = box(PX(16), PX(76), PX(418), PX(418));
@@ -140,6 +144,7 @@ void layout(View *v) {
     Element *left = node(v, v->left, box(PX(432) - remaining, mid - PX(10), remaining, PX(20)), SECONDARY);
     left->size = small.size;
     left->face = small.face;
+    key_layout(v);
 }
 static const im_allocator alloc;
 bool view_init(View *v, Game *game) {
@@ -161,6 +166,7 @@ bool view_init(View *v, Game *game) {
 }
 
 void cancel_press(View *v) {
+    v->held = v->double_click = false;
     v->pressed = NONE;
     v->key = 0;
     v->contact = 0;
@@ -170,12 +176,14 @@ static Command hit(View *v, const im_event *e) {
         return NONE;
     int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale,
             y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale + PX(v->offset);
-    for (int i = 0; i < v->count; i++) {
-        Element *a = &v->nodes[i];
+    for (int i = 0; i < v->count + v->key_count; i++) {
+        Element *a = element(v, i);
         im_rect b = a->box;
         if (a->button && enabled(v, a->button) && x >= b.left && x < b.right && y >= b.top && y < b.bottom)
             return a->button;
     }
+    if (v->lock && key_enabled(v, LOCK_CELL) && grid_hit(v, e->x, e->y) >= 0)
+        return LOCK_CELL;
     return NONE;
 }
 static void dismiss(View *v) {
@@ -184,7 +192,7 @@ static void dismiss(View *v) {
 }
 
 static void tooltip(View *v, const im_event *e) {
-    Command owner = v->hover == NEW_GAME ? NONE : v->hover;
+    Command owner = v->hover == NEW_GAME || v->hover >= TOOL_UNDO ? NONE : v->hover;
     if (owner && owner != v->tip_owner) {
         dismiss(v);
         for (int i = 0; i < v->count; i++) {
@@ -215,6 +223,9 @@ uint32_t next_frame(const View *v) {
     const Game *g = v->game;
     uint32_t delay =
         g->started && !g->paused && !g->board.solved && !v->hide_timer ? 1000 - g->elapsed % 1000 : 0;
+    uint32_t hold = hold_delay(v);
+    if (hold && (!delay || hold < delay))
+        delay = hold;
     uint32_t tip = 0;
     if (v->tip.is_pending)
         tip = v->tips.initial_delay_ms - (v->now_ms - v->tip.pending_since_ms);
@@ -242,7 +253,14 @@ Command handle(View *v, const im_event *e) {
         e->mouse_button != IM_MOUSE_BUTTON_PRIMARY)
         return NONE;
     bool owns = !v->key && v->device == device && v->contact == e->pointer_id;
+    if (e->kind == IM_KEY_DOWN || e->kind == IM_WINDOW_FOCUS_LOST || e->kind == IM_DPI_CHANGED ||
+        e->kind == IM_WINDOW_ACTIVE_CHANGED)
+        v->last_tap = NONE;
     Command cmd = NONE;
+    if (v->pressed >= TOOL_UNDO &&
+        (e->kind == IM_DPI_CHANGED || e->kind == IM_WINDOW_MINIMIZED_CHANGED ||
+         e->kind == IM_SESSION_LOCK_CHANGED || (e->kind == IM_POINTER_LEAVE && owns)))
+        cancel_press(v);
     bool ends_hover =
         (e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL) &&
         v->hover_device == device && v->hover_contact == e->pointer_id;
@@ -263,6 +281,8 @@ Command handle(View *v, const im_event *e) {
         break;
     case IM_KEY_DOWN:
         v->focus_lost = false;
+        if (lock_shortcut(v, e))
+            break;
         if (e->key >= 37 && e->key <= 40 && !v->pressed) {
             v->grid_keyboard = v->keyboard = true;
             v->focus = NONE;
@@ -270,11 +290,11 @@ Command handle(View *v, const im_event *e) {
             v->grid_keyboard = false;
             cancel_press(v);
             v->keyboard = true;
-            int step = e->mods & IM_MOD_SHIFT ? 3 : 1;
+            int step = e->mods & IM_MOD_SHIFT ? DIGIT_9 - 1 : 1;
             if (!v->focus)
-                v->focus = step == 3 ? DIFFICULTY : MORE;
+                v->focus = step == 1 ? DIGIT_9 : DIFFICULTY;
             do
-                v->focus = 1 + (v->focus - 1 + step) % 4;
+                v->focus = 1 + (v->focus - 1 + step) % DIGIT_9;
             while (!enabled(v, v->focus));
         } else if (e->key == 27)
             cancel_press(v);
@@ -299,7 +319,12 @@ Command handle(View *v, const im_event *e) {
             v->grid_keyboard = v->keyboard = false;
             v->contact = e->pointer_id;
             v->device = device;
-            v->hover = v->pressed = v->focus = hit(v, e);
+            v->hover = v->pressed = hit(v, e);
+            v->focus = v->pressed == LOCK_CELL ? NONE : v->pressed;
+            v->down_ms = v->now_ms;
+            key_contact(v, e, true);
+            if (v->pressed == LOCK_CELL)
+                v->target = grid_hit(v, e->x, e->y);
         }
         break;
     case IM_POINTER_LEAVE:
@@ -308,8 +333,12 @@ Command handle(View *v, const im_event *e) {
         break;
     case IM_POINTER_MOVE:
     case IM_TOUCH_MOVE:
-        if (!v->pressed || owns)
+        if (!v->pressed || owns) {
             v->hover = hit(v, e);
+            if (v->pressed >= TOOL_UNDO &&
+                (v->hover != v->pressed || (v->pressed == LOCK_CELL && v->target != grid_hit(v, e->x, e->y))))
+                cancel_press(v);
+        }
         if (!v->pressed && device != IM_POINTER_KIND_TOUCH) {
             track_square(v, e, device);
             tooltip(v, e);
@@ -319,8 +348,11 @@ Command handle(View *v, const im_event *e) {
     case IM_TOUCH_UP:
         if (owns) {
             track_square(v, e, device);
-            if (v->pressed == hit(v, e))
-                cmd = v->pressed;
+            if (v->pressed == hit(v, e) &&
+                (v->pressed != LOCK_CELL || v->target == grid_hit(v, e->x, e->y))) {
+                key_contact(v, e, false);
+                cmd = v->pressed >= TOOL_UNDO ? key_release(v, v->pressed) : v->pressed;
+            }
             v->hover = e->kind == IM_TOUCH_UP ? NONE : hit(v, e);
             cancel_press(v);
         }
@@ -361,18 +393,18 @@ static im_fixed scaled(im_fixed x, im_fixed scale) { return (int64_t)x * scale /
 static im_fixed snap(im_fixed n) { return (n + IM_ONE / 2) / IM_ONE * IM_ONE; }
 static bool label(View *v, im_surface *surface, Element *e, im_rect b, uint32_t ink) {
     const im_font *font = &v->fonts.face[e->face];
-    im_fixed size = e->size * v->scale;
+    im_fixed size = e->digit_size ? scaled(e->digit_size, v->scale) : e->size * v->scale;
     im_font_metrics metrics = im_font_get_metrics(font);
     im_fixed ascent = snap(im_font_scale_units(font, metrics.ascent, size));
     im_fixed descent = snap(im_font_scale_units(font, -metrics.descent, size));
     im_fixed y = snap(b.top) + ((b.bottom - b.top + ascent - descent) / (2 * IM_ONE)) * IM_ONE;
     im_fixed x = b.left + (e->button == NEW_GAME ? 36 * v->scale : 0);
     for (const char *p = e->name; *p; p++) {
-        im_fixed cell = advance(font, *p, size, true), natural = advance(font, *p, size, false);
+        im_fixed cell = advance(font, *p, size, !e->owner), natural = advance(font, *p, size, false);
         if (!im_font_draw_glyph(surface, alloc, font, im_font_glyph_index(font, *p), x + (cell - natural) / 2,
                                 y, size, ink))
             return false;
-        x += step(font, p, size);
+        x += e->owner ? cell : step(font, p, size);
     }
     return true;
 }
@@ -393,8 +425,8 @@ static uint32_t inset_brush(uint32_t fill, uint32_t stroke) {
 
 static bool draw(im_surface *s, const Style *style, void *context) {
     View *v = context;
-    for (int i = 0; i < v->count; i++) {
-        Element *e = &v->nodes[i];
+    for (int i = 0; i < v->count + v->key_count; i++) {
+        Element *e = element(v, i);
         im_rect r = e->box;
         r.top -= PX(v->offset);
         r.bottom -= PX(v->offset);
@@ -402,6 +434,12 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                      scaled(r.bottom, v->scale)};
         uint32_t ink = style->colour[e->ink];
         im_rect text_box = b;
+        if (e->caption.right)
+            text_box = (im_rect){
+                scaled(e->caption.left, v->scale), scaled(e->caption.top - PX(v->offset), v->scale),
+                scaled(e->caption.right, v->scale), scaled(e->caption.bottom - PX(v->offset), v->scale)};
+        if (e->owner >= DIGIT_1 && !key_enabled(v, e->owner) && !v->game->paused)
+            ink = style->colour[DISABLED];
         if (e->icon || e->fill != ROLE_COUNT)
             b = (im_rect){snap(b.left), snap(b.top), snap(b.right), snap(b.bottom)};
         if (e->button) {
@@ -410,7 +448,9 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                                     : pressed(v, c) ? IM_PRESSED
                                     : v->hover == c ? IM_HOVER
                                                     : IM_REST;
-            if (c == NEW_GAME && state == IM_REST && style->palette.theme != IM_CONTRAST) {
+            if (c >= TOOL_UNDO)
+                key_background(v, s, style, e, b);
+            else if (c == NEW_GAME && state == IM_REST && style->palette.theme != IM_CONTRAST) {
                 im_resource_override border = {
                     .kind = 1,
                     .id = IM_BRUSH_ButtonBorderBrush,
@@ -419,7 +459,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                 im_draw_button_for_node(s, &button, &s->palette, b, IM_BUTTON, state);
             } else
                 im_draw_button(s, b, c == NEW_GAME ? IM_BUTTON : IM_BUTTON_SUBTLE, state);
-            if (v->active && v->focus == c && v->keyboard) {
+            if (v->active && !v->focus_lost && v->focus == c && v->keyboard) {
                 im_node focus = {.kind = IM_ELEM_BUTTON,
                                  .absolute_rect = r,
                                  .use_system_focus_visuals = true,
@@ -443,7 +483,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                                    style->colour[CYAN], false))
                 return false;
         }
-        if (e->size && !label(v, s, e, text_box, ink))
+        if ((e->size || e->digit_size) && !label(v, s, e, text_box, ink))
             return false;
     }
     if (v->tip.is_open) {
@@ -454,6 +494,9 @@ static bool draw(im_surface *s, const Style *style, void *context) {
 }
 
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica) {
+    if (v->pressed >= TOOL_UNDO && (!active || v->scale != dest->scale))
+        cancel_press(v);
+    hold_step(v);
     layout(v);
     v->scale = dest->scale;
     v->active = active;

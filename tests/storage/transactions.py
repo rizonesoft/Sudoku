@@ -171,6 +171,19 @@ class Transactions(unittest.TestCase):
         self.assertTrue(updated.endswith(extra))
         self.assertEqual(self.call("open")[0][9], 2)
 
+    def test_edit_retry(self):
+        self.call("save")
+        for fault in (3, 4, 5, 9):
+            original = self.path.read_bytes()
+            p = self.start("edit-retry", 1, fault)
+            self.assertEqual(self.read(p)[0], RESTORED)
+            failed = self.read(p)
+            self.assertEqual((failed[3], failed[8]), (1, 1))
+            self.assertEqual(self.path.read_bytes(), original)
+            self.assertEqual(self.finish(p)[0][:4], [WRITTEN, 0, 1, 0])
+            self.assertEqual(self.call("open")[0][8], 1)
+            self.assertEqual(self.call("undo")[1][8], 0)
+
     def test_play(self):
         p = self.start("play")
         self.assertEqual(self.read(p)[0], NEW)
@@ -468,6 +481,8 @@ class Transactions(unittest.TestCase):
 
         self.assertTrue(ui.EnumDisplayMonitors(None, None, monitor, 0))
         self.assertTrue(monitors)
+        # Use a repeatable puzzle with room for two placements of the same digit.
+        self.assertEqual(self.call("save", 1)[-1][0], WRITTEN)
         ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
         hwnd = w.HWND(windows[0])
 
@@ -531,7 +546,11 @@ class Transactions(unittest.TestCase):
                 f"live window {dpi} DPI, six paints, capture process reported {dpi} DPI for both matching themes",
                 file=sys.stderr,
             )
-        self.assertFalse({96, 144} - verified, "capture proof needs both 96 and 144 DPI")
+        self.assertFalse(
+            {96, 144} - verified, "capture proof needs both 96 and 144 DPI"
+        )
+        self.assertEqual(paint(8), b"idle hold ok\n")
+        self.assertEqual(paint(9), b"daily credit ok\n")
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 
@@ -614,7 +633,7 @@ if __name__ == "__main__":
     if (
         not result.wasSuccessful()
         or result.skipped
-        or (len(sys.argv) == 1 and result.testsRun != 21)
+        or (len(sys.argv) == 1 and result.testsRun != 22)
     ):
         sys.exit(1)
     print(f"Passed {result.testsRun} Windows storage tests")

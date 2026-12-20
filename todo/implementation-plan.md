@@ -39,7 +39,7 @@ Sections: 16 | Checklist items: 96
 | [x]    | D01 T01 §11 | Window, first row and foot                  | display-session, toolbar       | 8     |
 | [ ]    | D01 T01 §12 | Windows 11 title bar                        | display-session, caption       | 6     |
 | [x]    | D01 T01 §13 | Grid                                        | display-session                | 6     |
-| [ ]    | D01 T01 §14 | Digit keys and tools                        | display-session                | 5     |
+| [ ]    | D01 T01 §14 | Digit keys and tools                        | display-session, third-party   | 5     |
 | [ ]    | D01 T01 §15 | Playing by pointer, touch and keyboard      | display-session                | 6     |
 | [ ]    | D01 T01 §16 | Messages: hint, check and result            | display-session                | 5     |
 | [ ]    | D01 T01 §17 | Level and More menus                        | display-session, menus, dialog | 6     |
@@ -68,6 +68,6 @@ Sections: 1 | Checklist items: 3
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 3     |
 
-Progress: 12/27 verified sections, 2 ready to run now.
+Progress: 12/27 verified sections, 1 ready to run now.
 
-Checklist: 72/159 items completed (includes Commit items).
+Checklist: 75/159 items completed (includes Commit items).

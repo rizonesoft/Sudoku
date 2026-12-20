@@ -45,6 +45,39 @@ static bool request_close(im_window *win) {
     return result == SAVE_WRITTEN || result == SAVE_QUARANTINED;
 }
 
+static void key_action(Command command, Date today) {
+    if (command < TOOL_UNDO || !key_enabled(&view, command))
+        return;
+    Game *g = view.game;
+    Position *p = &g->board;
+    view.feedback = command;
+    view.hint_cell = -1;
+    view.hint = (Hint){0};
+    view.move = UNCHANGED;
+    view.check = (Check){0};
+    if (command == TOOL_NOTES) {
+        view.notes = !view.notes;
+    } else if (command == TOOL_CHECK) {
+        view.check = game_check(g);
+    } else if (command == TOOL_HINT) {
+        HintStatus stage = save_hint(&file, &view.hint);
+        if (stage == HINT_WHERE)
+            view.hint_cell = view.hint.target;
+        if (stage == HINT_WRONG)
+            view.check = game_check(g);
+    } else if (command == LOCK_CELL) {
+        int i = view.target;
+        if (i >= 0 && i < 81 && !g->clues[i] && !p->grid[i])
+            view.move = save_edit_at(&file, i, PLACE, view.lock, now(), today);
+    } else if (command >= DIGIT_1) {
+        view.move = save_edit(&file, view.notes ? NOTE : PLACE, command - DIGIT_1 + 1, now(), today);
+    } else {
+        Action action = command == TOOL_ERASE ? ERASE : command == TOOL_UNDO ? UNDO : REDO;
+        view.move = save_edit(&file, action, 0, now(), today);
+    }
+    layout(&view);
+}
+
 static bool event(im_window *win, const im_event *e) {
     if (e->kind == IM_KEY_DOWN && (e->mods & IM_MOD_ALT) && e->key == 0x73) { // Alt+F4
         if (!e->key_repeat && request_close(win) && !im_window_close(win))
@@ -54,15 +87,17 @@ static bool event(im_window *win, const im_event *e) {
     if ((e->kind == IM_KEY_DOWN || (e->kind == IM_KEY_UP && e->key != view.key)) && (e->mods & IM_MOD_ALT))
         return false;
     int old_cell = view.hovered_cell;
-    Command old_hover = view.hover;
+    Command old_hover = view.hover, old_press = view.pressed;
     bool pending = view.tip.is_pending, open = view.tip.is_open;
     view.now_ms = (uint32_t)now();
     Command command = handle(&view, e);
     if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE)
-        return old_cell != view.hovered_cell || old_hover != view.hover || pending != view.tip.is_pending ||
-               open != view.tip.is_open;
+        return old_press != view.pressed || old_cell != view.hovered_cell || old_hover != view.hover ||
+               pending != view.tip.is_pending || open != view.tip.is_open;
     if (command == PAUSE)
         game_pause(view.game, !view.game->paused, now());
+    else if (command >= TOOL_UNDO)
+        key_action(command, (Date){0});
     return true;
 }
 int im_main(void) {
@@ -82,6 +117,7 @@ int im_main(void) {
     view.peers = file.current.prefs.peers;
     view.same = file.current.prefs.same;
     view.clashes = file.current.prefs.clashes;
+    view.hide_counts = !file.current.prefs.remaining;
     view.hide_timer = !file.current.prefs.timer;
     if (file.dirty)
         save_publish(&file);

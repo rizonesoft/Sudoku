@@ -541,7 +541,9 @@ Six tools, nine digits, and how many of each are left.
 **Corrected 2026-12-20:** Test interrupted writes, disk exhaustion, flush and replace faults and concurrent publication using the storage integration suite. Keep the last complete save and retry dirty edits. Credit a completion before publishing it, once across history and restart. If the local date is missing or credit fails, refuse the completing move without losing earlier progress and allow retry. Test the restored daily game and the locked final digit.
 
 **Phase:** 2
-**Needs:** display-session
+**Needs:** display-session, third-party
+
+**Parked 2026-12-20:** Waiting on Impossible SDK (impossible/apps, request 1797732372338422-2e2855) for the host local calendar date. In src/main.c event, replace the missing date passed to key_action with the SDK reading. Verify restored daily completion through the live callback across midnight, including read failure, retry and single credit after reopening. Remove third-party when the API lands. The one design check already ran for this section and is recorded in the implementation commit. Resume with the remaining verification and Astra reviews.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Keys" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** enter without looking away from the grid.
@@ -554,10 +556,10 @@ Six tools, nine digits, and how many of each are left.
 1. Write `src/keys.c`. Done when: both rows pass.
 2. Press and leave each. Done when: nothing happens.
 
-- [ ] Draw undo, redo, erase, notes, check and hint with their states in `src/keys.c`. Done when: every state of `design/layout.json` has the right ones disabled and on. Cheaper substitute: always enabled.
-- [ ] Draw each digit with the number left. Done when: the number is right after every move and a finished digit is disabled. Cheaper substitute: no number.
+- [x] Draw undo, redo, erase, notes, check and hint with their states in `src/keys.c`. Done when: every state of `design/layout.json` has the right ones disabled and on. Cheaper substitute: always enabled.
+- [x] Draw each digit with the number left. Done when: the number is right after every move and a finished digit is disabled. Cheaper substitute: no number.
 - [ ] Lock a digit by a double click, a long press or Shift with the digit and place it square by square. Done when: each way passes, the foot says so, and the same again or Escape ends it. Cheaper substitute: a mode without a sign.
-- [ ] Act on release and not after leaving. Done when: leaving a pressed key does nothing. Cheaper substitute: acting on press.
+- [x] Act on release and not after leaving. Done when: leaving a pressed key does nothing. Cheaper substitute: acting on press.
 - [ ] Commit: `window: digit keys and tools`
 
 **Test checkpoint:** `python3 tools/check_native.py "Playing" "All notes" "Colours and lock" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
@@ -891,6 +893,8 @@ What a person downloads, proved over time.
 ## 27. The operator's look
 
 The design was approved by eye, so the program is looked at too. No other section waits for this one.
+
+**Design feedback from §14:** Keep the SPEC lock ring in both themes. The approved light screenshot omits it. Consider updating that screenshot, adding a second lock cue, naming Escape in the footer, fixing the progress bar width between modes and increasing remaining counts from 11 to 12 px. Keep the approved layout, labels and type until the operator decides.
 
 **Design feedback from §11:** The approved progress bar counts occupied squares including clues. Consider whether to count player entries instead, strengthen the unfilled track and align the two footer labels with the board edges. Keep the approved calculation, track and 2 px inset unless the operator changes the contract.
 

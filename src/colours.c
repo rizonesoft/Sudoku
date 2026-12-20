@@ -90,6 +90,8 @@ void appearance(Style *s, const im_appearance *system, Preference preference) {
     s->colour[TINT_ORANGE] = 0x66ffa95c;
     s->colour[TINT_GREEN] = 0x5c7cdfac;
     s->colour[TINT_VIOLET] = 0x66c1abff;
+    s->colour[KEY_EDGE] = light ? 0x0d0b2540 : s->colour[LINE];
+    s->colour[KEY_SHADOW] = light ? 0x1f0b2540 : 0x22000000;
     s->colour[GRID_BASE] = light ? s->colour[GRID_LINE] : 0xff2d3948;
     s->background[0] = (im_gradient_stop){0, light ? 0xffeef4fa : 0xff1f2936};
     s->background[1] = (im_gradient_stop){(55 * IM_ONE + 50) / 100, light ? 0xffeaf0f7 : 0xff1b232f};

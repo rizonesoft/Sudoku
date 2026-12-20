@@ -25,7 +25,7 @@ static bool snapshot(const im_window *win, im_appearance *out) {
 }
 
 static bool change(im_window *win, const im_event *e) {
-    if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '7') {
+    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9') {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
@@ -108,6 +108,163 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     return same;
 }
 
+static bool send_button(im_window *win, Command cmd, bool release) {
+    for (int i = 0; i < view.key_count; i++) {
+        if (view.keys[i].button != cmd)
+            continue;
+        im_rect b = view.keys[i].box;
+        im_event e = {.kind = IM_POINTER_DOWN,
+                      .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                      .x = (int64_t)((b.left + b.right) / 2) * view.scale / (IM_ONE * 1LL * IM_ONE),
+                      .y = (int64_t)((b.top + b.bottom) / 2 - view.offset * IM_ONE) * view.scale /
+                           (IM_ONE * 1LL * IM_ONE)};
+        if (!native_event(win, &e) || view.pressed != cmd)
+            return false;
+        if (!release)
+            return true;
+        e.kind = IM_POINTER_UP;
+        return native_event(win, &e) && view.feedback == cmd && !view.pressed;
+    }
+    return false;
+}
+static bool tap_cell(im_window *win, int i) {
+    im_rect r = grid_focus(&view, i);
+    im_event e = {.kind = IM_TOUCH_DOWN,
+                  .pointer_kind = IM_POINTER_KIND_TOUCH,
+                  .pointer_id = 19,
+                  .x = (r.left + r.right) / 2,
+                  .y = (r.top + r.bottom) / 2};
+    if (!native_event(win, &e) || view.pressed != LOCK_CELL)
+        return false;
+    e.kind = IM_TOUCH_UP;
+    return native_event(win, &e) && view.feedback == LOCK_CELL && !view.pressed;
+}
+
+static bool actions(im_window *win) {
+    Game *g = view.game;
+    Position *p = &g->board;
+    int i = 0, clue = 0;
+    while (i < 81 && g->clues[i])
+        i++;
+    while (clue < 81 && !g->clues[clue])
+        clue++;
+    if (i == 81 || clue == 81)
+        return false;
+    int other = i + 1;
+    while (other < 81 && g->clues[other])
+        other++;
+    if (other == 81)
+        return false;
+    int digit = g->answer[i];
+    if (!native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = '0' + digit, .mods = IM_MOD_SHIFT}) ||
+        view.lock != digit || !tap_cell(win, clue) || g->cursor || !tap_cell(win, i) || g->cursor != 1 ||
+        p->selected != i || p->grid[i] != digit || file.dirty || !tap_cell(win, i) || g->cursor != 1 ||
+        !tap_cell(win, other) || p->grid[other] != digit || g->cursor != 2 || file.dirty)
+        return false;
+    native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
+    if (view.lock || !send_button(win, TOOL_UNDO, true) || p->grid[other] ||
+        !send_button(win, TOOL_UNDO, true) || p->grid[i])
+        return false;
+    p->selected = clue;
+    if (!send_button(win, DIGIT_1, true) || view.move != FIXED_CELL || g->cursor)
+        return false;
+    p->selected = i;
+    g->auto_check = true;
+    for (int d = 1; d <= 9; d++) {
+        if (!send_button(win, DIGIT_1 + d - 1, true) || p->grid[i] != d || g->cursor != (unsigned)d ||
+            view.move != (d == g->answer[i] ? CHANGED : WRONG) || file.dirty)
+            return false;
+    }
+    if (!send_button(win, TOOL_NOTES, true) || !view.notes || !send_button(win, DIGIT_1, true) ||
+        view.move != OCCUPIED || g->cursor != 9)
+        return false;
+    if (!send_button(win, TOOL_ERASE, true) || p->grid[i])
+        return false;
+    for (int n = 0; n < 3; n++)
+        if (!send_button(win, DIGIT_1, true) || p->notes[i] != (n % 2 ? 0 : 2))
+            return false;
+    if (!send_button(win, TOOL_ERASE, true) || p->notes[i])
+        return false;
+    if (!send_button(win, TOOL_UNDO, true) || p->notes[i] != 2 || !send_button(win, TOOL_REDO, true) ||
+        p->notes[i])
+        return false;
+    if (!send_button(win, TOOL_NOTES, true) || view.notes)
+        return false;
+    if (!send_button(win, DIGIT_1 + g->answer[i] % 9, true))
+        return false;
+    p->selected = clue;
+    if (!send_button(win, TOOL_CHECK, true) || view.check.wrong != 1 || p->selected != i)
+        return false;
+    if (!send_button(win, TOOL_ERASE, true) || !send_button(win, TOOL_HINT, true) || !g->hint_used ||
+        view.hint.stage != HINT_WHERE || view.hint_cell < 0 || file.dirty)
+        return false;
+    return true;
+}
+
+static SaveFile restored;
+static bool daily_probe(im_window *win) {
+    Date day = {2024, 2, 29};
+    Daily d;
+    if (daily_make(day, day, DEFAULT_WORK.attempts, &d) != MAKE_OK)
+        return false;
+    Save *s = &file.current;
+    memset(s, 0, sizeof *s);
+    s->origin = DAILY_PUZZLE;
+    s->seed = d.puzzle.seed;
+    s->level = d.puzzle.level;
+    s->opened = s->selected = day;
+    Game *g = &s->game;
+    if (game_init(g, d.puzzle.grid) != SOLVE_UNIQUE)
+        return false;
+    int last = 80;
+    while (last >= 0 && g->clues[last])
+        last--;
+    if (last < 0)
+        return false;
+    for (int i = 0; i < last; i++)
+        if (!g->clues[i]) {
+            g->board.selected = i;
+            if (game_edit(g, PLACE, g->answer[i], now()) != CHANGED)
+                return false;
+        }
+    int earlier = 0;
+    while (earlier < last && (g->clues[earlier] || g->answer[earlier] == g->answer[last]))
+        earlier++;
+    if (earlier == last)
+        return false;
+    g->board.selected = earlier;
+    if (game_edit(g, PLACE, g->answer[last], now()) != CHANGED)
+        return false;
+    g->board.selected = last;
+    layout(&view);
+    if (!send_button(win, DIGIT_1 + g->answer[earlier] - 1, true) || view.move != FULL_WRONG ||
+        g->board.selected != earlier || file.dirty)
+        return false;
+    if (!send_button(win, TOOL_UNDO, true) || !send_button(win, TOOL_UNDO, true))
+        return false;
+    g->board.selected = last;
+    if (save_publish(&file) != SAVE_WRITTEN)
+        return false;
+    if (save_open(&restored, 0) != SAVE_RESTORED)
+        return false;
+    file = restored;
+    unsigned history = g->cursor;
+    view.lock = g->answer[last];
+    view.target = last;
+    key_action(LOCK_CELL, (Date){0});
+    if (view.move != BAD_MOVE || g->board.solved || g->cursor != history || file.dirty)
+        return false;
+    key_action(LOCK_CELL, day);
+    if (view.move != FINISHED || view.lock || file.dirty || !s->credited || s->streak.count != 1)
+        return false;
+    if (save_edit(&file, UNDO, 0, now(), day) != CHANGED ||
+        save_edit(&file, REDO, 0, now(), day) != FINISHED || file.dirty)
+        return false;
+    memset(&restored, 0, sizeof restored);
+    return save_open(&restored, 0) == SAVE_RESTORED && restored.current.credited &&
+           restored.current.streak.count == 1 && restored.current.stats[s->level].solved == 1;
+}
+
 static void observe(im_window *win, im_canvas *canvas) {
     if (sample < 0) {
         native_paint(win, canvas);
@@ -118,6 +275,37 @@ static void observe(im_window *win, im_canvas *canvas) {
     win->active = step != 3;
     win->backdrop_active = step != 5;
     im_canvas target = *canvas;
+    if (step == 8) {
+        view.hide_timer = true;
+        if (!view.pressed && !send_button(win, DIGIT_1, false)) {
+            sample = -1;
+            im_print("press refused\n");
+            return;
+        }
+        native_paint(win, canvas);
+        if (view.held) {
+            bool ok = view.lock == 1 && view.now_ms - view.down_ms >= 470 && !view.game->started;
+            native_event(win, &(im_event){.kind = IM_POINTER_CANCEL});
+            native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
+            im_print(ok && !view.lock ? "idle hold ok\n" : "idle hold failed\n");
+            sample = -1;
+        }
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
+    if (step == 9) {
+        if (!actions(win)) {
+            im_print("actions failed\n");
+            sample = -1;
+            return;
+        }
+        im_print(daily_probe(win) ? "daily credit ok\n" : "daily credit failed\n");
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
     if (step == 7) {
         bool ok = grid_probe(win, canvas);
         im_print(ok ? "grid recovered and repainted\n" : "grid probe failed\n");

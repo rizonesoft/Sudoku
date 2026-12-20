@@ -122,6 +122,22 @@ int im_main(void) {
             return 13;
         return 0;
     }
+    if (im_equal(mode, "edit-retry")) {
+        Game *g = &file.current.game;
+        unsigned i = 0;
+        while (i < 81 && g->clues[i])
+            i++;
+        if (i == 81)
+            return 14;
+        im_file_test_fail_next(fault, 0);
+        if (save_edit_at(&file, i, PLACE, g->answer[i], 10, (Date){0}) != CHANGED || !file.dirty)
+            return 15;
+        report(SAVE_RETRY);
+        if (!resume())
+            return 16;
+        report(save_publish(&file));
+        return 0;
+    }
     if (im_equal(mode, "play")) {
         Game *g = &file.current.game;
         Hint h;
