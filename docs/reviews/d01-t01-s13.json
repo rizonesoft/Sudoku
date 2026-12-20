@@ -1,0 +1,99 @@
+{
+  "ref": "D01 T01 \u00a713",
+  "title": "Grid",
+  "implementation_sha": "b4d88349a2809a59e363890051a43a0e8f2f7c23",
+  "date": "2026-12-20",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-sudoku/D01-T01-s13.md",
+      "verdict": "fixed",
+      "writer_model": "gpt-6.3-astra"
+    }
+  ],
+  "checks": [
+    "python3 ../SDK/tools/app_build.py . -> 80 tests passed in 653.252s, OK",
+    "GitHub pre-commit commits run 50568136461 -> success",
+    "python3 ../SDK/tools/prove.py . -> proved on Windows: Sudoku b4d8834",
+    "python3 tools/check_native.py playing all-notes clash colours-and-lock --within Sudoku grid -> 8 frames and 4 layouts match, and every planted difference is caught"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s13.md",
+    "verdict": "complete",
+    "candidate": "b4d88349a2809a59e363890051a43a0e8f2f7c23",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "gpt-6.3-astra"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s13.md",
+    "candidate": "ac53fc47a7b1ef18e1623fc57c7c444895c5f36d",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gpt-6.3-astra"
+  },
+  "schedule_sha": "ac53fc47a7b1ef18e1623fc57c7c444895c5f36d",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33,
+  "writer_model": "gpt-6.3-astra",
+  "reconciliations": []
+}

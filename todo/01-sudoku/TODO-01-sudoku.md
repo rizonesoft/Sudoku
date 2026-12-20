@@ -44,7 +44,7 @@ title: "TODO-01 -- Sudoku"
 | 10 | §10 | Selenium UI and the colours of the contract | §9 | [x] |
 | 11 | §11 | Window, first row and foot | §9, §10, §3 | [x] |
 | 12 | §12 | Windows 11 title bar | §11 | [ ] |
-| 13 | §13 | Grid | §11, §6 | [ ] |
+| 13 | §13 | Grid | §11, §6 | [x] |
 | 14 | §14 | Digit keys and tools | §13 | [ ] |
 | 15 | §15 | Playing by pointer, touch and keyboard | §14 | [ ] |
 | 16 | §16 | Messages: hint, check and result | §15, §7, §8 | [ ] |
@@ -520,9 +520,12 @@ The grid as approved, in all its states.
 - [x] Draw clashes underlined and colours under the digit. Done when: the grid of the states Clash and Colours and lock passes. Cheaper substitute: a red digit.
 - [x] Use one geometry for drawing, hit testing and focus. Done when: a million points agree. Cheaper substitute: two.
 - [x] Draw only squares that changed. Done when: 1,000 random scripts equal a full redraw. Cheaper substitute: everything.
-- [ ] Commit: `window: the grid`
+- [x] Commit: `window: the grid`
 
 **Test checkpoint:** `python3 tools/check_native.py "Playing" "All notes" "Clash" "Colours and lock" --within "Sudoku grid"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+> **Verified:** 2026-12-20 | §13 | b4d88349a2809a59e363890051a43a0e8f2f7c23
+> **Review:** `docs/reviews/d01-t01-s13.json`
 
 ## 14. Digit keys and tools
 
