@@ -87,27 +87,64 @@ static bool prepare(void) {
     return true;
 }
 
+// A flat dark window lets the probe distinguish the button fill from the
+// background and disabled ink from bright labels and symbols.
+static int painted_tool(int j) {
+    Element *button = &view.keys[2 * j];
+    int left = button->box.left / IM_ONE, right = button->box.right / IM_ONE;
+    int top = button->box.top / IM_ONE;
+    bool filled = pixels[(top + 6) * 450 + left + 6] != pixels[top * 450];
+    int peak[2] = {0};
+    for (int y = 5; y < 48; y++)
+        for (int x = left + 4; x < right - 4; x++) {
+            uint32_t px = pixels[(top + y) * 450 + x];
+            for (int shift = 0; shift <= 16; shift += 8) {
+                int value = (px >> shift) & 255;
+                if (value > peak[y >= 28])
+                    peak[y >= 28] = value;
+            }
+        }
+    if (peak[0] < 65 || peak[1] < 65 || (peak[0] >= 170) != (peak[1] >= 170))
+        return -1;
+    return (peak[0] >= 170) + 2 * key_enabled(&view, button->button) + 4 * filled;
+}
+
 static bool tool_states(void) {
     const char *states[] = {"playing",     "all-notes",       "hint",       "clash",
                             "solved",      "paused",          "own-puzzle", "colours-and-lock",
                             "new-puzzle",  "difficulty-menu", "more-menu",  "statistics",
                             "how-to-play", "settings"};
     im_text rows = {0};
+    im_appearance system;
+    im_appearance_defaults(&system);
+    Style style;
+    appearance(&style, &system, USE_DARK);
+    im_surface dest = {.pixels = pixels, .width = 450, .stride = 450, .scale = IM_ONE};
     for (unsigned i = 0; i < sizeof states / sizeof states[0]; i++) {
         scene = states[i];
         if (!prepare())
             return false;
         view.covered = i >= 8;
         game.paused = im_equal(scene, "paused");
-        layout(&view);
+        view.offset = 0;
+        dest.height = view.height;
+        if (!render(&view, &dest, &style, false, false))
+            return false;
         im_add(&rows, scene);
         for (int j = 0; j < 6; j++) {
-            Element *e = &view.keys[2 * j];
-            int bits = (e->ink != DISABLED) + 2 * key_enabled(&view, e->button) + 4 * (e->fill != ROLE_COUNT);
+            int bits = painted_tool(j);
+            if (bits < 0)
+                return false;
             im_add(&rows, " ");
             im_add_number(&rows, bits, 1);
         }
         im_add(&rows, "\n");
+        if (i == 0) {
+            view.notes = true;
+            if (!render(&view, &dest, &style, false, false) || painted_tool(3) != 7)
+                return false;
+        }
+        grid_release(&view.board);
     }
     bool ok = !rows.failed && im_print(rows.data);
     im_text_free(&rows);

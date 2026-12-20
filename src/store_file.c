@@ -211,14 +211,19 @@ static bool commit_edit(SaveFile *file, Save *next, Date today) {
 Move save_edit_at(SaveFile *file, unsigned cell, Action action, unsigned value, uint64_t now, Date today) {
     if (!file || !file->ready)
         return BAD_MOVE;
-    Save *next = begin_edit(file);
+    bool trial = !file->current.credited && game_can_finish_edit(&file->current.game, cell, action);
+    Save *next = trial ? begin_edit(file) : &file->current;
     if (!next)
         return BAD_MOVE;
     Move result = game_edit_at(&next->game, cell, action, value, now);
-    if ((result == CHANGED || result == WRONG || result == FULL_WRONG || result == FINISHED) &&
-        !commit_edit(file, next, today))
-        result = BAD_MOVE;
-    im_free(next);
+    if (result == CHANGED || result == WRONG || result == FULL_WRONG || result == FINISHED) {
+        if (!trial)
+            save_publish(file);
+        else if (!commit_edit(file, next, today))
+            result = BAD_MOVE;
+    }
+    if (trial)
+        im_free(next);
     return result;
 }
 Move save_edit(SaveFile *file, Action action, unsigned value, uint64_t now, Date today) {

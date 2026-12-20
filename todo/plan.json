@@ -27,6 +27,7 @@
     "uia",
     "storage",
     "recovery",
+    "keypad",
     "toolbar"
   ],
   "probes": {
@@ -79,6 +80,11 @@
       "python3",
       "tools/sdk_ready.py",
       "recovery"
+    ],
+    "keypad": [
+      "python3",
+      "tools/sdk_ready.py",
+      "keypad"
     ],
     "toolbar": [
       "python3",

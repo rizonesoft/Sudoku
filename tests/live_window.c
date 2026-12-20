@@ -194,6 +194,11 @@ static bool actions(im_window *win) {
     for (int n = 0; n < 3; n++)
         if (!send_button(win, DIGIT_1, true) || p->notes[i] != (n % 2 ? 0 : 2))
             return false;
+    native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = '2', .mods = IM_MOD_SHIFT});
+    if (view.lock != 2 || !tap_cell(win, i) || p->grid[i] || p->notes[i] != 6 || !tap_cell(win, i) ||
+        p->grid[i] || p->notes[i] != 2 || file.dirty)
+        return false;
+    native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
     if (!send_button(win, TOOL_ERASE, true) || p->notes[i])
         return false;
     if (!send_button(win, TOOL_UNDO, true) || p->notes[i] != 2 || !send_button(win, TOOL_REDO, true) ||

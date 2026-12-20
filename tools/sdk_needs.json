@@ -55,6 +55,12 @@
       "include/impossible/file_test.h": ["im_file_test_set_observer", "IM_FILE_FAULT_DISK_FULL"]
     }
   },
+  "keypad": {
+    "what": "physical keypad digits and held Shift",
+    "sections": [
+      "D07 T01 §43"
+    ]
+  },
   "toolbar": {
     "what": "window activation and SDK tooltips",
     "sections": [

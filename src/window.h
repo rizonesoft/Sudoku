@@ -80,6 +80,7 @@ uint32_t next_frame(const View *v);
 void cancel_press(View *v);
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica);
 void key_layout(View *v);
+bool key_available(const View *v, Command c);
 bool key_enabled(const View *v, Command c);
 Element *element(View *v, int index);
 void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b);

@@ -93,7 +93,7 @@ static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed
 }
 
 void layout(View *v) {
-    if (v->lock && (v->entering || v->game->board.solved || (!v->game->paused && !key_enabled(v, LOCK_CELL))))
+    if (v->lock && !key_available(v, LOCK_CELL))
         v->lock = 0;
     int full = labels(v);
     v->height = v->message ? 752 : 656;
@@ -394,6 +394,13 @@ static im_fixed snap(im_fixed n) { return (n + IM_ONE / 2) / IM_ONE * IM_ONE; }
 static bool label(View *v, im_surface *surface, Element *e, im_rect b, uint32_t ink) {
     const im_font *font = &v->fonts.face[e->face];
     im_fixed size = e->digit_size ? scaled(e->digit_size, v->scale) : e->size * v->scale;
+    if (e->owner >= DIGIT_1 && pressed(v, e->owner)) {
+        im_fixed mid = scaled((v->digits.top + v->digits.bottom) / 2 - PX(v->offset), v->scale);
+        b.left += (b.right - b.left) / 50;
+        b.top += (mid - b.top) / 25;
+        b.bottom += (mid - b.bottom) / 25;
+        size -= size / 25;
+    }
     im_font_metrics metrics = im_font_get_metrics(font);
     im_fixed ascent = snap(im_font_scale_units(font, metrics.ascent, size));
     im_fixed descent = snap(im_font_scale_units(font, -metrics.descent, size));
@@ -438,8 +445,12 @@ static bool draw(im_surface *s, const Style *style, void *context) {
             text_box = (im_rect){
                 scaled(e->caption.left, v->scale), scaled(e->caption.top - PX(v->offset), v->scale),
                 scaled(e->caption.right, v->scale), scaled(e->caption.bottom - PX(v->offset), v->scale)};
-        if (e->owner >= DIGIT_1 && !key_enabled(v, e->owner) && !v->game->paused)
-            ink = style->colour[DISABLED];
+        if (e->owner >= DIGIT_1) {
+            if (!key_available(v, e->owner))
+                ink = style->colour[DISABLED];
+            else if (style->palette.theme == IM_CONTRAST)
+                ink = style->colour[ACTION_TEXT];
+        }
         if (e->icon || e->fill != ROLE_COUNT)
             b = (im_rect){snap(b.left), snap(b.top), snap(b.right), snap(b.bottom)};
         if (e->button) {

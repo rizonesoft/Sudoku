@@ -10,7 +10,7 @@ static int remaining(const Game *g, int digit) {
     return left > 0 ? left : 0;
 }
 
-static bool available(const View *v, Command c) {
+bool key_available(const View *v, Command c) {
     const Game *g = v->game;
     const Position *p = &g->board;
     int i = p->selected;
@@ -29,7 +29,7 @@ static bool available(const View *v, Command c) {
     return !v->entering;
 }
 
-bool key_enabled(const View *v, Command c) { return !v->covered && !v->game->paused && available(v, c); }
+bool key_enabled(const View *v, Command c) { return !v->covered && !v->game->paused && key_available(v, c); }
 
 Element *element(View *v, int index) {
     return index < v->count ? &v->nodes[index] : &v->keys[index - v->count];
@@ -60,7 +60,7 @@ void key_layout(View *v) {
         r.right = v->tools.left + width * (i + 1) / 6;
         im_fixed x = (r.left + r.right) / 2, y = r.top + DIP(13) / 2;
         bool on = c == TOOL_NOTES && v->notes;
-        Role ink = !available(v, c) ? DISABLED : on ? CYAN : c == TOOL_HINT ? ORANGE : PRIMARY;
+        Role ink = !key_available(v, c) ? DISABLED : on ? CYAN : c == TOOL_HINT ? ORANGE : PRIMARY;
         Element *e = add(v, c, names[i], r, ink);
         e->size = 12;
         e->caption = centered(&v->fonts.face[REGULAR], e->name, DIP(12), x, y + DIP(23), DIP(16));
@@ -100,7 +100,7 @@ void key_layout(View *v) {
 }
 void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b) {
     Command c = e->button;
-    bool enabled = available(v, c);
+    bool enabled = key_available(v, c);
     bool hot = enabled && v->hover == c;
     bool down = enabled && v->pressed == c && (v->key || hot);
     im_button_state state = !enabled ? IM_DISABLED : down ? IM_PRESSED : hot ? IM_HOVER : IM_REST;
@@ -126,7 +126,17 @@ void key_background(View *v, im_surface *s, const Style *style, Element *e, im_r
         uint32_t fill = style->colour[hot ? HOT : KEY];
         if (!enabled)
             fill = (fill & ((1u << 24) - 1)) | (((fill >> 24) * 35 / 100) << 24);
-        im_fill_argb(s, b, radii, fill);
+        im_resource_override resources[] = {
+            {.kind = 2, .id = IM_VALUE_ControlCornerRadius, .val = {DIP(6), DIP(6), DIP(6), DIP(6)}},
+            {.kind = 2, .id = IM_VALUE_ButtonBorderThemeThickness},
+            {.kind = 1, .id = IM_BRUSH_ButtonBackground, .argb = fill},
+            {.kind = 1, .id = IM_BRUSH_ButtonBackgroundPointerOver, .argb = fill},
+            {.kind = 1, .id = IM_BRUSH_ButtonBackgroundPressed, .argb = fill},
+            {.kind = 1, .id = IM_BRUSH_ButtonBackgroundDisabled, .argb = fill}};
+        im_node button = {.kind = IM_ELEM_BUTTON,
+                          .res_overrides = resources,
+                          .res_override_count = sizeof resources / sizeof resources[0]};
+        im_draw_button_for_node(s, &button, &s->palette, b, IM_BUTTON, state);
         if (!locked) {
             im_fixed unit = v->scale;
             im_rect outer = im_inset(b, -unit);
@@ -185,8 +195,14 @@ Command key_release(View *v, Command c) {
     if (!key_enabled(v, c))
         return NONE;
     hold_step(v);
-    if (v->held)
+    if (v->held) {
+        v->last_tap = NONE;
         return NONE;
+    }
+    if (v->device == IM_POINTER_KIND_MOUSE && digit(c) && !v->double_click) {
+        v->last_tap = c;
+        v->last_device = v->device;
+    }
     if (v->double_click && digit(c) && !v->entering) {
         toggle(v, c);
         return NONE;
@@ -198,7 +214,8 @@ Command key_release(View *v, Command c) {
 // or touch contact let the SDK match the two taps on the same button.
 void key_contact(View *v, const im_event *e, bool down) {
     if (down) {
-        v->double_click = e->is_double_click && v->device == IM_POINTER_KIND_MOUSE;
+        v->double_click = e->is_double_click && v->device == IM_POINTER_KIND_MOUSE &&
+                          v->last_device == v->device && v->last_tap == v->pressed;
         if (v->last_tap != v->pressed || v->last_device != v->device)
             im_gesture_init(&v->taps, 0);
         v->last_tap = NONE;

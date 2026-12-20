@@ -278,6 +278,25 @@ class Play(unittest.TestCase):
         self.lib.game_pause(self.ptr, 1, 2**34 + 3)
         self.assertEqual(self.g.elapsed, 2**34 + 2)
 
+    def test_credit_candidates(self):
+        can_finish = self.lib.game_can_finish_edit
+        self.assertEqual(self.lib.game_init(self.ptr, ANSWER[:-2] + bytes(2)), 2)
+        self.assertFalse(can_finish(self.ptr, 79, PLACE))
+        self.b.selected = 79
+        self.assertEqual(self.edit(PLACE, 2), CHANGED)
+        self.assertFalse(can_finish(self.ptr, 79, PLACE))
+        self.assertFalse(can_finish(self.ptr, 80, NOTE))
+        self.assertFalse(can_finish(self.ptr, 80, UNDO))
+        self.assertTrue(can_finish(self.ptr, 80, PLACE))
+        self.b.selected = 80
+        self.assertEqual(self.edit(PLACE, 1), FULL)
+        self.assertFalse(can_finish(self.ptr, 0, PLACE))
+        self.assertTrue(can_finish(self.ptr, 80, PLACE))
+        self.assertEqual(self.edit(PLACE, 3), SOLVED)
+        self.assertEqual(self.edit(UNDO), CHANGED)
+        self.assertTrue(can_finish(self.ptr, 80, REDO))
+        self.assertEqual(self.edit(REDO), SOLVED)
+
     def test_clock(self):
         for auto in (0, 1):
             self.assertEqual(self.lib.game_init(self.ptr, ANSWER[:-2] + bytes(2)), 2)

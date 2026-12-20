@@ -76,7 +76,7 @@ static void key_action(Command command) {
     } else if (command == LOCK_CELL) {
         int i = view.target;
         if (i >= 0 && i < 81 && !g->clues[i] && !p->grid[i])
-            view.move = save_edit_at(&file, i, PLACE, view.lock, now(), credit_date());
+            view.move = save_edit_at(&file, i, view.notes ? NOTE : PLACE, view.lock, now(), credit_date());
     } else if (command >= DIGIT_1) {
         view.move = save_edit(&file, view.notes ? NOTE : PLACE, command - DIGIT_1 + 1, now(), credit_date());
     } else {

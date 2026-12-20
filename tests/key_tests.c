@@ -43,6 +43,13 @@ static bool presses(int device) {
             return false;
     }
     handle(&v, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true});
+    if (!device) {
+        down.is_double_click = true;
+        handle(&v, &down);
+        if (handle(&v, &up) != DIGIT_1 + 2 || v.lock)
+            return false;
+        down.is_double_click = false;
+    }
     v.now_ms = UINT32_MAX - 300;
     handle(&v, &down);
     v.now_ms += 469;
@@ -90,6 +97,11 @@ int key_tests(void) {
         if (v.lock != n)
             return 105;
     }
+    v.covered = true;
+    layout(&v);
+    if (v.lock != 9 || key_enabled(&v, LOCK_CELL))
+        return 117;
+    v.covered = false;
     for (int i = 0; i < 9; i++) {
         game.board.selected = i;
         if (game_edit(&game, PLACE, 9, 100) != CHANGED)
@@ -101,6 +113,16 @@ int key_tests(void) {
     handle(&v, &(im_event){.kind = IM_KEY_DOWN, .key = '9', .mods = IM_MOD_SHIFT});
     if (v.lock || key_enabled(&v, LOCK_CELL))
         return 108;
+    game.board.selected = 9;
+    if (game_edit(&game, PLACE, 9, 100) != CHANGED)
+        return 118;
+    layout(&v);
+    if (!im_equal(v.remaining[8], "0 left") || key_enabled(&v, DIGIT_9) ||
+        game_edit(&game, UNDO, 0, 100) != CHANGED)
+        return 119;
+    layout(&v);
+    if (!im_equal(v.remaining[8], "0 left") || key_enabled(&v, DIGIT_9))
+        return 120;
     if (game_edit(&game, UNDO, 0, 101) != CHANGED)
         return 109;
     layout(&v);
@@ -143,6 +165,37 @@ int key_tests(void) {
         if (!render(&v, &frame, &style, true, false) || pixels[at] != bare)
             return 116;
         handle(&v, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true});
+    }
+    v.keyboard = false;
+    v.hide_counts = false;
+    system.palette.theme = IM_CONTRAST;
+    system.palette.slot[IM_SLOT_COLOR_BUTTON_TEXT] = 0xffff0000;
+    system.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = 0xff00ff00;
+    system.palette.slot[IM_SLOT_COLOR_BUTTON_FACE] = 0xff000000;
+    appearance(&style, &system, FOLLOW_WINDOWS);
+    if (!render(&v, &frame, &style, true, false))
+        return 121;
+    int red[2] = {0};
+    for (int y = 535; y < 578; y++)
+        for (int x = 22; x < 53; x++) {
+            uint32_t px = pixels[y * 450 + x];
+            if ((px & 0xff0000) > 0x800000 && !(px & 0xff00))
+                red[y >= 562]++;
+        }
+    if (!red[0] || !red[1])
+        return 122;
+    uint32_t before[40][32];
+    for (int y = 0; y < 40; y++)
+        memcpy(before[y], pixels + (534 + y) * 450 + 22, sizeof before[y]);
+    v.hover = v.pressed = DIGIT_1;
+    if (!render(&v, &frame, &style, true, false))
+        return 123;
+    for (int line = 0; line < 2; line++) {
+        bool changed = false;
+        for (int y = line ? 28 : 0; y < (line ? 40 : 28); y++)
+            changed |= memcmp(before[y], pixels + (534 + y) * 450 + 22, sizeof before[y]) != 0;
+        if (!changed)
+            return 124;
     }
     grid_release(&v.board);
     return 0;

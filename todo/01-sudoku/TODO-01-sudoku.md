@@ -541,7 +541,9 @@ Six tools, nine digits, and how many of each are left.
 **Corrected 2026-12-20:** Test interrupted writes, disk exhaustion, flush and replace faults and concurrent publication using the storage integration suite. Keep the last complete save and retry dirty edits. Credit a completion before publishing it, once across history and restart. If the local date is missing or credit fails, refuse the completing move without losing earlier progress and allow retry. Test the restored daily game and the locked final digit.
 
 **Phase:** 2
-**Needs:** display-session
+**Needs:** display-session, keypad
+
+**Parked 2026-12-20:** Round finding 3 needs physical Shift and keypad identity from Impossible SDK D07 T01 §43 (request 1797796229640266-fb5c6d). Update src/keys.c lock_shortcut to use the new event fields and test translated navigation keys with both Num Lock settings, repeats and dedicated navigation. The plan, design check and round have run. Resume with this fix, gates, done-when checks and completion review.
 
 **Resumed 2026-12-20:** SDK ce40759 adopted in 5adc6bf for request 1797792411686777-939ac6. Verify restored daily completion through the live callback across midnight, including read failure, retry and single credit after reopening. The one design check is recorded in ef40595.
 **Surface:** yes
@@ -558,9 +560,9 @@ Six tools, nine digits, and how many of each are left.
 
 - [x] Draw undo, redo, erase, notes, check and hint with their states in `src/keys.c`. Done when: every state of `design/layout.json` has the right ones disabled and on. Cheaper substitute: always enabled.
 - [x] Draw each digit with the number left. Done when: the number is right after every move and a finished digit is disabled. Cheaper substitute: no number.
-- [x] Lock a digit by a double click, a long press or Shift with the digit and place it square by square. Done when: each way passes, the foot says so, and the same again or Escape ends it. Cheaper substitute: a mode without a sign.
+- [ ] Lock a digit by a double click, a long press or Shift with the digit and place it square by square. Done when: each way passes, the foot says so, and the same again or Escape ends it. Cheaper substitute: a mode without a sign.
 - [x] Act on release and not after leaving. Done when: leaving a pressed key does nothing. Cheaper substitute: acting on press.
-- [x] Commit: `window: digit keys and tools`
+- [ ] Commit: `window: digit keys and tools`
 
 **Test checkpoint:** `python3 tools/check_native.py "Playing" "All notes" "Colours and lock" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
 

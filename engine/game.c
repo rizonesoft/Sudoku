@@ -86,18 +86,37 @@ const char *game_message(Move result) {
     return 0;
 }
 
+static Position *destination(Game *g, int redo) {
+    if (redo ? g->cursor == g->used : !g->cursor)
+        return 0;
+    unsigned n = redo ? g->cursor : g->cursor - 1;
+    return &g->history[(g->head + n) % HISTORY];
+}
+
+int game_can_finish_edit(Game *g, unsigned cell, Action action) {
+    if (action == UNDO || action == REDO) {
+        Position *slot = destination(g, action == REDO);
+        return slot && slot->solved;
+    }
+    if (action != PLACE || cell >= 81 || g->clues[cell])
+        return 0;
+    for (unsigned i = 0; i < 81; i++)
+        if (i != cell && !g->board.grid[i])
+            return 0;
+    return 1;
+}
+
 /* Exchange snapshots so selection changes between edits survive the round trip. */
 static Move travel(Game *g, int redo, uint64_t now) {
-    if (redo ? g->cursor == g->used : !g->cursor)
+    Position *slot = destination(g, redo);
+    if (!slot)
         return UNCHANGED;
-    unsigned n = redo ? g->cursor : g->cursor - 1;
-    Position *slot = &g->history[(g->head + n) % HISTORY];
     game_tick(g, now);
     g->started = 1;
     Position old = g->board;
     g->board = *slot;
     *slot = old;
-    g->cursor = redo ? n + 1 : n;
+    g->cursor = redo ? g->cursor + 1 : g->cursor - 1;
     return g->board.solved ? FINISHED : CHANGED;
 }
 
