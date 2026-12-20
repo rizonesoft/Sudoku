@@ -528,8 +528,13 @@ The grid as approved, in all its states.
 > **Review:** `docs/reviews/d01-t01-s13.json`
 
 ## 14. Digit keys and tools
+> **Started:** 2026-12-20T02:06Z
 
 Six tools, nine digits, and how many of each are left.
+
+**Corrected 2026-12-20:** The checklist omitted the live command path, gesture boundaries, disabled state rules and verification outside the three captures. Follow design/SPEC.md Keys and design/sudoku.html lines 144 to 145 and 252 to 261. Use the SDK button drawing and the six pinned symbols. Bind Undo, Redo, Erase, Notes, Check and Hint to the game and saved session. §16 owns the message and hint steps. §15 owns ordinary square selection and play shortcuts. Count remaining digits from actual entries after each edit and history change, including excess duplicates. Respect Count digits left, Notes, solved, own entry and pause states. Check all fourteen reference layouts for tool states, and native captures for the three checkpoint states.
+
+**Corrected 2026-12-20:** Test mouse, touch and pen press ownership, drag out and return, leave, cancel, focus loss, disabled keys, scale changes and input interleaving. Use SDK double-click events, the 470 ms hold and Shift with either digit block. Verify deadlines, repeats, release suppression, unlocking, lock replacement, active ring and foot, protected clues and occupied squares, persistence and undo after locked placements. Run the live callback on the private desktop and reject a one-pixel layout displacement. The SDK request 1797732372338422-2e2855 covers local calendar dates for restored daily games and §18. Never infer a local credit date from UTC.
 
 **Phase:** 2
 **Needs:** display-session
