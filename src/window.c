@@ -223,6 +223,14 @@ uint32_t next_frame(const View *v) {
     return tip && (!delay || tip < delay) ? tip : delay;
 }
 
+static void track_square(View *v, const im_event *e, im_pointer_kind device) {
+    if (device == IM_POINTER_KIND_TOUCH)
+        return;
+    v->hover_device = device;
+    v->hover_contact = e->pointer_id;
+    v->hovered_cell = grid_hit(v, e->x, e->y);
+}
+
 Command handle(View *v, const im_event *e) {
     im_pointer_kind device = e->pointer_kind;
     if (device == IM_POINTER_KIND_MOUSE && e->kind >= IM_TOUCH_DOWN && e->kind <= IM_TOUCH_CANCEL)
@@ -235,8 +243,10 @@ Command handle(View *v, const im_event *e) {
         return NONE;
     bool owns = !v->key && v->device == device && v->contact == e->pointer_id;
     Command cmd = NONE;
-    if (e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL ||
-        e->kind == IM_WINDOW_FOCUS_LOST || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active))
+    bool ends_hover =
+        (e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL) &&
+        v->hover_device == device && v->hover_contact == e->pointer_id;
+    if (ends_hover || e->kind == IM_WINDOW_FOCUS_LOST || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active))
         v->hovered_cell = -1;
     if (e->kind == IM_WINDOW_FOCUS_LOST)
         v->focus_lost = true;
@@ -285,7 +295,7 @@ Command handle(View *v, const im_event *e) {
     case IM_POINTER_DOWN:
     case IM_TOUCH_DOWN:
         if (!v->pressed) {
-            v->hovered_cell = device == IM_POINTER_KIND_TOUCH ? -1 : grid_hit(v, e->x, e->y);
+            track_square(v, e, device);
             v->grid_keyboard = v->keyboard = false;
             v->contact = e->pointer_id;
             v->device = device;
@@ -301,13 +311,14 @@ Command handle(View *v, const im_event *e) {
         if (!v->pressed || owns)
             v->hover = hit(v, e);
         if (!v->pressed && device != IM_POINTER_KIND_TOUCH) {
-            v->hovered_cell = grid_hit(v, e->x, e->y);
+            track_square(v, e, device);
             tooltip(v, e);
         }
         break;
     case IM_POINTER_UP:
     case IM_TOUCH_UP:
         if (owns) {
+            track_square(v, e, device);
             if (v->pressed == hit(v, e))
                 cmd = v->pressed;
             v->hover = e->kind == IM_TOUCH_UP ? NONE : hit(v, e);

@@ -32,10 +32,11 @@ static bool change(im_window *win, const im_event *e) {
     return native_event(win, e);
 }
 
-static int faults;
+static int faults, painted_before_fault;
 static void *fault(void *ctx, size_t bytes) {
     (void)ctx;
     if (faults > 0) {
+        painted_before_fault = view.board.repainted;
         faults--;
         return NULL;
     }
@@ -76,6 +77,20 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
             (canvas->pixels[first.top * canvas->width + first.left + 15] != base) != (cells[i] == 0))
             return false;
     }
+    // Fail while drawing a new digit, after one edited square has been drawn.
+    view.game->board.grid[0] = 0;
+    view.game->board.notes[0] = 0;
+    view.game->board.colour[0] = (before.colour[0] + 1) % 4;
+    view.game->board.grid[80] = before.grid[80] % 9 + 1;
+    Position edited = view.game->board;
+    im_glyph_cache_clear(&view.board.glyphs);
+    view.allocator.alloc = fault;
+    faults = 1;
+    native_paint(win, canvas);
+    view.allocator = saved;
+    if (failed || faults || painted_before_fault < 1 || view.board.repainted != 81 ||
+        memcmp(&edited, &view.game->board, sizeof edited))
+        return false;
     view.game->board.colour[40] = (before.colour[40] + 1) % 4;
     native_paint(win, canvas);
     if (failed || view.board.repainted != 1)

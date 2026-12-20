@@ -142,7 +142,7 @@ static void grid_item(im_text *j, const Style *s, int index, int note) {
         r = grid_cell(r, index);
         ink = c.ink;
         if (note) {
-            r = grid_note(r, note);
+            r = grid_note(r, note, c);
             value = note;
             im_add_number(j, note, 1);
             fill = ROLE_COUNT;

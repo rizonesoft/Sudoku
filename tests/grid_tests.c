@@ -114,6 +114,28 @@ static int states(im_appearance *system) {
     handle(&view, &(im_event){.kind = IM_TOUCH_DOWN});
     if (!render(&view, &dest, &style, true, false) || a[focus] == style.colour[PRIMARY])
         return 73;
+    handle(&view, &(im_event){.kind = IM_POINTER_MOVE, .x = 32, .y = 90});
+    if (!paint(0))
+        return 83;
+    handle(&view, &(im_event){.kind = IM_TOUCH_CANCEL, .pointer_id = 12});
+    if (view.hovered_cell != 0)
+        return 84;
+    view.entering = false;
+    layout(&view);
+    handle(&view,
+           &(im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 254, .y = 52});
+    if (view.pressed != PAUSE)
+        return 85;
+    handle(&view, &(im_event){.kind = IM_POINTER_MOVE, .x = 82, .y = 98});
+    handle(&view,
+           &(im_event){.kind = IM_POINTER_UP, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 82, .y = 98});
+    if (view.hovered_cell != 1 || view.pressed)
+        return 86;
+    handle(&view, &(im_event){.kind = IM_POINTER_LEAVE});
+    view.entering = true;
+    game.clues[14] = p->grid[14] = 6;
+    if (!grid_draw(&view, &dest, &style, view.allocator) || cells[14].ink != PRIMARY || !cells[14].fixed)
+        return 87;
     system->palette.theme = IM_CONTRAST;
     system->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = style.colour[PRIMARY];
     system->palette.slot[IM_SLOT_COLOR_WINDOW] = style.colour[SQUARE];
@@ -123,6 +145,15 @@ static int states(im_appearance *system) {
         return 74;
     if (a[78 * 900 + 88] != style.colour[PRIMARY] || a[78 * 900 + 120] != style.colour[SQUARE])
         return 75;
+    view.hovered_cell = 2;
+    if (!paint(1) || a[79 * 900 + 130] != style.colour[PRIMARY])
+        return 88;
+    view.hovered_cell = 40;
+    if (!paint(2) || a[grid_focus(&view, 40).top * 900 + 3 * 900 + 223] != style.colour[SQUARE])
+        return 89;
+    view.hovered_cell = -1;
+    if (!paint(1))
+        return 90;
     uint64_t masks[4] = {0};
     for (int n = 1; n <= 4; n++) {
         p->colour[40] = n % 4;
@@ -150,6 +181,14 @@ static int states(im_appearance *system) {
     for (int j = 0; j < 16; j++)
         if (memcmp(note + 16 * j, a + (r.top + j) * 900 + r.right - 16, 16 * 4))
             return 82;
+    p->notes[40] = (1 << 1) | (1 << 3) | (1 << 7) | (1 << 9);
+    if (!paint(1))
+        return 91;
+    im_rect box = grid_cell(view.grid, 40);
+    im_rect shifted = grid_note(box, 3, cells[40]);
+    p->colour[40] = 0;
+    if (!paint(1) || grid_note(box, 3, cells[40]).left - shifted.left != 4 * IM_ONE)
+        return 92;
     return 0;
 }
 

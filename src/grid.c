@@ -20,10 +20,13 @@ im_rect grid_cell(im_rect b, int index) {
     return (im_rect){edge(b.left, w, col, false, false) / 9, edge(b.top, w, row, false, false) / 9,
                      edge(b.left, w, col + 1, true, false) / 9, edge(b.top, w, row + 1, true, false) / 9};
 }
-im_rect grid_note(im_rect b, int digit) {
+im_rect grid_note(im_rect b, int digit, Square c) {
     im_fixed step = (b.right - b.left - DIP(4)) / 3;
     im_fixed x = b.left + DIP(2) + step * ((digit - 1) % 3);
     im_fixed y = b.top + DIP(2) + step * ((digit - 1) / 3);
+    const unsigned corners = (1 << 1) | (1 << 3) | (1 << 7) | (1 << 9);
+    if (c.tint && digit == 3 && (c.notes & corners) == corners)
+        x -= DIP(4);
     return (im_rect){x, y, x + step, y + step};
 }
 
@@ -55,7 +58,7 @@ static bool peer(int i, int j) {
 static Square describe(const View *v, int i) {
     const Position *p = &v->game->board;
     int sel = p->selected, cur = p->grid[sel], digit = p->grid[i];
-    bool fixed = v->game->clues[i] && !v->entering;
+    bool fixed = v->game->clues[i] != 0;
     Square c = {.digit = digit,
                 .fixed = fixed,
                 .notes = p->notes[i],
@@ -63,13 +66,13 @@ static Square describe(const View *v, int i) {
                 .fill = SQUARE,
                 .ink = fixed ? PRIMARY : CYAN,
                 .hint = v->hint_cell == i,
-                .hover = v->hovered_cell == i};
+                .hover = v->hovered_cell == i && v->hint_cell != i};
     c.bold = c.notes & ((1u << cur) | (1u << v->lock));
     if (v->peers && peer(i, sel))
         c.fill = PEER;
     if (v->same && digit && digit == cur)
         c.fill = MATCH;
-    if (v->clashes && digit && !fixed)
+    if (v->clashes && digit && (!fixed || v->entering))
         for (int j = 0; j < 81; j++)
             if (peer(i, j) && p->grid[j] == digit) {
                 c.clash = true;
@@ -150,7 +153,8 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
     if (c.hint || c.hover)
         ring(&s, 0, pixel(DIP(c.hint ? 3 : 2), v->scale), g->contrast ? ink : col[c.hint ? ORANGE : CYAN]);
     if (g->contrast && (c.fill == MATCH || c.fill == PEER))
-        ring(&s, unit, c.fill == MATCH ? 2 * unit : unit, ink);
+        ring(&s, (c.hover || c.hint) ? pixel(DIP(c.hint ? 4 : 3), v->scale) : unit,
+             c.fill == MATCH ? 2 * unit : unit, ink);
     im_fixed width = v->grid.right - v->grid.left;
     // Prefer an empty corner. With all four occupied, leave a gutter
     // beside the top right note without changing its row or column.
@@ -173,11 +177,7 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
             if (!(c.notes & (1u << d)))
                 continue;
             bool bold = c.bold & (1u << d);
-            im_rect note = grid_note(b, d);
-            if (c.tint && d == 3 && !left && !bottom) {
-                note.left -= DIP(4);
-                note.right -= DIP(4);
-            }
+            im_rect note = grid_note(b, d, c);
             if (!digit(&s, alloc, &v->fonts.face[bold ? BOLD : REGULAR], d,
                        scale((int64_t)width * 29 / 1000, v->scale),
                        scale((note.left + note.right) / 2, v->scale) - DIP(r.left),

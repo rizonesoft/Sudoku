@@ -30,6 +30,8 @@ typedef struct View {
     int count;
     Command focus, hover, pressed;
     bool keyboard, active;
+    uint32_t hover_contact;
+    im_pointer_kind hover_device;
     uint32_t contact;
     im_pointer_kind device;
     int key;
