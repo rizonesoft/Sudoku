@@ -558,9 +558,9 @@ Six tools, nine digits, and how many of each are left.
 
 - [x] Draw undo, redo, erase, notes, check and hint with their states in `src/keys.c`. Done when: every state of `design/layout.json` has the right ones disabled and on. Cheaper substitute: always enabled.
 - [x] Draw each digit with the number left. Done when: the number is right after every move and a finished digit is disabled. Cheaper substitute: no number.
-- [ ] Lock a digit by a double click, a long press or Shift with the digit and place it square by square. Done when: each way passes, the foot says so, and the same again or Escape ends it. Cheaper substitute: a mode without a sign.
+- [x] Lock a digit by a double click, a long press or Shift with the digit and place it square by square. Done when: each way passes, the foot says so, and the same again or Escape ends it. Cheaper substitute: a mode without a sign.
 - [x] Act on release and not after leaving. Done when: leaving a pressed key does nothing. Cheaper substitute: acting on press.
-- [ ] Commit: `window: digit keys and tools`
+- [x] Commit: `window: digit keys and tools`
 
 **Test checkpoint:** `python3 tools/check_native.py "Playing" "All notes" "Colours and lock" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
 

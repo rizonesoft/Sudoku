@@ -45,7 +45,15 @@ static bool request_close(im_window *win) {
     return result == SAVE_WRITTEN || result == SAVE_QUARANTINED;
 }
 
-static void key_action(Command command, Date today) {
+static Date credit_date(void) {
+    im_local_date local;
+    if (file.current.origin == DAILY_PUZZLE && !file.current.credited &&
+        im_clock_local_date(&local) == IM_STATUS_OK)
+        return (Date){local.year, local.month, local.day};
+    return (Date){0};
+}
+
+static void key_action(Command command) {
     if (command < TOOL_UNDO || !key_enabled(&view, command))
         return;
     Game *g = view.game;
@@ -68,12 +76,12 @@ static void key_action(Command command, Date today) {
     } else if (command == LOCK_CELL) {
         int i = view.target;
         if (i >= 0 && i < 81 && !g->clues[i] && !p->grid[i])
-            view.move = save_edit_at(&file, i, PLACE, view.lock, now(), today);
+            view.move = save_edit_at(&file, i, PLACE, view.lock, now(), credit_date());
     } else if (command >= DIGIT_1) {
-        view.move = save_edit(&file, view.notes ? NOTE : PLACE, command - DIGIT_1 + 1, now(), today);
+        view.move = save_edit(&file, view.notes ? NOTE : PLACE, command - DIGIT_1 + 1, now(), credit_date());
     } else {
         Action action = command == TOOL_ERASE ? ERASE : command == TOOL_UNDO ? UNDO : REDO;
-        view.move = save_edit(&file, action, 0, now(), today);
+        view.move = save_edit(&file, action, 0, now(), credit_date());
     }
     layout(&view);
 }
@@ -97,7 +105,7 @@ static bool event(im_window *win, const im_event *e) {
     if (command == PAUSE)
         game_pause(view.game, !view.game->paused, now());
     else if (command >= TOOL_UNDO)
-        key_action(command, (Date){0});
+        key_action(command);
     return true;
 }
 int im_main(void) {

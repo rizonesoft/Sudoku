@@ -1,8 +1,18 @@
 /* Exercise the real entry point and native paint loop with controlled appearance
-   snapshots. Nothing here is linked into the release executable. */
+   and calendar readings. Nothing here is linked into the release executable. */
 #include "window.h"
 #include <impossible/appearance.h>
 #include <impossible/text.h>
+#include <impossible/thread.h>
+
+static im_local_date local;
+static im_status read_date(im_local_date *out) {
+    if (!local.year)
+        return IM_ERR_CLOCK;
+    *out = local;
+    return IM_STATUS_OK;
+}
+#define im_clock_local_date read_date
 
 static bool run_probe(im_window *win, bool one_frame);
 static bool snapshot(const im_window *win, im_appearance *out);
@@ -11,6 +21,7 @@ static bool snapshot(const im_window *win, im_appearance *out);
 #include "../src/main.c"
 #undef im_appearance_read_window
 #undef im_window_run
+#undef im_clock_local_date
 
 static int sample = -1;
 static void (*native_paint)(im_window *, im_canvas *);
@@ -202,7 +213,8 @@ static bool actions(im_window *win) {
 }
 
 static SaveFile restored;
-static bool daily_probe(im_window *win) {
+static bool daily_probe(im_window *win, bool tomorrow) {
+    local = (im_local_date){2024, 2, 29};
     Date day = {2024, 2, 29};
     Daily d;
     if (daily_make(day, day, DEFAULT_WORK.attempts, &d) != MAKE_OK)
@@ -245,24 +257,28 @@ static bool daily_probe(im_window *win) {
     g->board.selected = last;
     if (save_publish(&file) != SAVE_WRITTEN)
         return false;
+    memset(&restored, 0, sizeof restored);
     if (save_open(&restored, 0) != SAVE_RESTORED)
         return false;
     file = restored;
     unsigned history = g->cursor;
     view.lock = g->answer[last];
-    view.target = last;
-    key_action(LOCK_CELL, (Date){0});
-    if (view.move != BAD_MOVE || g->board.solved || g->cursor != history || file.dirty)
+    layout(&view);
+    local = (im_local_date){0};
+    if (!tap_cell(win, last) || view.move != BAD_MOVE || g->board.solved || g->cursor != history ||
+        file.dirty || s->credited || !view.lock)
         return false;
-    key_action(LOCK_CELL, day);
-    if (view.move != FINISHED || view.lock || file.dirty || !s->credited || s->streak.count != 1)
+    local = tomorrow ? (im_local_date){2024, 3, 1} : (im_local_date){2024, 2, 29};
+    unsigned streak = tomorrow ? 0 : 1;
+    if (!tap_cell(win, last) || view.move != FINISHED || view.lock || file.dirty || !s->credited ||
+        s->streak.count != streak)
         return false;
-    if (save_edit(&file, UNDO, 0, now(), day) != CHANGED ||
-        save_edit(&file, REDO, 0, now(), day) != FINISHED || file.dirty)
+    if (!send_button(win, TOOL_UNDO, true) || view.move != CHANGED || !send_button(win, TOOL_REDO, true) ||
+        view.move != FINISHED || file.dirty)
         return false;
     memset(&restored, 0, sizeof restored);
     return save_open(&restored, 0) == SAVE_RESTORED && restored.current.credited &&
-           restored.current.streak.count == 1 && restored.current.stats[s->level].solved == 1;
+           restored.current.streak.count == streak && restored.current.stats[s->level].solved == 1;
 }
 
 static void observe(im_window *win, im_canvas *canvas) {
@@ -300,7 +316,8 @@ static void observe(im_window *win, im_canvas *canvas) {
             sample = -1;
             return;
         }
-        im_print(daily_probe(win) ? "daily credit ok\n" : "daily credit failed\n");
+        im_print(daily_probe(win, false) && daily_probe(win, true) ? "daily credit ok\n"
+                                                                   : "daily credit failed\n");
         sample = -1;
         win->active = active;
         win->backdrop_active = mica;
