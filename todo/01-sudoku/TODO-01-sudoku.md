@@ -541,9 +541,9 @@ Six tools, nine digits, and how many of each are left.
 **Corrected 2026-12-20:** Test interrupted writes, disk exhaustion, flush and replace faults and concurrent publication using the storage integration suite. Keep the last complete save and retry dirty edits. Credit a completion before publishing it, once across history and restart. If the local date is missing or credit fails, refuse the completing move without losing earlier progress and allow retry. Test the restored daily game and the locked final digit.
 
 **Phase:** 2
-**Needs:** display-session, third-party
+**Needs:** display-session
 
-**Parked 2026-12-20:** Waiting on Impossible SDK (impossible/apps, request 1797732372338422-2e2855) for the host local calendar date. In src/main.c event, replace the missing date passed to key_action with the SDK reading. Verify restored daily completion through the live callback across midnight, including read failure, retry and single credit after reopening. Remove third-party when the API lands. The one design check already ran for this section and is recorded in the implementation commit. Resume with the remaining verification and Astra reviews.
+**Resumed 2026-12-20:** SDK ce40759 adopted in 5adc6bf for request 1797792411686777-939ac6. Verify restored daily completion through the live callback across midnight, including read failure, retry and single credit after reopening. The one design check is recorded in ef40595.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Keys" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** enter without looking away from the grid.
