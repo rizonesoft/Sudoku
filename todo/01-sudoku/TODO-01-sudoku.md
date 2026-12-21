@@ -464,8 +464,13 @@ The frame of every state.
 > **Review:** `docs/reviews/d01-t01-s11.json`
 
 ## 12. Windows 11 title bar
+> **Started:** 2026-12-21T09:21Z
 
 The SDK's title bar, with the program's icon and name, and nothing drawn in its place.
+
+**Corrected 2026-12-21:** Pin 99e09c4 adopted in 5d2d16d for 1797842865000258-619085. Its SDK stamp names the implementation parent 5912b91. Require a green pin meeting the exact caption probe before completion. Host the pinned TitleBar in src/window.c with the embedded identity/icon-64.png in its left slot and set the host window icon. Use the native caption metrics and device pixel hit test from src/main.c. Preserve the 450 by 656 DIP starting client, 32 DIP title and first row position. Recompute on DPI, size, theme and activation changes. Check active and inactive icon opacity, title, drag clearance and contrast.
+
+**Corrected 2026-12-21:** Verify Playing, All notes and Colours and lock in both themes using tests/capture.c through the production renderer with full layouts and no title exclusion. Keep the system buttons native. Verify the live host boundaries, drag, system menu, snap, minimise, maximise, restore, close and save veto in tests/storage/transactions.py and tests/live_window.c. Use the private desktop for local windows. Any walk needing an interactive shell must use an isolated hosted Windows session. Exercise hit tests across 96 to 288 DPI, cancellation and setup failures. Never report synthetic routing as a physical walk. No change to the approved design or saved data format.
 
 **Phase:** 2
 **Needs:** display-session, caption
