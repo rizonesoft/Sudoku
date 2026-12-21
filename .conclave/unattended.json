@@ -54,7 +54,7 @@
         "../SDK/tools/app_build.py",
         "."
       ],
-      "timeout_seconds": 900
+      "timeout_seconds": 1800
     }
   ],
   "runners": {
