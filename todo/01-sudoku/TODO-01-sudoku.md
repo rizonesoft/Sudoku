@@ -464,13 +464,17 @@ The frame of every state.
 > **Review:** `docs/reviews/d01-t01-s11.json`
 
 ## 12. Windows 11 title bar
-> **Started:** 2026-12-21T09:21Z
+> **Started:** 2026-12-21T09:24Z
+
+**Corrected 2026-12-21:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-21T09:21Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s12-chain1.md`.
 
 The SDK's title bar, with the program's icon and name, and nothing drawn in its place.
 
-**Corrected 2026-12-21:** Pin 99e09c4 adopted in 5d2d16d for 1797842865000258-619085. Its SDK stamp names the implementation parent 5912b91. Require a green pin meeting the exact caption probe before completion. Host the pinned TitleBar in src/window.c with the embedded identity/icon-64.png in its left slot and set the host window icon. Use the native caption metrics and device pixel hit test from src/main.c. Preserve the 450 by 656 DIP starting client, 32 DIP title and first row position. Recompute on DPI, size, theme and activation changes. Check active and inactive icon opacity, title, drag clearance and contrast.
+**Corrected 2026-12-21:** Pin 99e09c4 adopted in 5d2d16d for 1797842865000258-619085. Its SDK stamp names the implementation parent 5912b91. Require a green pin meeting the exact caption probe before completion. Host the pinned TitleBar in src/window.c with the embedded identity/icon-64.png through its compact icon API and set the host window icon. Use the native caption metrics and device pixel hit test from src/main.c. Preserve the 450 by 656 DIP starting client, 32 DIP title and first row position. Recompute on DPI, size, theme and activation changes. Check active and inactive icon opacity, title, drag clearance and contrast.
 
 **Corrected 2026-12-21:** Verify Playing, All notes and Colours and lock in both themes using tests/capture.c through the production renderer with full layouts and no title exclusion. Keep the system buttons native. Verify the live host boundaries, drag, system menu, snap, minimise, maximise, restore, close and save veto in tests/storage/transactions.py and tests/live_window.c. Use the private desktop for local windows. Any walk needing an interactive shell must use an isolated hosted Windows session. Exercise hit tests across 96 to 288 DPI, cancellation and setup failures. Never report synthetic routing as a physical walk. No change to the approved design or saved data format.
+
+**Corrected 2026-12-21:** The six first plan findings require native close and Alt+F4 veto on publication failure, verification of pending and previous bytes through retry and reopening, consistent full-client coordinates for live and captured content, and explicit shell outcomes. Exercise both closes with dirty moves during write, disk-full and replacement failures. Test the actual first-row controls, tooltip and locked grid taps at changed DPI. Remove --below-title in tests/test_window.py once full captions are available and reject displaced or absent captions. Verify icon, title, client and button hit boundaries, single and double click, right-click, pen and touch routing, Alt+Space navigation and dismissal, cancellation without movement, and double-click maximise and restore. Require a native hosted walk for shell outcomes. Fail closed or repair after caption, metric, icon or sizing refusal. Check the host icon separately and verify tertiary title, half-strength image, plain background and reactivation with transparency on and off. SDK request 1797844932837603-ad2238 covers the unsupported compact image slot. A left header would force 48 DIP at this pin.
 
 **Phase:** 2
 **Needs:** display-session, caption
@@ -479,7 +483,7 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 **Job:** know the window, move it and close it.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files, the disk is full, writes or replacements fail, and startup or display changes can fail. Python tests own isolated temporary roots and bounded child trees on the SDK private desktop. No user file or shared settings are modified.
 
 **Build order:**
 
