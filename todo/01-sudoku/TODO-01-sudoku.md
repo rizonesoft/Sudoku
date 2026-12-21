@@ -470,6 +470,10 @@ The frame of every state.
 
 The SDK's title bar, with the program's icon and name, and nothing drawn in its place.
 
+**Requested-by:** impossible/apps 1797846268522489-9c8497
+
+Adopt the D05 T01 §27 stamp 2e4c619ab171565f9299515275d6f1778904d456 for pinned caption readiness. Its Site 50760977354 and pre-commit 50760977260 passed. SDK build.yml excludes the records-only stamp, so retain 99e09c4 (Build 50745508268) until a green Build on a commit carrying that stamp is available. Adopt in a separate commit after the Sudoku build passes. Report that commit to impossible/apps.
+
 **Corrected 2026-12-21:** Pin 99e09c4 adopted in 5d2d16d for 1797842865000258-619085. Its SDK stamp names the implementation parent 5912b91. Require a green pin meeting the exact caption probe before completion. Host the pinned TitleBar in src/window.c with the embedded identity/icon-64.png through its compact icon API and set the host window icon. Use the native caption metrics and device pixel hit test from src/main.c. Preserve the 450 by 656 DIP starting client, 32 DIP title and first row position. Recompute on DPI, size, theme and activation changes. Check active and inactive icon opacity, title, drag clearance and contrast.
 
 **Corrected 2026-12-21:** Verify Playing, All notes and Colours and lock in both themes using tests/capture.c through the production renderer with full layouts and no title exclusion. Keep the system buttons native. Verify the live host boundaries, drag, system menu, snap, minimise, maximise, restore, close and save veto in tests/storage/transactions.py and tests/live_window.c. Use the private desktop for local windows. Any walk needing an interactive shell must use an isolated hosted Windows session. Exercise hit tests across 96 to 288 DPI, cancellation and setup failures. Never report synthetic routing as a physical walk. No change to the approved design or saved data format.
@@ -479,7 +483,9 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 **Corrected 2026-12-21:** A runtime paint, caption or scheduling failure must respect the save veto. Prove a dirty move survives failed publication during a display failure and is read back after retry. Before completion require the actual compact Brand image capability in tools/sdk_needs.json alongside the title bar stamp and verify it at the green pin. Record both Windows and WSL checks on the committed work.
 
 **Phase:** 2
-**Needs:** display-session, caption
+**Needs:** display-session, caption, third-party
+
+**Parked 2026-12-21:** Impossible SDK has taken 1797844932837603-ad2238. The compact 32 DIP TitleBar accepts a symbol only. Image-capable header slots force 48 DIP. Retain the native Windows caption until the SDK can show the Brand image in its compact icon slot. Add the confirmed API to the caption probe, remove third-party and adopt a green stamped pin. Native host icon, minimise, maximise, restore, save veto and display failure checks pass. The six full frames still fail on missing chrome. Resume with the production SDK caption and full-client input, full layouts and host walk before the one design check and review round. Both plan reviews and advisory are complete.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Window" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** know the window, move it and close it.

@@ -6,9 +6,32 @@
 
 static SaveFile file;
 static View view;
-static bool failed;
+static bool failed, icon_ready;
 static uint64_t now(void) { return im_clock_monotonic_ns() / 1000000; }
+/* Publish while the session still owns its window. A failed close can be retried. */
+static bool request_close(im_window *win) {
+    (void)win;
+    game_tick(view.game, now());
+    SaveResult result = save_publish(&file);
+    return result == SAVE_WRITTEN || result == SAVE_QUARANTINED;
+}
+
+static void display_failure(im_window *win) {
+    failed = true;
+    if (!file.dirty || request_close(win))
+        im_window_close(win);
+}
+
 static void paint(im_window *win, im_canvas *canvas) {
+    if (!icon_ready) {
+        uint32_t *pixels = window_icon();
+        icon_ready = pixels && im_window_set_icon_rgba(win, pixels, ICON_SIZE, ICON_SIZE);
+        im_free(pixels);
+        if (!icon_ready) {
+            display_failure(win);
+            return;
+        }
+    }
     im_appearance system;
     im_appearance_read_window(win, &system);
     Style style;
@@ -27,24 +50,14 @@ static void paint(im_window *win, im_canvas *canvas) {
     uint32_t delay;
     if (!render(&view, &surface, &style, im_window_is_active(win), win->backdrop_active) ||
         ((delay = next_frame(&view)) && !im_window_request_frame(win, delay))) {
-        failed = true;
-        im_window_close(win);
+        display_failure(win);
     }
 }
 static void tick(im_window *win) {
     if (!im_window_invalidate(win, 0, 0, win->last_width, win->last_height)) {
-        failed = true;
-        im_window_close(win);
+        display_failure(win);
     }
 }
-/* Publish while the session still owns its window. A failed close can be retried. */
-static bool request_close(im_window *win) {
-    (void)win;
-    game_tick(view.game, now());
-    SaveResult result = save_publish(&file);
-    return result == SAVE_WRITTEN || result == SAVE_QUARANTINED;
-}
-
 static Date credit_date(void) {
     im_local_date local;
     if (file.current.origin == DAILY_PUZZLE && !file.current.credited &&

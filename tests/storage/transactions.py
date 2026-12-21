@@ -1,6 +1,7 @@
 """Native Windows process checks. Each test owns an isolated local app data root."""
 
 import ctypes
+import hashlib
 import os
 import random
 import runpy
@@ -554,6 +555,82 @@ class Transactions(unittest.TestCase):
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 
+    def test_pending_close(self):
+        self.call("save")
+        original = self.path.read_bytes()
+        for last in ("close", "alt", "display", "icon"):
+            self.check_pending_close(last, original)
+            self.path.write_bytes(original)
+
+    def check_pending_close(self, last, original):
+        ui, windows, app = self.open_window(EXE.with_name("close-fixture.exe"))
+
+        def send(message, key=0, flags=0):
+            self.assertTrue(
+                ui.SendMessageTimeoutW(windows[0], message, key, flags, 2, 15000, None)
+            )
+
+        def close(route):
+            if route == "alt":
+                send(0x104, 0x73, 1 << 29)
+            else:
+                send(0x10)
+
+        for fault in "159":
+            send(0x100, ord(fault))
+            self.assertEqual(self.line(app), b"armed\n")
+            if last in ("display", "icon"):
+                send(0x100, ord("F" if last == "display" else "I"))
+                self.assertEqual(self.line(app), b"pending\n")
+            else:
+                close(last)
+            self.assertIsNone(app.poll())
+            self.assertTrue(ui.IsWindowVisible(windows[0]))
+            self.assertEqual(self.path.read_bytes(), original)
+        close(last)
+        self.assertEqual(self.line(app), b"restored\n")
+        self.assertEqual(app.wait(timeout=15), int(last in ("display", "icon")))
+        self.assertEqual(self.call("open")[0][8], 1)
+
+    def check_icon(self, ui, hwnd):
+        from ctypes import wintypes as w
+
+        class IconInfo(ctypes.Structure):
+            _fields_ = [
+                ("icon", w.BOOL),
+                ("x", w.DWORD),
+                ("y", w.DWORD),
+                ("mask", w.HBITMAP),
+                ("colour", w.HBITMAP),
+            ]
+
+        gdi = ctypes.WinDLL("gdi32")
+        ui.GetIconInfo.argtypes = [w.HICON, ctypes.POINTER(IconInfo)]
+        gdi.GetBitmapBits.argtypes = [w.HBITMAP, w.LONG, ctypes.c_void_p]
+        gdi.DeleteObject.argtypes = [w.HANDLE]
+        for kind in (0, 1):
+            icon = ctypes.c_size_t()
+            self.assertTrue(
+                ui.SendMessageTimeoutW(hwnd, 0x7F, kind, 0, 2, 5000, ctypes.byref(icon))
+            )
+            self.assertTrue(icon.value, "WM_GETICON returned no Sudoku icon")
+            info = IconInfo()
+            self.assertTrue(ui.GetIconInfo(icon.value, ctypes.byref(info)))
+            try:
+                self.assertTrue(info.icon)
+                pixels = ctypes.create_string_buffer(64 * 64 * 4)
+                self.assertEqual(
+                    gdi.GetBitmapBits(info.colour, len(pixels), pixels), len(pixels)
+                )
+                # Straight BGRA pixels of the approved identity/icon-64.png.
+                self.assertEqual(
+                    hashlib.sha256(pixels.raw).hexdigest(),
+                    "c41f4f825d23ecdc1560e930b46f88b8a98097acb0c0ae29939c7a678b85fffa",
+                )
+            finally:
+                gdi.DeleteObject(info.mask)
+                gdi.DeleteObject(info.colour)
+
     def test_window_close_retry(self):
         import winreg
         from ctypes import wintypes as w
@@ -568,6 +645,22 @@ class Transactions(unittest.TestCase):
         self.call("theme", 2 if dark else 1)
         pending = self.path.read_bytes()
         ui, windows, app = self.open_window(APP)
+        self.check_icon(ui, windows[0])
+        ui.IsZoomed.argtypes = [w.HWND]
+        ui.IsIconic.argtypes = [w.HWND]
+        # Exercise the actual window manager transitions without injecting input.
+        for command, zoom, minimized in (
+            (0xF030, True, False),
+            (0xF120, False, False),
+            (0xF020, False, True),
+            (0xF120, False, False),
+        ):
+            self.assertTrue(
+                ui.SendMessageTimeoutW(windows[0], 0x112, command, 0, 2, 15000, None)
+            )
+            self.assertEqual(bool(ui.IsZoomed(windows[0])), zoom)
+            self.assertEqual(bool(ui.IsIconic(windows[0])), minimized)
+        self.check_icon(ui, windows[0])
         if sys.getwindowsversion().build >= 22000:
 
             class Contrast(ctypes.Structure):
@@ -633,7 +726,7 @@ if __name__ == "__main__":
     if (
         not result.wasSuccessful()
         or result.skipped
-        or (len(sys.argv) == 1 and result.testsRun != 22)
+        or (len(sys.argv) == 1 and result.testsRun != 23)
     ):
         sys.exit(1)
     print(f"Passed {result.testsRun} Windows storage tests")

@@ -73,6 +73,9 @@ typedef struct View {
     im_tooltip tip;
     Command tip_owner;
 } View;
+enum { ICON_SIZE = 64 };
+/* Straight ARGB pixels owned by the caller. Release with im_free. */
+uint32_t *window_icon(void);
 bool view_init(View *v, Game *game);
 void layout(View *v);
 Command handle(View *v, const im_event *event);

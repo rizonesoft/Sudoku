@@ -1,5 +1,6 @@
 #include "window.h"
 #include <button.h>
+#include <png.h>
 #include <impossible/base.h>
 #include <impossible/text.h>
 #include <input.h>
@@ -388,6 +389,21 @@ static void release(void *ctx, void *ptr, size_t size) {
     im_free(ptr);
 }
 static const im_allocator alloc = {allocate, resize, release, NULL};
+
+uint32_t *window_icon(void) {
+    static const uint8_t png[] = {
+#embed "../identity/icon-64.png"
+    };
+    im_png_alloc memory = {allocate, release, NULL};
+    im_image image;
+    if (im_png_decode(png, sizeof png, IM_PIXEL_BGRA8, NULL, &memory, &image) != IM_IMAGE_OK)
+        return NULL;
+    if (image.width != ICON_SIZE || image.height != ICON_SIZE || image.stride != ICON_SIZE * 4) {
+        im_free(image.pixels);
+        return NULL;
+    }
+    return (uint32_t *)image.pixels;
+}
 
 static im_fixed scaled(im_fixed x, im_fixed scale) { return (int64_t)x * scale / IM_ONE; }
 static im_fixed snap(im_fixed n) { return (n + IM_ONE / 2) / IM_ONE * IM_ONE; }
