@@ -476,6 +476,8 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 
 **Corrected 2026-12-21:** The six first plan findings require native close and Alt+F4 veto on publication failure, verification of pending and previous bytes through retry and reopening, consistent full-client coordinates for live and captured content, and explicit shell outcomes. Exercise both closes with dirty moves during write, disk-full and replacement failures. Test the actual first-row controls, tooltip and locked grid taps at changed DPI. Remove --below-title in tests/test_window.py once full captions are available and reject displaced or absent captions. Verify icon, title, client and button hit boundaries, single and double click, right-click, pen and touch routing, Alt+Space navigation and dismissal, cancellation without movement, and double-click maximise and restore. Require a native hosted walk for shell outcomes. Fail closed or repair after caption, metric, icon or sizing refusal. Check the host icon separately and verify tertiary title, half-strength image, plain background and reactivation with transparency on and off. SDK request 1797844932837603-ad2238 covers the unsupported compact image slot. A left header would force 48 DIP at this pin.
 
+**Corrected 2026-12-21:** A runtime paint, caption or scheduling failure must respect the save veto. Prove a dirty move survives failed publication during a display failure and is read back after retry. Before completion require the actual compact Brand image capability in tools/sdk_needs.json alongside the title bar stamp and verify it at the green pin. Record both Windows and WSL checks on the committed work.
+
 **Phase:** 2
 **Needs:** display-session, caption
 **Surface:** yes
@@ -497,7 +499,7 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 - [ ] Compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py` passes for each of them without `--below-title`. Cheaper substitute: the rest of the window.
 - [ ] Commit: `window: the Windows 11 title bar`
 
-**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` and the WSL command `python3 tools/check_native.py "Playing" "All notes" "Colours and lock"` both exit 0 after the commit. Verify rejection of a missing and a displaced caption and that new tests fail when their production change is reverted.
 
 ## 13. Grid
 > **Started:** 2026-12-19T23:59Z

@@ -36,3 +36,9 @@ LENS plan: findings
 HIGHEST: P1
 PLAN: gaps
 OVERALL: needs-attention
+- Planned: gap 1 in 36e3355
+- Planned: gap 2 in 36e3355
+- Planned: gap 3 in 36e3355
+- Planned: gap 4 in 36e3355
+- Planned: gap 5 in 36e3355
+- Planned: gap 6 in 36e3355
