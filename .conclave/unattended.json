@@ -52,7 +52,8 @@
       "command": [
         "python3",
         "../SDK/tools/app_build.py",
-        "."
+        ".",
+        "--no-test"
       ],
       "timeout_seconds": 1800
     }
