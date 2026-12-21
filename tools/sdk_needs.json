@@ -1,9 +1,12 @@
 {
   "caption": {
-    "what": "the Windows 11 title bar",
+    "what": "the Windows 11 title bar with a compact application picture",
     "sections": [
       "D05 T01 §27"
-    ]
+    ],
+    "symbols": {
+      "ui/controls/title_bar.h": ["icon_picture"]
+    }
   },
   "menus": {
     "what": "flyouts and menus",

@@ -34,6 +34,17 @@ class SdkReady(unittest.TestCase):
             files["todo/implementation-plan.md"] = pending
             self.assertTrue(sdk_ready.pinned_missing(NEED, pin))
 
+    def test_caption_requires_compact_brand_picture(self):
+        need = json.loads((ROOT / "tools/sdk_needs.json").read_text(encoding="utf-8"))["caption"]
+        header = "ui/controls/title_bar.h"
+        files = {"todo/implementation-plan.md": "| [x] | D05 T01 §27 | Title bar |",
+                 header: "im_icon_id icon;"}
+        self.assertEqual(sdk_ready.missing(need, files.get), [f"{header} icon_picture"])
+        files[header] += " const im_picture *icon_picture;"
+        self.assertEqual(sdk_ready.missing(need, files.get), [])
+        files["todo/implementation-plan.md"] = "| [ ] | D05 T01 §27 | Title bar |"
+        self.assertEqual(sdk_ready.missing(need, files.get), ["D05 T01 §27"])
+
     def test_recovery_requires_all_sdk_capabilities(self):
         need = {"sections": [], "symbols": {"file.h": ["observer", "full"], "window.h": ["close"]}}
         files = {"todo/implementation-plan.md": "plan", "file.h": "observer full", "window.h": "close"}
