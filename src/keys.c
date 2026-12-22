@@ -182,9 +182,10 @@ bool lock_shortcut(View *v, const im_event *e) {
         v->lock = 0;
         return false;
     }
-    if (e->mods != IM_MOD_SHIFT)
+    // Num Lock turns Shift and a keypad digit into navigation without Shift. The SDK says which key it was.
+    if (!e->physical_shift || e->mods & ~(uint32_t)IM_MOD_SHIFT)
         return false;
-    int n = e->key >= 0x61 && e->key <= 0x69 ? e->key - 0x60 : e->key - '0';
+    int n = e->keypad_digit ? e->keypad_digit : e->key - '0';
     if (n < 1 || n > 9)
         return false;
     if (!e->key_repeat && !v->pressed)

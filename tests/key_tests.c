@@ -77,7 +77,7 @@ static bool presses(int device) {
     layout(&v);
     if (!im_equal(v.place, "Tap squares to place 3") || !im_equal(v.keys[18].name, "lock"))
         return false;
-    handle(&v, &(im_event){.kind = IM_KEY_DOWN, .key = '3', .mods = IM_MOD_SHIFT});
+    handle(&v, &(im_event){.kind = IM_KEY_DOWN, .key = '3', .mods = IM_MOD_SHIFT, .physical_shift = true});
     return !v.lock;
 }
 
@@ -88,14 +88,39 @@ int key_tests(void) {
         if (!presses(device))
             return 101 + device;
     for (int n = 1; n <= 9; n++) {
-        im_event key = {.kind = IM_KEY_DOWN, .key = 0x60 + n, .mods = IM_MOD_SHIFT};
-        handle(&v, &key);
-        if (v.lock != n)
-            return 104;
-        key.key_repeat = true;
-        handle(&v, &key);
-        if (v.lock != n)
-            return 105;
+        // What Windows sends for Shift and a keypad digit: End to Page up, without Shift under Num Lock.
+        static const uint8_t navigation[] = {0, 35, 40, 34, 37, 12, 39, 36, 38, 33};
+        for (int num = 0; num < 2; num++) {
+            im_event key = {.kind = IM_KEY_DOWN,
+                            .key = navigation[n],
+                            .mods = num ? 0 : IM_MOD_SHIFT,
+                            .keypad_digit = (uint8_t)n,
+                            .physical_shift = true};
+            v.lock = 0;
+            handle(&v, &key);
+            if (v.lock != n || v.grid_keyboard)
+                return 104;
+            key.key_repeat = true;
+            handle(&v, &key);
+            if (v.lock != n)
+                return 105;
+            // The separate navigation key, the keypad without Shift and other modifiers lock nothing.
+            key.key_repeat = false;
+            key.keypad_digit = 0;
+            handle(&v, &key);
+            key.keypad_digit = (uint8_t)n;
+            key.physical_shift = false;
+            key.mods = 0;
+            handle(&v, &key);
+            key.key = 0x60 + n;
+            handle(&v, &key);
+            key.physical_shift = true;
+            key.mods = IM_MOD_SHIFT | IM_MOD_CTRL;
+            handle(&v, &key);
+            if (v.lock != n)
+                return 105;
+            v.grid_keyboard = false;
+        }
     }
     v.covered = true;
     layout(&v);
@@ -110,7 +135,7 @@ int key_tests(void) {
         if (v.remaining[8][0] != '8' - i || key_enabled(&v, DIGIT_9) != (i < 8))
             return 107;
     }
-    handle(&v, &(im_event){.kind = IM_KEY_DOWN, .key = '9', .mods = IM_MOD_SHIFT});
+    handle(&v, &(im_event){.kind = IM_KEY_DOWN, .key = '9', .mods = IM_MOD_SHIFT, .physical_shift = true});
     if (v.lock || key_enabled(&v, LOCK_CELL))
         return 108;
     game.board.selected = 9;

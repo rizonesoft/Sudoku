@@ -166,7 +166,10 @@ static bool actions(im_window *win) {
     if (other == 81)
         return false;
     int digit = g->answer[i];
-    if (!native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = '0' + digit, .mods = IM_MOD_SHIFT}) ||
+    if (!native_event(win, &(im_event){.kind = IM_KEY_DOWN,
+                                       .key = '0' + digit,
+                                       .mods = IM_MOD_SHIFT,
+                                       .physical_shift = true}) ||
         view.lock != digit || !tap_cell(win, clue) || g->cursor || !tap_cell(win, i) || g->cursor != 1 ||
         p->selected != i || p->grid[i] != digit || file.dirty || !tap_cell(win, i) || g->cursor != 1 ||
         !tap_cell(win, other) || p->grid[other] != digit || g->cursor != 2 || file.dirty)
@@ -193,7 +196,8 @@ static bool actions(im_window *win) {
     for (int n = 0; n < 3; n++)
         if (!send_button(win, DIGIT_1, true) || p->notes[i] != (n % 2 ? 0 : 2))
             return false;
-    native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = '2', .mods = IM_MOD_SHIFT});
+    native_event(win,
+                 &(im_event){.kind = IM_KEY_DOWN, .key = '2', .mods = IM_MOD_SHIFT, .physical_shift = true});
     if (view.lock != 2 || !tap_cell(win, i) || p->grid[i] || p->notes[i] != 6 || !tap_cell(win, i) ||
         p->grid[i] || p->notes[i] != 2 || file.dirty)
         return false;
