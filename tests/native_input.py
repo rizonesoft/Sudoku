@@ -133,24 +133,6 @@ def wait_for(condition, label, seconds=5):
         time.sleep(0.02)
 
 
-def put_away():
-    """Minimise every other window. The runner's own console took the front when Sudoku was minimised, sometimes only after
-    Sudoku was back, and that ended the press or the menu that was tested."""
-    user, found = ct.WinDLL("user32"), []
-
-    @ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
-    def window(handle, _):
-        style = user.GetWindowLongW(w.HWND(handle), -16)
-        if style & 0x10000000 and style & 0x20000:  # visible, with a button to minimise
-            found.append(w.HWND(handle))
-        return True
-
-    user.EnumWindows(window, 0)
-    for handle in found:
-        user.ShowWindowAsync(handle, 7)  # SW_SHOWMINNOACTIVE
-    wait_for(lambda: all(map(user.IsIconic, found)), "a window of the runner stayed")
-
-
 class Desk:
     """The real input of this desktop and the one window that receives it."""
 
@@ -280,10 +262,25 @@ class Desk:
         )
         time.sleep(0.03)
 
+    def front(self, wanted, label):
+        """Wait until the window in front is one that is wanted, and stays so for half a second."""
+        since = None
+
+        def settled():
+            nonlocal since
+            now, window = time.monotonic(), self.user.GetForegroundWindow()
+            since = (since or now) if window and wanted(window) else None
+            return since is not None and now - since > 0.5
+
+        wait_for(settled, label)
+
     def back(self, place):
-        """Return from the taskbar, as a click there does, once Windows has given the front to another."""
-        wait_for(
-            lambda: self.user.GetForegroundWindow() != self.window.value,
+        """Return from the taskbar, as a person does there once Windows has given the front to another.
+
+        Windows can do that late. When it came after the return, it ended the press or the menu that was tested.
+        """
+        self.front(
+            lambda window: window != self.window.value,
             "it kept the front while minimised",
         )
         self.user.ShowWindow(self.window, 9)  # SW_RESTORE
@@ -291,8 +288,8 @@ class Desk:
             lambda: not self.user.IsIconic(self.window) and self.place() == place,
             "it did not come back in place",
         )
-        wait_for(
-            lambda: self.user.GetForegroundWindow() == self.window.value,
+        self.front(
+            lambda window: window == self.window.value,
             "it did not come back to the front",
         )
 
@@ -561,6 +558,5 @@ if __name__ == "__main__":
     if not hosted(os.environ, os.name):
         print("REFUSED: this needs a hosted GitHub Windows runner")
         raise SystemExit(REFUSED)
-    put_away()
     with tempfile.TemporaryDirectory() as folder:
         check(sys.argv[1], Path(folder))
