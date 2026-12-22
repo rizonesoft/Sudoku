@@ -15,6 +15,7 @@ typedef struct Menus {
     im_rect box;       /* where it stands in the window, in 16.16 DIPs */
     char day[8];
     Date shown; /* the day that the entry names */
+    Date held;  /* and the one it named when the press or key on it began */
     int back;   /* the command that has the focus once all is closed, or none */
     bool (*today)(Date *);
     bool dismissed;
@@ -28,7 +29,8 @@ typedef struct Calendar {
     bool open, keyboard, held;
     int year, month; /* the page shown */
     Date today, focus, chosen;
-    int hover, pressed; /* the month buttons are 0 and 1, the 42 days follow, and -1 is none */
+    int hover, pressed; /* the month buttons are 0 and 1, the 42 days follow, and -1 is none. Another page
+                           ends the press. */
     uint32_t contact;
     im_pointer_device device;
     im_rect box;
@@ -37,8 +39,8 @@ typedef struct Question {
     im_dialog_window window;
     im_content_dialog dialog;
     const char *title, *text, *warning;
-    int sends; /* the command of Start */
-    im_fixed text_height;
+    int sends;        /* the command of Start */
+    im_rect texts[3]; /* the title, the text and the warning, in the dialog before it is scrolled */
     bool open, yes, arranged, keyboard;
     bool touched; /* a press began on it */
 } Question;

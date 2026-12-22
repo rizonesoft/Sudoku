@@ -2,12 +2,13 @@
    the answer that changes nothing. The SDK's content dialog owns the keys, the presses and
    the focus. The rectangles and the drawing are those of the design. */
 #include "window.h"
+#include <layer.h>
 #include <paragraph.h>
 #include <impossible/text.h>
 #include <impossible/win_host.h>
 
 #define DIP(x) ((x) * IM_ONE)
-enum { WIDE = 360, PAD = 24 };
+enum { WIDE = 360, PAD = 24, EDGE = 12 };
 
 bool question_shown(const View *v) { return v->question.open; }
 
@@ -25,15 +26,11 @@ static im_dialog_response answer(im_content_dialog *d, im_dialog_event event, im
     return IM_DIALOG_ALLOW;
 }
 
-static im_fixed grown(const View *v, int size) {
-    return (im_fixed)((int64_t)DIP(size) * v->text_scale / 100);
-}
-/* Lay out or, with a surface, draw wrapped text. The height is in device pixels, or -1. */
-static im_fixed wrapped(const View *v, im_surface *s, const char *text, Face face, const TextStyle *style,
-                        im_rect b, uint32_t ink) {
+im_fixed text_lines(const View *v, im_surface *s, const char *text, const TextStyle *style, im_rect b,
+                    uint32_t ink) {
     size_t n = im_length(text);
     im_para_run run = {.byte_end = (uint32_t)n,
-                       .font = &v->fonts.face[face],
+                       .font = &v->fonts.face[style->face],
                        .font_size = scaled(grown(v, style->size), v->scale),
                        .color = ink,
                        .kerning = true};
@@ -60,17 +57,18 @@ static bool place(View *v) {
     im_fixed heights[3] = {0};
     const char *texts[] = {q->title, q->text, q->warning};
     for (int i = 0; i < 3; i++) {
-        im_fixed h = !texts[i] ? 0
-                               : wrapped(v, NULL, texts[i], i ? REGULAR : SEMIBOLD,
-                                         i ? &body : &dialog_heading, line, 0);
+        im_fixed h = !texts[i] ? 0 : text_lines(v, NULL, texts[i], i ? &body : &dialog_heading, line, 0);
         if (h < 0)
             return false;
         heights[i] = (im_fixed)((int64_t)h * IM_ONE / v->scale);
     }
-    im_fixed button = grown(v, 20) + DIP(12);
+    im_fixed button = grown(v, body.line_height) + DIP(12);
     im_fixed top =
         DIP(PAD + 12 + PAD) + heights[0] + heights[1] + DIP(10) + (q->warning ? heights[2] + DIP(10) : 0);
-    im_fixed height = top + DIP(1 + 2 * PAD) + button;
+    im_fixed below = DIP(1 + 2 * PAD) + button, over = top + below - (high - DIP(2 * EDGE));
+    over = over < 0 ? 0 : over; // what does not fit is scrolled, over the buttons that stay
+    top -= over;
+    im_fixed height = top + below;
     im_dialog_measure measure = {.palette = v->palette,
                                  .scale = v->scale,
                                  .width = v->client_width,
@@ -86,14 +84,22 @@ static bool place(View *v) {
     if (y < 0)
         y = 0;
     l->bounds = (im_rect){x, y, x + width, y + height};
-    l->title = (im_rect){x + DIP(PAD), y + DIP(PAD), x + width - DIP(PAD), y + DIP(PAD) + heights[0]};
-    l->content = (im_rect){l->title.left, l->title.bottom + DIP(12), l->title.right, y + top - DIP(PAD)};
+    im_fixed at = y + DIP(PAD);
+    for (int i = 0; i < 3; i++) {
+        q->texts[i] = (im_rect){x + DIP(PAD), at, x + width - DIP(PAD), at + heights[i]};
+        at += heights[i] + DIP(i ? 10 : 12);
+    }
+    l->title = q->texts[0];
+    l->content =
+        (im_rect){x, y, x + width, y + top}; // the SDK scrolls where the wheel and a finger are in it
+    l->limit = over;
+    if (q->dialog.offset > over)
+        q->dialog.offset = over;
     l->commands = (im_rect){x, y + top, x + width, y + height};
     im_fixed half = (width - DIP(2 * PAD + 8)) / 2, by = y + top + DIP(1 + PAD);
     l->buttons[IM_DIALOG_PRIMARY] = (im_rect){x + DIP(PAD), by, x + DIP(PAD) + half, by + button};
     l->buttons[IM_DIALOG_CLOSE] =
         (im_rect){x + width - DIP(PAD) - half, by, x + width - DIP(PAD), by + button};
-    q->text_height = heights[1];
     return true;
 }
 
@@ -124,7 +130,10 @@ bool question_open(View *v, Command sends, const char *title, const char *text) 
     q->open = true;
     return true;
 }
-void question_warn(View *v, const char *warning) { v->question.warning = warning; }
+void question_warn(View *v, const char *warning) {
+    v->question.warning = warning;
+    v->question.dialog.offset = INT32_MAX; // its line is the last: the next drawing scrolls down to it
+}
 /* The focus was never taken from where it was. Its ring is there for the keyboard only. */
 static void closed(View *v) {
     v->keyboard = v->question.keyboard;
@@ -135,6 +144,13 @@ void question_close(View *v) {
         return;
     im_content_dialog_hide(&v->question.dialog);
     closed(v);
+}
+/* End, Home, Up and Down. The SDK has the wheel, the finger and the Page keys. */
+static void scroll(Question *q, int key) {
+    im_fixed to = q->dialog.offset + (key == 0x26 ? -DIP(40) : key == 0x28 ? DIP(40) : 0);
+    im_fixed limit = q->dialog.layout.limit;
+    to = key == 0x23 ? limit : key == 0x24 || to < 0 ? 0 : to;
+    q->dialog.offset = to > limit ? limit : to;
 }
 /* An open question takes every key and press. */
 bool question_event(View *v, const im_event *e, Command *out) {
@@ -157,6 +173,8 @@ bool question_event(View *v, const im_event *e, Command *out) {
         q->keyboard = false;
     }
     in.dev_y -= scaled(DIP(TITLE_HEIGHT), v->scale);
+    if (in.kind == IM_INPUT_KEY_DOWN && in.key >= 0x23 && in.key <= 0x28)
+        scroll(q, in.key);
     // A key that is held since before the question, or since a start that failed, answers nothing.
     if (!(in.kind == IM_INPUT_KEY_DOWN && (in.key == 13 || in.key == 32) && e->key_repeat))
         im_content_dialog_input(&q->dialog, &in, false);
@@ -184,6 +202,12 @@ int question_elements(const View *v, Element *out) {
         (r).left, (r).top + down, (r).right, (r).bottom + down                                               \
     }
     int n = 0;
+    im_rect texts[3];
+    for (int i = 0; i < 3; i++) {
+        texts[i] = q->texts[i];
+        texts[i].top -= q->dialog.offset;
+        texts[i].bottom -= q->dialog.offset;
+    }
     out[n++] = (Element){
         .name = "smoke", .ink = PRIMARY, .box = {0, down, v->client_width, v->client_height}, .fill = SMOKE};
     out[n++] = (Element){.name = "dlg", .ink = PRIMARY, .box = AT(l->bounds), .radius = 8, .fill = BASE};
@@ -192,19 +216,23 @@ int question_elements(const View *v, Element *out) {
     out[n++] = (Element){.name = "top", .ink = PRIMARY, .box = top, .fill = DIALOG_TOP};
     out[n++] = (Element){.name = q->title,
                          .ink = PRIMARY,
-                         .box = AT(l->title),
-                         .size = 20,
-                         .face = SEMIBOLD,
+                         .box = AT(texts[0]),
+                         .size = dialog_heading.size,
+                         .face = dialog_heading.face,
                          .fill = ROLE_COUNT};
-    im_rect text = AT(l->content);
-    im_rect warning = text;
-    text.bottom = text.top + q->text_height;
-    warning.top = text.bottom + DIP(10);
-    out[n++] = (Element){
-        .name = q->text, .ink = PRIMARY, .box = text, .size = 14, .fill = ROLE_COUNT, .face = REGULAR};
+    out[n++] = (Element){.name = q->text,
+                         .ink = PRIMARY,
+                         .box = AT(texts[1]),
+                         .size = body.size,
+                         .fill = ROLE_COUNT,
+                         .face = REGULAR};
     if (q->warning)
-        out[n++] = (Element){
-            .name = q->warning, .ink = WARN, .box = warning, .size = 14, .fill = ROLE_COUNT, .face = REGULAR};
+        out[n++] = (Element){.name = q->warning,
+                             .ink = WARN,
+                             .box = AT(texts[2]),
+                             .size = body.size,
+                             .fill = ROLE_COUNT,
+                             .face = REGULAR};
     out[n++] = (Element){.name = "Start",
                          .box = AT(l->buttons[IM_DIALOG_PRIMARY]),
                          .size = 14,
@@ -246,15 +274,32 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
     line.top = line.bottom;
     line.bottom += edge;
     im_fill_argb(s, line, (im_radii){0}, style->colour[CARD_STROKE]);
-    for (int i = 3; i < n; i++) {
+    if (!im_layer_push_clip_rect(s->layers, device_box(parts[2].box, s->scale)))
+        return false;
+    int words = 3;
+    bool drawn = true;
+    for (; !parts[words].button && drawn; words++) {
+        const Element *e = &parts[words];
+        drawn = text_lines(v, s, e->name, words == 3 ? &dialog_heading : &body, device_box(e->box, s->scale),
+                           style->colour[e->ink]) >= 0;
+    }
+    im_layer_pop_clip(s->layers);
+    if (!drawn)
+        return false;
+    const im_dialog_layout *l = &q->dialog.layout;
+    if (l->limit) { // how far the words are scrolled
+        im_fixed high = l->content.bottom - l->content.top - DIP(16);
+        im_fixed thumb = (im_fixed)((int64_t)high * high / (high + l->limit));
+        im_fixed at =
+            parts[2].box.top + DIP(8) + (im_fixed)((int64_t)(high - thumb) * q->dialog.offset / l->limit);
+        im_rect bar = device_box(
+            (im_rect){l->content.right - DIP(9), at, l->content.right - DIP(6), at + thumb}, s->scale);
+        im_fixed round = 3 * s->scale / 2;
+        im_fill_argb(s, bar, (im_radii){round, round, round, round}, style->colour[SECONDARY]);
+    }
+    for (int i = words; i < n; i++) {
         const Element *e = &parts[i];
         im_rect b = device_box(e->box, s->scale);
-        if (!e->button) {
-            if (wrapped(v, s, e->name, e->face, e->size == 20 ? &dialog_heading : &body, b,
-                        style->colour[e->ink]) < 0)
-                return false;
-            continue;
-        }
         im_dialog_button which = e->button == SAY_NEXT ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE;
         const im_content_dialog *d = &q->dialog;
         bool held = (d->captured && d->pressed == which && d->hover == which) ||

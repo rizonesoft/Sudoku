@@ -97,10 +97,6 @@ static bool act(im_menu *menu, im_menu_action action, size_t index, void *ctx) {
     return action != IM_MENU_EXPAND;
 }
 
-/* The page's text sizes follow Windows' text size here, and the rows grow with them. */
-static im_fixed grown(const View *v, int size) {
-    return (im_fixed)((int64_t)DIP(size) * v->text_scale / 100);
-}
 static im_fixed width(const View *v, const char *s, int size) {
     im_fixed w = 0;
     for (; s && *s; s += utf8_length(s))
@@ -109,15 +105,18 @@ static im_fixed width(const View *v, const char *s, int size) {
 }
 /* 7 before the symbol of 16 in its column of 24, 6 between the columns and 11 after the hint. */
 enum { EDGE = 4, SYMBOL = 11, TEXT = 41, GAP = 6, END = 15 };
-static void place(View *v, bool touch) {
+/* Words that are too wide for the window go on to a new line, and a hint that has no room beside them stands
+   under them. False when the lines cannot be laid out. */
+static bool place(View *v, bool touch) {
     Menus *m = &v->menus;
-    im_fixed h = grown(v, 20) + DIP(12), w = DIP(170), y = DIP(6), room = v->client_width - DIP(2 * EDGE);
+    im_fixed one = grown(v, body.line_height), h = one + DIP(12), w = DIP(170), y = DIP(6),
+             room = v->client_width - DIP(2 * EDGE);
     if (h < DIP(touch ? IM_TOUCH_MIN_DIP : 32))
         h = DIP(touch ? IM_TOUCH_MIN_DIP : 32);
     im_fixed hints[MENU_ROWS];
     for (size_t i = 0; i < m->menu.count; i++) {
-        hints[i] = width(v, m->items[i].hint, 12);
-        im_fixed row = DIP(TEXT + END + GAP) + width(v, m->items[i].label, 14) + hints[i];
+        hints[i] = width(v, m->items[i].hint, small.size);
+        im_fixed row = DIP(TEXT + END + GAP) + width(v, m->items[i].label, body.size) + hints[i];
         if (m->items[i].kind != IM_MENU_SEPARATOR && row > w)
             w = row;
     }
@@ -132,12 +131,24 @@ static void place(View *v, bool touch) {
             y += DIP(7);
             continue;
         }
-        im_fixed mid = y + h / 2, tall = grown(v, 20), end = w - DIP(END);
-        r->bounds = r->primary = (im_rect){DIP(EDGE), y, w - DIP(EDGE), y + h};
+        im_fixed end = w - DIP(END), name = width(v, m->items[i].label, body.size), tall = one;
+        bool under = hints[i] && DIP(TEXT + GAP) + name + hints[i] > end;
+        im_fixed hint = under ? grown(v, small.line_height) : 0;
+        if (DIP(TEXT) + name > end) {
+            im_rect line = {0, 0, scaled(end - DIP(TEXT), v->scale), 0};
+            im_fixed lines = text_lines(v, NULL, m->items[i].label, &body, line, 0);
+            if (lines < 0)
+                return false;
+            tall = (im_fixed)((int64_t)lines * IM_ONE / v->scale);
+        }
+        im_fixed high = tall + hint + DIP(12) > h ? tall + hint + DIP(12) : h;
+        im_fixed mid = y + high / 2, top = mid - (tall + hint) / 2;
+        r->bounds = r->primary = (im_rect){DIP(EDGE), y, w - DIP(EDGE), y + high};
         r->icon = (im_rect){DIP(SYMBOL), mid - DIP(8), DIP(SYMBOL + 16), mid + DIP(8)};
-        r->hint = (im_rect){end - hints[i], mid - tall / 2, end, mid + tall / 2};
-        r->label = (im_rect){DIP(TEXT), mid - tall / 2, r->hint.left - DIP(GAP), mid + tall / 2};
-        y += h + DIP(2);
+        r->hint = under ? (im_rect){DIP(TEXT), top + tall, DIP(TEXT) + hints[i], top + tall + hint}
+                        : (im_rect){end - hints[i], top, end, top + tall};
+        r->label = (im_rect){DIP(TEXT), top, under ? end : r->hint.left - DIP(GAP), top + tall};
+        y += high + DIP(2);
     }
     im_fixed extent = y + DIP(4), tall = v->client_height - DIP(12);
     if (tall > extent)
@@ -158,6 +169,21 @@ static void place(View *v, bool touch) {
     m->box = (im_rect){left, top, left + w, top + tall};
     m->menu.layout = (im_menu_layout){
         .width = w, .height = tall, .extent = extent, .viewport = {0, DIP(EDGE), w, tall - DIP(EDGE)}};
+    return true;
+}
+/* The keyboard is on this row, and the row is in sight beside the arrows at the ends. */
+void menu_focus(View *v, size_t row) {
+    im_menu *m = &v->menus.menu;
+    im_rect r = v->menus.rows[row].bounds, view = m->layout.viewport;
+    im_fixed last = m->layout.extent - m->layout.height;
+    m->focus = row;
+    m->keyboard = true;
+    if (r.bottom - m->offset > view.bottom - DIP(16))
+        m->offset = r.bottom - view.bottom + DIP(16);
+    if (r.top - m->offset < view.top + DIP(16))
+        m->offset = r.top - view.top - DIP(16);
+    m->offset = m->offset > last ? last : m->offset;
+    m->offset = m->offset < 0 ? 0 : m->offset;
 }
 
 bool menu_open(View *v, Command owner, bool touch, bool keyboard) {
@@ -177,6 +203,10 @@ bool menu_open(View *v, Command owner, bool touch, bool keyboard) {
     if (!im_menu_show(&m->menu, &options, m->items, count, m->rows, act, m))
         return false;
     m->owner = owner;
+    if (!place(v, touch)) {
+        im_menu_close(&m->menu);
+        return false;
+    }
     m->chosen = -1;
     m->dismissed = false;
     m->menu.keyboard = keyboard;
@@ -186,7 +216,6 @@ bool menu_open(View *v, Command owner, bool touch, bool keyboard) {
     v->focus = owner;
     v->hover = NONE;
     v->hovered_cell = -1;
-    place(v, touch);
     return true;
 }
 void menu_close(View *v) {
@@ -207,8 +236,7 @@ static Command choose(View *v, bool date) {
     Command c = m->sends[i];
     m->chosen = -1;
     if (c == PICK_DAY) { // the date may have gone, or be another than the one that was pressed
-        uint32_t was = ordinal(m->shown);
-        if (!day_entry(v, i) || (!date && ordinal(m->shown) != was)) {
+        if (!day_entry(v, i) || (!date && ordinal(m->shown) != ordinal(m->held))) {
             im_menu_restore_selection(&m->menu);
             return NONE;
         }
@@ -230,6 +258,8 @@ static Command keys(View *v, const im_input_event *in) {
         }
         return menu_open(v, m->owner == MORE ? DIFFICULTY : MORE, false, true) ? NONE : MENU_FAILED;
     }
+    if (in->kind == IM_INPUT_KEY_DOWN && !in->key_repeat)
+        m->held = m->shown;
     im_menu_input(&m->menu, in, v->scale);
     if (m->chosen >= 0)
         return choose(v, false);
@@ -254,11 +284,15 @@ static Command pointer(View *v, const im_event *e, im_input_event *in) {
         m->device = in->device;
         return NONE;
     }
+    if (down && !m->menu.captured)
+        m->held = m->shown;
     im_menu_input(&m->menu, in, v->scale);
     if (m->chosen < 0)
         return NONE;
     im_rect date = m->rows[m->chosen].hint;
-    return choose(v, m->sends[m->chosen] == PICK_DAY && x >= date.left - DIP(GAP));
+    bool beside = date.top < m->rows[m->chosen].label.bottom;
+    return choose(v, m->sends[m->chosen] == PICK_DAY && x >= date.left - DIP(GAP) &&
+                         (beside || y + m->menu.offset >= date.top));
 }
 
 /* Alt alone gives the two buttons the focus and takes it away, as in Windows' own menus. */
@@ -310,9 +344,10 @@ bool menu_event(View *v, const im_event *e, Command *out) {
     im_input_event in;
     bool known = im_win_event_to_menu_input(e, &in);
     in.timestamp_ms = v->now_ms;
-    bool points = known && (in.kind <= IM_INPUT_POINTER_WHEEL || in.kind == IM_INPUT_SECONDARY_DOWN ||
+    bool left = known && in.kind == IM_INPUT_POINTER_LEAVE;
+    bool points = known && (left || in.kind <= IM_INPUT_POINTER_WHEEL || in.kind == IM_INPUT_SECONDARY_DOWN ||
                             in.kind == IM_INPUT_SECONDARY_UP);
-    if (m->swallow && points && in.device == m->device && e->pointer_id == m->contact) {
+    if (m->swallow && points && !left && in.device == m->device && e->pointer_id == m->contact) {
         if (in.kind != IM_INPUT_POINTER_MOVE)
             m->swallow = false;
         if (in.kind != IM_INPUT_POINTER_DOWN && in.kind != IM_INPUT_SECONDARY_DOWN)
@@ -375,15 +410,15 @@ int menu_elements(const View *v, Element *out) {
                                  .fill = ROLE_COUNT};
         out[n++] = (Element){.name = item->label,
                              .box = moved(r->label, x, y),
-                             .size = 14,
-                             .face = REGULAR,
+                             .size = body.size,
+                             .face = body.face,
                              .ink = ink,
                              .fill = ROLE_COUNT};
         if (item->hint && *item->hint)
             out[n++] = (Element){.name = item->hint,
                                  .box = moved(r->hint, x, y),
-                                 .size = 12,
-                                 .face = REGULAR,
+                                 .size = small.size,
+                                 .face = small.face,
                                  .ink = item->disabled ? DISABLED : SECONDARY,
                                  .fill = ROLE_COUNT};
     }
@@ -437,7 +472,8 @@ bool menu_draw(View *v, im_surface *s, const Style *style) {
     if (!menu_shown(v))
         return !v->calendar.open || calendar_draw(v, s, style);
     im_menu_tick(&m->menu, m->menu.generation, v->now_ms);
-    place(v, m->menu.options.touch);
+    if (!place(v, m->menu.options.touch))
+        return false;
     im_fixed limit = m->menu.layout.extent - m->menu.layout.height;
     if (m->menu.offset > limit)
         m->menu.offset = limit;
@@ -480,6 +516,8 @@ bool menu_draw(View *v, im_surface *s, const Style *style) {
             ok = im_icon_draw_grid(&pixel, v->allocator, e->icon, IM_ICON_REGULAR, IM_ICON_GRID_20,
                                    device_box(e->box, s->scale), style->colour[e->ink], style->colour[CYAN],
                                    false);
+        else if (e->size == body.size && e->box.bottom - e->box.top > grown(v, body.line_height))
+            ok = text_lines(v, s, e->name, &body, device_box(e->box, s->scale), style->colour[e->ink]) >= 0;
         else if (e->size)
             ok = element_text(v, s, e, grown(v, e->size), style->colour[e->ink]);
     }

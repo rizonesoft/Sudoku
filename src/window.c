@@ -64,6 +64,7 @@ im_fixed text_step(const im_font *font, const char *p, im_fixed size, bool tabul
     }
     return dx;
 }
+im_fixed grown(const View *v, int size) { return (im_fixed)((int64_t)PX(size) * v->text_scale / 100); }
 im_fixed text_width(View *v, const char *s, Face face, int size) {
     im_fixed w = 0;
     while (*s)

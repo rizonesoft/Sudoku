@@ -788,6 +788,341 @@ static bool question(void) {
     return true;
 }
 
+/* What is under a press is what it was for: another day in its place sends nothing. */
+static bool pressed_day(void) {
+    Command c;
+    for (int device = 0; device < 3; device++)
+        for (int back = 0; back < 2; back++) { // another page by key, and by a clock that was set back
+            if (!reset() || !open_days(device))
+                return false;
+            im_rect r = calendar_box(&v.calendar, 2 + 10);
+            im_event e = contact(device, r.left + DIP(20), r.top + DIP(20), true);
+            window_event(&v, &e, &c);
+            if (c || v.calendar.pressed != 2 + 10)
+                return false;
+            if (back) {
+                now = (Date){2026, 11, 30};
+                refresh();
+            } else if (key(0x21))
+                return false;
+            e = contact(device, r.left + DIP(20), r.top + DIP(20), false);
+            window_event(&v, &e, &c);
+            if (c || !v.calendar.open || v.calendar.month != 11 || press(device, r) != PICK_DAY ||
+                ordinal(v.picked_day) != ordinal((Date){2026, 11, 5}))
+                return false;
+        }
+    for (int way = 0; way < 5; way++) { // the menu's entry, drawn again at midnight while it is held
+        if (!reset() || !menu_open(&v, DIFFICULTY, false, way > 2))
+            return false;
+        while (way > 2 && v.menus.menu.focus != 6)
+            key(DOWN);
+        im_rect r = shown(6, false);
+        im_event e = contact(way, r.left + DIP(60), r.top + DIP(10), true);
+        if (way > 2)
+            e = (im_event){.kind = IM_KEY_DOWN, .key = way == 3 ? 13 : 32};
+        window_event(&v, &e, &c);
+        now = (Date){2026, 12, 18};
+        refresh();
+        if (way > 2) { // a repeat is no new press
+            e.key_repeat = true;
+            window_event(&v, &e, &c);
+            e = (im_event){.kind = IM_KEY_UP, .key = e.key};
+        } else
+            e = contact(way, r.left + DIP(60), r.top + DIP(10), false);
+        window_event(&v, &e, &c);
+        if (c || !menu_shown(&v) || !im_equal(v.menus.day, "18 Dec") ||
+            (way > 2 ? key(e.key) : press(way, r)) != PICK_DAY || ordinal(v.picked_day) != ordinal(now))
+            return false;
+    }
+    return true;
+}
+/* The pointer goes out of the window. */
+static bool leaves(void) {
+    Command c;
+    const im_event gone = {.kind = IM_POINTER_LEAVE, .pointer_kind = IM_POINTER_KIND_MOUSE};
+    if (!reset())
+        return false;
+    v.text_scale = 200;
+    v.client_height = DIP(240);
+    if (!menu_open(&v, MORE, false, false))
+        return false;
+    im_rect b = v.menus.box;
+    im_event over = contact(0, b.left + DIP(60), b.bottom - DIP(8), false);
+    over.kind = IM_POINTER_MOVE;
+    over.mouse_button = 0;
+    window_event(&v, &over, &c);
+    if (!menu_frame(&v))
+        return false;
+    window_event(&v, &gone, &c);
+    if (c || menu_frame(&v) || !menu_shown(&v))
+        return false;
+    over.y -= 60;
+    window_event(&v, &over, &c);
+    if (v.menus.menu.hover == SIZE_MAX)
+        return false;
+    window_event(&v, &gone, &c);
+    if (c || v.menus.menu.hover != SIZE_MAX)
+        return false;
+    if (!reset() || !open_days(0))
+        return false;
+    b = calendar_box(&v.calendar, 2 + 10);
+    over.x = (b.left + DIP(20)) / IM_ONE;
+    over.y = (b.top + DIP(20)) / IM_ONE;
+    window_event(&v, &over, &c);
+    if (v.calendar.hover != 2 + 10)
+        return false;
+    window_event(&v, &gone, &c);
+    if (c || v.calendar.hover != -1 || !v.calendar.open)
+        return false;
+    // The press that closed a menu is still that press when the pointer has been outside.
+    if (!reset() || !menu_open(&v, DIFFICULTY, false, false))
+        return false;
+    b = button_box(MORE);
+    im_event e = contact(0, b.left + DIP(10), b.top + DIP(10), true);
+    window_event(&v, &e, &c);
+    window_event(&v, &gone, &c);
+    if (c || menu_shown(&v) || !v.menus.swallow)
+        return false;
+    e = contact(0, b.left + DIP(10), b.top + DIP(10), false);
+    window_event(&v, &e, &c);
+    return !c && !v.menus.swallow && !menu_shown(&v);
+}
+
+static im_fixed measured(const char *s, size_t n, Face face, int size) {
+    im_fixed w = 0;
+    for (const char *p = s; p < s + n; p += utf8_length(p))
+        w += text_step(&v.fonts.face[face], p, DIP(size) * v.text_scale / 100, false);
+    return w;
+}
+/* The lines that `s` takes in `room`, or 100 when a word is wider than it. */
+static int lines_in(const char *s, im_fixed room, int size) {
+    int lines = 1;
+    im_fixed x = 0, space = measured(" ", 1, REGULAR, size);
+    while (*s) {
+        size_t n = 0;
+        while (s[n] && s[n] != ' ')
+            n++;
+        im_fixed w = measured(s, n, REGULAR, size);
+        if (w > room + DIP(1))
+            return 100;
+        if (x && x + space + w > room + DIP(1)) {
+            lines++;
+            x = 0;
+        }
+        x += (x ? space : 0) + w;
+        s += n + (s[n] == ' ');
+    }
+    return lines;
+}
+/* The words themselves have room in every window, at every text size of Windows. */
+static bool words(void) {
+    static const int sizes[] = {100, 125, 150, 200, 225}, wide[] = {320, 450, 900};
+    for (int k = 0; k < 5 * 3 * 2 * 2; k++) {
+        if (!reset())
+            return false;
+        v.text_scale = sizes[k % 5];
+        v.client_width = DIP(wide[k / 5 % 3]);
+        layout(&v);
+        if (!menu_open(&v, k / 15 % 2 ? MORE : DIFFICULTY, k / 30, false))
+            return false;
+        im_fixed foot = 0, w = v.menus.box.right - v.menus.box.left;
+        if (v.menus.box.left < DIP(4) || v.menus.box.right > v.client_width - DIP(4))
+            return false;
+        for (size_t i = 0; i < v.menus.menu.count; i++) {
+            const im_menu_row *r = &v.menus.rows[i];
+            const im_menu_item *item = &v.menus.items[i];
+            if (r->bounds.top < foot)
+                return false;
+            foot = r->bounds.bottom;
+            if (!item->label)
+                continue;
+            im_fixed line = DIP(20) * v.text_scale / 100, high = r->label.bottom - r->label.top;
+            if (r->label.right > w - DIP(8) || r->label.top < r->bounds.top || r->label.bottom > foot ||
+                lines_in(item->label, r->label.right - r->label.left, 14) * line > high + DIP(1))
+                return false;
+            if (!item->hint || !*item->hint)
+                continue;
+            if (lines_in(item->hint, r->hint.right - r->hint.left + DIP(1), 12) != 1 ||
+                r->hint.right > w - DIP(8) || r->hint.top < r->bounds.top || r->hint.bottom > foot ||
+                (r->hint.left < r->label.right && r->hint.top < r->label.bottom))
+                return false;
+        }
+    }
+    // The date has its own place there too, and the rest of its entry starts the puzzle.
+    for (int date = 0; date < 2; date++) {
+        if (!reset())
+            return false;
+        v.text_scale = 225;
+        v.client_width = DIP(320);
+        layout(&v);
+        if (!menu_open(&v, DIFFICULTY, false, false))
+            return false;
+        im_rect r = shown(6, true), whole = shown(6, false);
+        if (r.top <= whole.top + DIP(20))
+            return false;
+        if (!date)
+            r = (im_rect){r.left, whole.top, r.right, whole.top + DIP(20)};
+        if (press(0, r) != (date ? NONE : PICK_DAY) || v.calendar.open != date)
+            return false;
+    }
+    return true;
+}
+/* Back from the calendar, the entry that has the focus is in sight. */
+static bool entry_in_sight(void) {
+    if (!reset())
+        return false;
+    v.text_scale = 200;
+    v.client_height = DIP(240);
+    if (!open_days(3) || key(SHUT) || v.menus.menu.focus != 6)
+        return false;
+    im_rect r = shown(6, false);
+    return r.top >= v.menus.box.top && r.bottom <= v.menus.box.bottom;
+}
+/* The calendar with large text in the smallest window, also when the window becomes that small under it. */
+static bool calendar_fits(void) {
+    static uint32_t frames[2][450 * 656];
+    im_appearance system;
+    Style style;
+    im_appearance_defaults(&system);
+    appearance(&style, &system, USE_DARK);
+    im_surface s = {.pixels = frames[0], .stride = 450, .width = 450, .height = 656, .scale = IM_ONE};
+    if (!reset() || !open_days(0) || !render(&v, &s, &style, true, false))
+        return false;
+    im_rect twelfth = calendar_box(&v.calendar, 2 + 12);
+    v.text_scale = 225;
+    s.pixels = frames[1];
+    if (!render(&v, &s, &style, true, false))
+        return false;
+    int grew = 0; // the number of the 13th fills more of its square
+    for (int i = 0; i < 2; i++)
+        for (int y = twelfth.top / IM_ONE; y < twelfth.bottom / IM_ONE; y++)
+            for (int x = twelfth.left / IM_ONE; x < twelfth.right / IM_ONE; x++)
+                if (frames[i][y * 450 + x] != frames[i][(twelfth.top / IM_ONE) * 450 + twelfth.left / IM_ONE])
+                    grew += i ? 1 : -2;
+    if (grew <= 0)
+        return false;
+    v.client_width = v.client_height = DIP(320);
+    s.width = s.height = 320;
+    if (!render(&v, &s, &style, true, false))
+        return false;
+    for (int part = 0; part < 44; part++) {
+        im_rect r = calendar_box(&v.calendar, part);
+        if (r.left < DIP(4) || r.top < DIP(4) || r.right > DIP(316) || r.bottom > DIP(316) ||
+            r.bottom - r.top < DIP(32))
+            return false;
+    }
+    if (press(0, calendar_box(&v.calendar, 2 + 10)) != PICK_DAY ||
+        ordinal(v.picked_day) != ordinal((Date){2026, 12, 10}))
+        return false;
+    // The longest month ends before its buttons, and no name of a day touches the next.
+    now = (Date){2026, 9, 17};
+    if (!menu_open(&v, DIFFICULTY, false, false) || !calendar_open(&v) ||
+        !render(&v, &s, &style, true, false))
+        return false;
+    int x = v.calendar.box.left / IM_ONE, y = v.calendar.box.top / IM_ONE;
+    const uint32_t *flat = frames[1];
+    uint32_t ground = flat[(y + 40) * 450 + x + 208];
+    for (int row = y + 8; row < y + 44; row++)
+        for (int i = x + 200; i < x + 214; i++)
+            if (flat[row * 450 + i] != ground)
+                return false;
+    for (int row = y + 50; row < y + 78; row++)
+        for (int day = 1; day < 7; day++)
+            if (flat[row * 450 + x + 8 + 40 * day] != ground)
+                return false;
+    return true;
+}
+/* The question with large text in the smallest window: both answers in sight, and all of its words by
+   wheel, finger and key. */
+static bool question_fits(void) {
+    static uint32_t frame[320 * 320], first[320 * 320];
+    im_appearance system;
+    Style style;
+    im_appearance_defaults(&system);
+    appearance(&style, &system, USE_DARK);
+    im_surface s = {.pixels = frame, .stride = 320, .width = 320, .height = 320, .scale = IM_ONE};
+    Command c;
+    for (int way = 0; way < 4; way++) { // wheel, touch, Page Down, End
+        if (!reset())
+            return false;
+        v.text_scale = 225;
+        v.client_width = v.client_height = DIP(320);
+        if (!question_open(&v, START_AGAIN, "Start this puzzle again?",
+                           "This clears your entries, notes and time."))
+            return false;
+        if (!render(&v, &s, &style, true, false))
+            return false;
+        memcpy(first, frame, sizeof frame);
+        im_rect yes = answer_box(IM_DIALOG_PRIMARY), no = answer_box(IM_DIALOG_CLOSE);
+        if (yes.top < DIP(TITLE_HEIGHT) || yes.bottom > DIP(320) || no.bottom > DIP(320) ||
+            yes.right > no.left)
+            return false;
+        Element parts[QUESTION_NODES];
+        int n = question_elements(&v, parts);
+        if (n != 7 || parts[3].box.top < DIP(TITLE_HEIGHT) || parts[4].box.bottom <= yes.top)
+            return false; // the end is not in sight at first
+        for (int i = 0; i < 12; i++) {
+            if (!way)
+                window_event(&v, &(im_event){.kind = IM_POINTER_WHEEL, .dy = -120, .x = 160, .y = 80}, &c);
+            else if (way == 1) {
+                im_event e = contact(1, DIP(160), DIP(150), true);
+                window_event(&v, &e, &c);
+                e.kind = IM_TOUCH_MOVE;
+                e.y = 70;
+                window_event(&v, &e, &c);
+                e.kind = IM_TOUCH_UP;
+                window_event(&v, &e, &c);
+            } else
+                c = key(way == 2 ? 0x22 : 0x23);
+            if (c || !question_shown(&v))
+                return false;
+        }
+        if (!render(&v, &s, &style, true, false))
+            return false;
+        question_elements(&v, parts);
+        im_rect still = answer_box(IM_DIALOG_PRIMARY);
+        if (parts[4].box.bottom > yes.top || parts[4].box.top < DIP(TITLE_HEIGHT) ||
+            memcmp(&still, &yes, sizeof yes) || !memcmp(first, frame, sizeof frame))
+            return false;
+        // Words that are scrolled away lie over nothing else.
+        for (int y = no.top / IM_ONE; way < 2 && y < no.bottom / IM_ONE; y++) // a key brings the ring
+            if (memcmp(first + y * 320, frame + y * 320, 320 * 4))
+                return false;
+        if (press(way ? 1 : 0, still) != START_AGAIN || key(0x24) || !render(&v, &s, &style, true, false) ||
+            memcmp(first + 40 * 320, frame + 40 * 320, 320 * 100 * 4))
+            return false;
+        // A start that failed says so in sight.
+        question_warn(&v, "This could not be saved. Try again.");
+        if (!render(&v, &s, &style, true, false))
+            return false;
+        n = question_elements(&v, parts);
+        yes = answer_box(IM_DIALOG_PRIMARY);
+        if (n != 8 || parts[5].ink != WARN || parts[5].box.bottom > yes.top ||
+            parts[5].box.top < DIP(TITLE_HEIGHT) || yes.bottom > DIP(320))
+            return false;
+        question_close(&v);
+    }
+    return true;
+}
+static bool lone_shadow(im_surface *s, const Style *style, void *context) {
+    (void)style;
+    (void)context;
+    shadow_draw(s, (im_rect){DIP(60), DIP(60), DIP(140), DIP(140)}, DIP(8), DIP(8), DIP(8), 0xff000000);
+    return true;
+}
+/* A shadow is not worked out where what casts it lies. */
+static bool under_the_flyout(void) {
+    static uint32_t pixels[200 * 200];
+    im_appearance system;
+    Style style;
+    im_appearance_defaults(&system);
+    appearance(&style, &system, USE_LIGHT);
+    im_surface s = {.pixels = pixels, .stride = 200, .width = 200, .height = 200, .scale = IM_ONE};
+    return surface_foreground(&s, &style, v.allocator, lone_shadow, NULL) && !pixels[100 * 200 + 100] &&
+           !pixels[62 * 200 + 100] && !pixels[100 * 200 + 61] && pixels[61 * 200 + 61] &&
+           pixels[100 * 200 + 57] && pixels[145 * 200 + 100];
+}
+
 /* A row at rest, under the pointer, held, off and with the ring of the keyboard, each drawn as such. */
 static bool rows_drawn(void) {
     static uint32_t frames[6][450 * 656];
@@ -938,20 +1273,27 @@ int menu_tests(void) {
     if (!view_init(&v, &game))
         return 150;
     v.menus.today = today;
-    int code = !drawn_as_designed() ? 151
-               : !sends()           ? 152
-               : !states()          ? 153
-               : !closes()          ? 154
-               : !walks()           ? 147
-               : !clocks()          ? 146
-               : !days()            ? 155
-               : !calendar()        ? 156
-               : !scrolls()         ? 157
-               : !question()        ? 158
-               : !rows_drawn()      ? 145
-               : !one_focus()       ? 148
-               : !failures()        ? 159
-                                    : 0;
+    int code = !drawn_as_designed()  ? 151
+               : !sends()            ? 152
+               : !states()           ? 153
+               : !closes()           ? 154
+               : !walks()            ? 147
+               : !clocks()           ? 146
+               : !days()             ? 155
+               : !calendar()         ? 156
+               : !scrolls()          ? 157
+               : !question()         ? 158
+               : !rows_drawn()       ? 145
+               : !one_focus()        ? 148
+               : !pressed_day()      ? 160
+               : !leaves()           ? 161
+               : !words()            ? 162
+               : !entry_in_sight()   ? 163
+               : !calendar_fits()    ? 164
+               : !question_fits()    ? 165
+               : !under_the_flyout() ? 166
+               : !failures()         ? 159
+                                     : 0;
     view_release(&v);
     return code;
 }

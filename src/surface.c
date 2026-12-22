@@ -75,14 +75,21 @@ static int64_t near(int64_t x, im_fixed sigma) {
 void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_fixed sigma, uint32_t argb) {
     if (!s->layers || sigma < IM_ONE)
         return;
+    im_rect over = box; // it lies on its own shadow, which nobody sees there
     box.top += drop;
     box.bottom += drop;
     int reach = 3 * sigma / IM_ONE + 1;
     // A round corner lacks 0.2146 of its square, whose middle lies 0.2234 of the radius from both sides.
     int64_t lack = (int64_t)radius * radius / IM_ONE * 14064 / IM_ONE;
     im_fixed in = (im_fixed)((int64_t)radius * 14641 / IM_ONE);
-    for (int y = box.top / IM_ONE - reach; y < box.bottom / IM_ONE + reach; y++)
+    for (int y = box.top / IM_ONE - reach; y < box.bottom / IM_ONE + reach; y++) {
+        im_fixed round =
+            y < (over.top + radius) / IM_ONE + 1 || y >= (over.bottom - radius) / IM_ONE ? radius : 0;
+        bool covers = y > over.top / IM_ONE && y < over.bottom / IM_ONE;
+        int from = (over.left + round) / IM_ONE + 1, to = covers ? (over.right - round) / IM_ONE : from;
         for (int x = box.left / IM_ONE - reach; x < box.right / IM_ONE + reach; x++) {
+            if (x == from && to > from)
+                x = to;
             if (x < 0 || y < 0 || x >= s->width || y >= s->height)
                 continue;
             int64_t cx = (int64_t)x * IM_ONE + IM_ONE / 2, cy = (int64_t)y * IM_ONE + IM_ONE / 2;
@@ -96,4 +103,5 @@ void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_
             if (cover > 0)
                 im_layer_blend_pixel(s->layers, x, y, argb, (uint32_t)cover);
         }
+    }
 }

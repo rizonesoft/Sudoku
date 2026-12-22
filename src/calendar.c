@@ -3,7 +3,17 @@
 #include <impossible/text.h>
 
 #define DIP(x) ((x) * IM_ONE)
-enum { WIDTH = 296, HEIGHT = 326, BACK = 0, ON = 1, FIRST = 2, CELLS = FIRST + 42 };
+enum {
+    WIDTH = 296,
+    HEAD = 78,
+    ROW = 40,
+    LEAST = 32,
+    HEIGHT = HEAD + 6 * ROW + 8,
+    BACK = 0,
+    ON = 1,
+    FIRST = 2,
+    CELLS = FIRST + 42
+};
 static const char *const month_names[] = {"January",   "February", "March",    "April",
                                           "May",       "June",     "July",     "August",
                                           "September", "October",  "November", "December"};
@@ -62,6 +72,8 @@ static bool read_day(View *v) {
 static void look_at(Calendar *c, uint32_t n) {
     uint32_t last = ordinal(c->today);
     c->focus = civil(n < 1 ? 1 : n > last ? last : n);
+    if (c->year != c->focus.year || c->month != c->focus.month)
+        c->pressed = -1; // what was pressed is another day now
     c->year = c->focus.year;
     c->month = c->focus.month;
 }
@@ -83,9 +95,24 @@ static void turn(Calendar *c, int by) {
     look_at(c, ordinal((Date){year, month, day < most ? day : most}));
 }
 
-bool calendar_open(View *v) {
+/* Where the menu was that it came from, as far as the window has room now. */
+static void place(View *v) {
     Calendar *c = &v->calendar;
     im_fixed left = v->menus.box.left, top = v->menus.box.top;
+    if (left > v->client_width - DIP(WIDTH + 4))
+        left = v->client_width - DIP(WIDTH + 4);
+    // Six weeks fit into a low window with lower rows.
+    im_fixed row = (v->client_height - DIP(HEIGHT - 6 * ROW + 8)) / (6 * IM_ONE) * IM_ONE;
+    row = row > DIP(ROW) ? DIP(ROW) : row < DIP(LEAST) ? DIP(LEAST) : row;
+    im_fixed height = DIP(HEIGHT - 6 * ROW) + 6 * row;
+    if (top > v->client_height - height - DIP(4))
+        top = v->client_height - height - DIP(4);
+    left = left < DIP(4) ? DIP(4) : left;
+    top = top < DIP(4) ? DIP(4) : top;
+    c->box = (im_rect){left, top, left + DIP(WIDTH), top + height};
+}
+bool calendar_open(View *v) {
+    Calendar *c = &v->calendar;
     bool keyboard = v->menus.menu.keyboard;
     menu_close(v);
     *c = (Calendar){.hover = -1, .pressed = -1, .keyboard = keyboard};
@@ -93,13 +120,7 @@ bool calendar_open(View *v) {
     if (!read_day(v))
         return true;
     look_at(c, ordinal(c->chosen.day ? c->chosen : c->today));
-    if (left > v->client_width - DIP(WIDTH + 4))
-        left = v->client_width - DIP(WIDTH + 4);
-    if (top > v->client_height - DIP(HEIGHT + 4))
-        top = v->client_height - DIP(HEIGHT + 4);
-    left = left < DIP(4) ? DIP(4) : left;
-    top = top < DIP(4) ? DIP(4) : top;
-    c->box = (im_rect){left, top, left + DIP(WIDTH), top + DIP(HEIGHT)};
+    place(v);
     return true;
 }
 void calendar_close(View *v) { v->calendar.open = false; }
@@ -114,8 +135,9 @@ im_rect calendar_box(const Calendar *c, int part) {
     int k = part - FIRST;
     im_fixed column = DIP(WIDTH - 16) / 7;
     x += DIP(8) + k % 7 * column;
-    y += DIP(4 + 44 + 30 + k / 7 * 40);
-    return (im_rect){x, y, x + DIP(40), y + DIP(40)};
+    im_fixed row = (c->box.bottom - c->box.top - DIP(HEIGHT - 6 * ROW)) / 6;
+    y += DIP(HEAD) + k / 7 * row;
+    return (im_rect){x, y, x + DIP(40), y + row};
 }
 bool calendar_enabled(const Calendar *c, int part) {
     if (part < FIRST)
@@ -147,9 +169,10 @@ Command calendar_pointer(View *v, const im_event *e, const im_input_event *in) {
     Calendar *c = &v->calendar;
     bool down = in->kind == IM_INPUT_POINTER_DOWN || in->kind == IM_INPUT_SECONDARY_DOWN;
     int at = hit(v, in);
-    if (in->kind == IM_INPUT_POINTER_LEAVE ||
-        (c->held && (e->pointer_id != c->contact || in->device != c->device)))
-        c->hover = c->held ? c->hover : -1;
+    if (c->held && (e->pointer_id != c->contact || in->device != c->device))
+        return NONE;
+    if (in->kind == IM_INPUT_POINTER_LEAVE)
+        c->hover = -1;
     else if (down && at == -2) {
         menu_leave(v, false);
         v->menus.swallow = true;
@@ -190,7 +213,7 @@ Command calendar_keys(View *v, const im_input_event *in) {
             return MENU_FAILED;
         for (size_t i = 0; i < v->menus.menu.count; i++)
             if (v->menus.sends[i] == PICK_DAY && !v->menus.items[i].disabled)
-                v->menus.menu.focus = i;
+                menu_focus(v, i);
         return NONE;
     }
     uint32_t was = ordinal(c->focus);
@@ -233,42 +256,60 @@ Command calendar_keys(View *v, const im_input_event *in) {
     return NONE;
 }
 
-static bool centred(const View *v, im_surface *s, const char *text, Face face, int size, im_rect b,
-                    uint32_t ink) {
-    const im_font *font = &v->fonts.face[face];
-    Element e = {.name = text, .size = size, .face = face, .box = b};
+static im_fixed wide(const View *v, const char *text, Face face, int size) {
     im_fixed w = 0;
     for (const char *p = text; *p; p += utf8_length(p))
-        w += text_step(font, p, DIP(size), false);
-    e.box.left = (b.left + b.right - w) / 2;
-    return element_text(v, s, &e, DIP(size), ink);
+        w += text_step(&v->fonts.face[face], p, grown(v, size), false);
+    return w;
+}
+static bool centred(const View *v, im_surface *s, const char *text, Face face, int size, im_rect b,
+                    uint32_t ink) {
+    Element e = {.name = text, .size = size, .face = face, .box = b};
+    e.box.left = (b.left + b.right - wide(v, text, face, size)) / 2;
+    return element_text(v, s, &e, grown(v, size), ink);
+}
+/* The month and the year, with three letters of the month where the whole name has no room. */
+static void month_name(const View *v, char *out, im_fixed room) {
+    const Calendar *c = &v->calendar;
+    for (int letters = 9; letters >= 3; letters -= 6) {
+        char *end = out;
+        const char *name = month_names[c->month - 1];
+        for (int i = 0; i < letters && name[i]; i++)
+            *end++ = name[i];
+        *end++ = ' ';
+        clock_number(end, c->year, 1);
+        if (wide(v, out, SEMIBOLD, body.size) <= room)
+            return;
+    }
 }
 bool calendar_draw(View *v, im_surface *s, const Style *style) {
     Calendar *c = &v->calendar;
+    place(v); // the window may have another size now
     flyout_draw(s, style, c->box);
     char text[32];
-    char *end = text;
-    for (const char *p = month_names[c->month - 1]; *p;)
-        *end++ = *p++;
-    *end++ = ' ';
-    clock_number(end, c->year, 1);
+    month_name(v, text, DIP(200 - 16));
     im_fixed x = c->box.left, y = c->box.top;
-    Element head = {.name = text, .face = SEMIBOLD, .size = 14};
+    Element head = {.name = text, .face = SEMIBOLD, .size = body.size};
     head.box = (im_rect){x + DIP(16), y + DIP(4), x + DIP(200), y + DIP(48)};
-    if (!element_text(v, s, &head, DIP(14), style->colour[PRIMARY]))
+    if (!element_text(v, s, &head, grown(v, body.size), style->colour[PRIMARY]))
         return false;
+    bool room = true; // for two letters of each day of the week, or for one
+    for (int i = 0; i < 7; i++)
+        room = room && wide(v, (char[]){week[i][0], week[i][1], 0}, SEMIBOLD, small.size) <= DIP(38);
     for (int i = 0; i < 7; i++) {
         im_rect b = calendar_box(c, FIRST + i);
-        char two[3] = {week[i][0], week[i][1], 0};
+        char two[3] = {week[i][0], room ? week[i][1] : 0, 0};
         b.bottom = b.top;
         b.top -= DIP(30);
-        if (!centred(v, s, two, SEMIBOLD, 12, b, style->colour[PRIMARY]))
+        if (!centred(v, s, two, SEMIBOLD, small.size, b, style->colour[PRIMARY]))
             return false;
     }
     for (int i = 0; i < CELLS; i++) {
         im_rect b = calendar_box(c, i), px = device_box(b, s->scale);
         bool enabled = calendar_enabled(c, i), held = c->pressed == i && c->hover == i;
-        im_fixed r = (i < FIRST ? 4 : 20) * s->scale;
+        im_fixed r = i < FIRST ? 4 * s->scale : (px.bottom - px.top) / 2, spare = px.right - px.left - 2 * r;
+        if (i >= FIRST && spare > 0) // still round in a low row
+            px.left += spare / 2, px.right = px.left + 2 * r;
         im_radii radii = {r, r, r, r};
         Date d = i < FIRST ? (Date){0} : calendar_day(c, i - FIRST);
         if (i >= FIRST && !d.day)
@@ -298,7 +339,7 @@ bool calendar_draw(View *v, im_surface *s, const Style *style) {
             continue;
         }
         clock_number(text, d.day, 1);
-        if (!centred(v, s, text, REGULAR, 14, b, ink))
+        if (!centred(v, s, text, body.face, body.size, b, ink))
             return false;
         if (c->keyboard && v->active && ordinal(d) == ordinal(c->focus)) {
             im_node focus = {.kind = IM_ELEM_BUTTON,

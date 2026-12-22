@@ -138,6 +138,12 @@ Command key_release(View *v, Command c);
 /* To the next letter, with its kerning. A clock and the counts have digits of one width. */
 im_fixed text_step(const im_font *font, const char *p, im_fixed size, bool tabular);
 im_fixed text_width(View *v, const char *s, Face face, int size);
+/* A size of the design in 16.16 DIPs, larger with Windows' text size. */
+im_fixed grown(const View *v, int size);
+/* Lay out or, with a surface, draw words that go on to a new line. The box is in device pixels, and so is the
+   height that comes back, or -1. */
+im_fixed text_lines(const View *v, im_surface *s, const char *text, const TextStyle *style, im_rect b,
+                    uint32_t ink);
 /* Write a number of at least `width` digits, or minutes and seconds, and return the end. */
 char *clock_number(char *s, uint64_t n, int width);
 char *clock_time(char *s, uint64_t ms);
@@ -172,6 +178,7 @@ void menu_close(View *v);
 void menu_leave(View *v, bool keyboard);
 void menu_refresh(View *v);
 bool menu_shown(const View *v);
+void menu_focus(View *v, size_t row);
 bool menu_event(View *v, const im_event *e, Command *out);
 uint32_t menu_frame(const View *v);
 int menu_elements(const View *v, Element *out);
