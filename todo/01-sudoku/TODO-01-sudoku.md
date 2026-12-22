@@ -784,6 +784,22 @@ Nothing that was worked for is lost without a question.
 
 Type it in, start, and play it like any other.
 
+**Corrected 2026-12-22:** `src/own_view.c` receives `PICK_OWN` from §17 and the answered question from §18 and owns the entry. The numbers go into a game of their own, the draft, which the window shows in place of the saved one. The saved session is not touched while one types: its file, board, steps, clock and proof stay, a closed window or an ended process leaves it as it was, and the typed numbers are then gone. Only Start with a puzzle that §5 accepts replaces it, by `save_replace` with the origin `OWN_PUZZLE`, seed 0, no dates and the level that §5 found.
+
+**Corrected 2026-12-22:** What the contract settles: the grid is empty, the clock stands at 00:00, pause is off, all squares take clues in the ink of clues, the keys have no number left, the foot says "Your own puzzle" and "10 numbers", and Undo, Redo, Notes, Check, Hint, the colours, the lock, filling the notes and starting again are off. Erase is on for a square with a number. The title keeps the name of the puzzle that waits. The words of the place under the keys stand with Cancel and Start, Start as the action. One number is "1 number".
+
+**Corrected 2026-12-22:** A number is given by mouse, touch and pen on a square and a digit, by the number row, by the keypad with Num Lock and by the arrows; Delete, Backspace, 0 and Erase take it away. A number over a number replaces it. Shift with a digit, a double click and a long press lock nothing here. Two alike in a row, column or box are both underlined at once in `warn`, and no longer once one is changed; the setting "Mark clashes" turns that off as it does in play.
+
+**Corrected 2026-12-22:** Ctrl+V reads the clipboard's text through `impossible/clipboard.h` and gives it to `own_parse`. All 22 forms of §5's table fill the grid, the numbers that stood there go, and the first empty square is chosen. A text that is refused changes nothing and says §5's words for it. A clipboard without text says "There is no text to paste.", and one that another program holds "The clipboard could not be read. Try again.". Both sentences are added to design/SPEC.md "One's own puzzle". A held Ctrl+V pastes once. Outside the entry, and under a menu or a question, Ctrl+V does nothing.
+
+**Corrected 2026-12-22:** Start checks on the window's thread: the slowest of 7333 sparse grids took 32 ms, and §5 bounds the search and the difficulty check. Each of its answers but the good one says its words in the same place and keeps what was typed. The next number, erasing or paste brings back "Type the numbers of your puzzle, then choose Start.". A puzzle that is accepted begins with "It has exactly one solution. Good luck." and Close, the title "Your puzzle", its first empty square chosen, no step, no lock, no notes mode and the clock at 00:00, which starts with the first move. When it cannot be saved the words are "This could not be saved. Try again.", the typed numbers and the old puzzle stay, and Start tries again.
+
+**Corrected 2026-12-22:** Cancel gives back the puzzle that waited: board, notes, colours, steps, exclusions, hint use, chosen square, message with the step of a hint, lock, notes mode, and the clock, which goes on when it ran before and has not counted the time of the entry. It asks nothing. Escape does nothing, so that it cannot lose what was typed. A solved puzzle comes back with its result.
+
+**Corrected 2026-12-22:** A level, the day, an earlier day and New puzzle stay open during the entry. They ask §18's question when the puzzle that waits has begun or a number has been typed; Cancel in it goes back to the typed numbers, and Start ends the entry with the new puzzle. Enter your own is off while one enters. Statistics, help and settings change nothing of the entry. Minimising, a lock and a sleep have no clock to stop here. The saved puzzle of one's own comes back at the next start with its title, has no best time and does not count for a level or for the days in a row.
+
+**Corrected 2026-12-22:** Proofs: `tests/own_view_tests.c` for every way of entry, every answer of §5, a wrong and a held clipboard, each question and Cancel from an untouched, begun, running, hinted, locked and solved puzzle, with the whole session compared; it gives the clipboard's text itself, since the tests share the clipboard of whoever is at the computer. `tests/storage/transactions.py` for the replacement with each fault and an ended process in the entry and in the save. `tests/live_window.c` for typing, Start and Cancel with each device in the real window. `tests/native_input.py` for a real Ctrl+V on the hosted runner, where the clipboard is nobody's. `tools/check_native.py` for the state with the whole title bar.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes
@@ -791,20 +807,21 @@ Type it in, start, and play it like any other.
 **Job:** play the one from the newspaper.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files; the clipboard holds no text, a picture, 10 million letters or text of an untrusted page; a puzzle without, with several or with a very late solution; a full disk or an ended process while a puzzle is typed or saved.
 
 **Build order:**
 
-1. Write `src/own_view.c`. Done when: the state passes.
-2. Enter a wrong one. Done when: it is explained.
+1. Write `src/own_view.c` and connect it with `src/flow.c`, `src/main.c`, `tests/capture.c`, `CMakeLists.txt` and `tests/test_window.py`. Done when: the state passes through the program's own commands.
+2. Enter a wrong one. Done when: it is explained and what was typed is there.
 
-- [ ] Enter clues by every way of entry in `src/own_view.c`. Done when: the state Own puzzle passes and a mistake is underlined as it is typed. Cheaper substitute: entries only.
-- [ ] Paste a grid with Ctrl+V. Done when: the 20 forms of the engine's table fill the grid. Cheaper substitute: typing only.
-- [ ] Start only with exactly one solution. Done when: each other case shows its words and keeps what was typed. Cheaper substitute: starting all.
-- [ ] Cancel back to the puzzle that was there. Done when: it is as it was, with its clock. Cheaper substitute: a new one.
+- [ ] Enter clues by every way of entry in `src/own_view.c`. Done when: the state Own puzzle passes, mouse, touch, pen, number row and keypad each enter, replace and erase a number, and both of two alike are underlined as the second is typed. Cheaper substitute: entries only.
+- [ ] Paste a grid with Ctrl+V. Done when: the 22 forms of the engine's table fill the grid, each refused text, a clipboard without text and one that is held say why and change nothing, and a real Ctrl+V passes on the hosted runner. Cheaper substitute: typing only.
+- [ ] Start only with exactly one solution. Done when: each other answer of §5 and a failed save show their words and keep what was typed and the old puzzle, and an accepted one is read back from the file with its origin, level and clues. Cheaper substitute: starting all.
+- [ ] Cancel back to the puzzle that was there. Done when: board, steps, square, message, lock, notes mode, file and clock are as they were, from an untouched, a running, a hinted and a solved puzzle. Cheaper substitute: a new one.
+- [ ] Ask before another puzzle takes the place of typed numbers in `src/flow.c`. Done when: a level, the day, an earlier day and New puzzle ask, Cancel gives the numbers back and Start ends the entry. Cheaper substitute: dropping them.
 - [ ] Commit: `window: one's own puzzle`
 
-**Test checkpoint:** `python3 tools/check_native.py "Own puzzle" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+**Test checkpoint:** `python3 tools/check_native.py "Own puzzle"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
 
 ## 20. Statistics and help
 
