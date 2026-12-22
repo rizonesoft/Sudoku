@@ -60,9 +60,9 @@ Check says how many digits are wrong and where the first one is, or that everyth
 ## What is in the two menus?
 <!-- D01 T01 §17 -->
 
-The level above the grid opens a menu with the five levels, the puzzle of the day and its calendar, and a puzzle of your own. More, at the right, has Fill in all notes, Colour this square, Start this puzzle again, Statistics, How to play and Settings.
+The level above the grid opens the first menu, and More, at the right, opens the second. Fill in all notes, Colour this square and Start this puzzle again work.
 
-Fill in all notes, Colour this square and Start this puzzle again work. The others open or close their menu and do nothing more yet.
+The five levels, the puzzle of the day with its calendar, a puzzle of your own, Statistics, How to play and Settings are in the menus too, and lead to nothing yet.
 
 ## Which keys are there?
 <!-- D01 T01 §15, §16, §17 -->

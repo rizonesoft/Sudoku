@@ -17,8 +17,9 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urldefrag, urljoin
+from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +113,48 @@ def is_picture(kind, body):
     return kind.startswith("image/")
 
 
+class Places(HTMLParser):
+    """The parts of a page that a browser goes to: any id, and the name of an old anchor."""
+
+    def __init__(self):
+        super().__init__()
+        self.names, self.inert, self.data = set(), 0, False
+
+    @classmethod
+    def of(cls, text):
+        page = cls()
+        page.feed(text)
+        page.close()
+        return page.names
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.inert += tag == "template"
+        self.data = tag == "script" and attrs.get("type") == "application/json"
+        if not self.inert:
+            self.names |= {attrs.get("id"), attrs.get("name") if tag == "a" else None}
+            self.names -= {None, ""}
+
+    def handle_endtag(self, tag):
+        self.inert -= tag == "template" and self.inert > 0
+        self.data = False
+
+    def handle_data(self, data):
+        """GitHub sends the text of a file as HTML within JSON, which its script puts on the page."""
+        if not self.data:
+            return
+        try:
+            left = [json.loads(data)]
+        except ValueError:
+            return
+        while left:
+            value = left.pop()
+            if isinstance(value, (dict, list)):
+                left += value.values() if isinstance(value, dict) else value
+            elif isinstance(value, str) and "<" in value:
+                self.names |= Places.of(value)
+
+
 def look_at_link(url, picture, get=fetch):
     """(fault, unknown) for one address."""
     page, part = urldefrag(url)
@@ -123,12 +166,10 @@ def look_at_link(url, picture, get=fetch):
     if picture and not is_picture(kind, body):
         return f"{url} is no picture", ""
     if part:
-        name = unquote(part)
-        names = re.findall(
-            r"""(?<![\w-])(?:id|name)=\\?["'](?:user-content-)?([^"'\\]+)""",
-            body.decode("utf-8", "replace"),
-        )
-        if name not in names:
+        names = Places.of(body.decode("utf-8", "replace"))
+        if urlsplit(page).hostname == "github.com":  # whose script goes to these too
+            names |= {n.removeprefix("user-content-") for n in names}
+        if unquote(part) not in names | {"top"}:
             return f"{url} has no part of that name", ""
     return "", ""
 
