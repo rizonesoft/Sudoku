@@ -47,7 +47,7 @@ title: "TODO-01 -- Sudoku"
 | 13 | §13 | Grid | §11, §6 | [x] |
 | 14 | §14 | Digit keys and tools | §13 | [x] |
 | 15 | §15 | Playing by pointer, touch and keyboard | §14 | [x] |
-| 16 | §16 | Messages: hint, check and result | §15, §7, §8 | [ ] |
+| 16 | §16 | Messages: hint, check and result | §15, §7, §8 | [x] |
 | 17 | §17 | Level and More menus | §15, §4, §5 | [ ] |
 | 18 | §18 | New puzzle and pause | §16, §17 | [ ] |
 | 19 | §19 | One's own puzzle in the window | §18, §5 | [ ] |
@@ -689,9 +689,12 @@ One place under the keys says what matters now.
 - [x] Show what Check found. Done when: none, one and several wrong entries each have the contract's words. Cheaper substitute: a red grid.
 - [x] Show time and best time at the end, with Statistics and New puzzle. Done when: the state Solved passes and a better time is told as such. Cheaper substitute: a dialog over the grid.
 - [x] Grow the window for a message and keep the grid where it is. Done when: no square moves by a pixel. Cheaper substitute: covering the keys.
-- [ ] Commit: `window: messages`
+- [x] Commit: `window: messages`
 
 **Test checkpoint:** `python3 tools/check_native.py "Hint" "Clash" "Solved"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel. `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-22 | §16 | 8e4408bcb50ca5ef060fa2a2e23fae61018a80d0
+> **Review:** `docs/reviews/d01-t01-s16.json`
 
 ## 17. Level and More menus
 
