@@ -1012,6 +1012,22 @@ Close the window in the middle of a puzzle and find it there again.
 
 Everything that can be done by eye can be done by ear.
 
+**Corrected 2026-12-22:** The bridge. Impossible SDK D07 T01 §8, stamped 2026-12-19, gives the window's provider, every pattern this page needs, focus and events, and the pinned commit has it. D07 T01 §9 is about reading and selecting inside a text box, and this program has none, so the need `uia` in `tools/sdk_needs.json` names §8 alone.
+
+**Corrected 2026-12-22:** One list. `src/accessible.c` writes down what is on the page in reading order, each time the window is drawn, from what the drawing itself has: `element`, the grid, `menu_elements`, the calendar, `question_elements` and the cards of Settings. Each entry has a key that stays, a parent, a role, a name, its states, its box and what it does. A second step compares it with the peers of `im_peer_tree` and creates, changes, moves and removes only what differs, so that a listening client gets one event for one change and an identity stays as long as its element. Nothing is written twice by hand, so a picture and its words cannot part. The list is kept up to date without a client too, because the first question must already find it; it costs less than a millisecond.
+
+**Corrected 2026-12-22:** The names are those of `design/layout.json`: "Difficulty", "Pause (P)", "New puzzle", "More", "Sudoku grid", "Row 1, column 3, 9, fixed", "Row 3, column 5, notes 2", "Row 1, column 2, empty", "Undo" and so on. Parts that only decorate (symbols, rules, cards, the bar, the smoke) are no elements. What a name leaves open is said beside it: the level as the value of Difficulty; "5, 4 left" for a digit's key, or "5" when the counts are switched off; the key of the shortcut as accelerator ("Ctrl+Z"); "clashes", "wrong" and "orange", "green" or "violet" after the digit of a square, when the page marks them. While a digit is locked its key is "on", and so is Notes.
+
+**Corrected 2026-12-22:** The grid is a grid of 9 by 9 with the patterns Grid and Selection; a square has GridItem, SelectionItem, Value and Invoke, and its row and column. Selecting chooses it as the arrows do, Invoke does what a click on it does. Its value is its digit and can be set to "1" to "9" or to nothing, which enters and erases as the keys do, in one step that Undo takes back; anything else, a clue and a finished puzzle are refused. A paused puzzle has no squares, only "Your puzzle is hidden. Time stopped at 02:38." and Resume, so nobody can hear what nobody can see.
+
+**Corrected 2026-12-22:** What a person does by ear goes the way of the keyboard. Invoke, Toggle, Expand and Select of an entry give it the focus and send the same event as Enter or Space there, through `event` of `src/main.c`, so each rule of the page, a menu, a dialog and a save holds for it. An entry that is switched off refuses. A dialog is a Window of its own, modal, and while one is open the page behind it is off and out of the reading order; a menu is a Menu with its items, their hint as help text and the kept one selected; the calendar is a grid of days with their full date as name, and the buttons of the month; a switch of Settings is a toggle and its explanation the help text; the lines of Statistics are "Medium, best 08:55, average 12:30".
+
+**Corrected 2026-12-22:** The focus of the reader is that of the page: the chosen square, a key, an entry of a menu, a button of a dialog. It moves once for one move. After a menu, a dialog, a pause, a change of theme, scale or size it is where the page has it, never on something that is gone and never nowhere.
+
+**Corrected 2026-12-22:** What is said without being asked, as notifications, each once: the message under the keys, which is also a live region, as whole text with its strong part first; after an entry what became of the square ("6", "6, clashes with row 4, column 2", "notes 2, 6", "empty", "green"), since a changed name of the focused element is not read by every reader; a digit locked and let go ("3 locked. Choose squares to place it.", "3 no longer locked"); Notes on and off; the pause and going on. A hint says its text with the square, each step again. The clock and the counts are read when asked and never said by themselves. Two things at one moment are one sentence, the message last. What the reader says itself, such as the name of the focused element, is not said twice.
+
+**Corrected 2026-12-22:** The proof reads the running program as another process does: `tests/uia_client.c` is a Windows program on COM's `IUIAutomation`, built by the pinned compiler, on the private desktop. It compares the tree of each design state with `design/layout.json`, plays by patterns alone, and records focus and notification events for a script whose text is in the test. `tests/accessible_tests.c` proves list and comparison without Windows: same page, no event; one change, one event; no key twice; every element of the page that can be pressed is in it, taken from `element` and not from a second list. A walk with Narrator itself needs a person's ears and is an item of §27; Accessibility Insights is not installed and nothing is installed for it.
+
 **Phase:** 2
 **Needs:** display-session, uia
 **Surface:** yes
@@ -1019,19 +1035,23 @@ Everything that can be done by eye can be done by ear.
 **Job:** use all of it without seeing it.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files. A client is another process that can ask at any moment, also while a menu closes, a puzzle is replaced or the window goes, can keep an element that is gone, can call an action in any state and can send any text as a value. Memory for the tree can run out.
 
 **Build order:**
 
-1. Expose the live elements. Done when: a Windows client reads them.
-2. Walk the program by ear. Done when: the walk passes.
+1. Write the list and the comparison in `src/accessible.c`. Done when: `accessible-tests` passes for each design state.
+2. Attach it to the window and let actions through. Done when: the client reads and operates the running program.
+3. Say what happens. Done when: the recorded notifications equal the script.
+4. Walk the program by ear. Done when: the walk passes 100 times.
 
-- [ ] Build with an SDK that has the screen reader bridge, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned uia` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Give every control its name, role, state and action through the SDK's bridge in `src/accessible.c`. Done when: a Windows client finds each element of `design/layout.json` that can be used, under the same name. Cheaper substitute: a static list.
-- [ ] Read a square as row, column, digit, notes and clue, and the grid as a grid. Done when: moving by arrows reads each square, and a clash is told when it is made. Cheaper substitute: reading the whole window again.
-- [ ] Say each step of a hint with its square. Done when: a puzzle is solved by hints alone without looking. Cheaper substitute: the ring.
-- [ ] Say a result, an error and the end of a game once, when it happens. Done when: the recorded announcements equal the script. Cheaper substitute: silence.
-- [ ] Keep the focus where it was after a menu, a dialog and a change of theme. Done when: the walk passes 100 times. Cheaper substitute: the first control.
+- [ ] Build with an SDK that has the screen reader bridge. Done when: `python3 tools/sdk_ready.py --pinned uia` exits 0 with the need of D07 T01 §8 and the build links `src/uia*.c` of the SDK. Cheaper substitute: an unpinned copy.
+- [ ] Give every control its name, role, state, box and action in `src/accessible.c`. Done when: `tests/uia_client.c` finds each element of all 14 states of `design/layout.json` that says or does something under the same name and within a pixel of its box, and no other. Cheaper substitute: a static list.
+- [ ] Read a square as row, column, digit, notes and clue, and the grid as a grid. Done when: moving by arrows gives one focus event for each square with its name, `GetItem` gives all 81, and a clash is told when it is made. Cheaper substitute: reading the whole window again.
+- [ ] Let every action be done by patterns alone through `event` in `src/main.c`. Done when: a client starts a puzzle, enters by value and by key, locks, notes, erases, undoes, colours, pauses, chooses a day, turns each switch, resets and closes, with the file as after the same keys, and a clue, a wrong value and a switched off button are refused. Cheaper substitute: reading only.
+- [ ] Say each step of a hint with its square. Done when: a client that knows only names and notifications solves an Easy puzzle by hints alone. Cheaper substitute: the ring.
+- [ ] Say a result, an error, a save that failed and the end of a game once, when it happens. Done when: the recorded notifications equal the script, also when two happen at once and when the same words are said again. Cheaper substitute: silence.
+- [ ] Keep the focus where it was after a menu, a dialog, a pause and a change of theme, scale and size. Done when: the walk through all of them ends on the square it began on 100 times, and each focus event names a living element. Cheaper substitute: the first control.
+- [ ] Hold when a client asks at the wrong moment. Done when: an element kept from a closed menu, a replaced puzzle and a closed window gives the documented error, 200 openings and closings with a client that reads all the time neither hang nor crash, and a tree without memory leaves a program that plays on. Cheaper substitute: the quiet case.
 - [ ] Commit: `window: screen reader`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
@@ -1138,6 +1158,7 @@ The design was approved by eye, so the program is looked at too. No other sectio
 2. File what comes of it. Done when: each remark has an owner.
 
 - [ ] Show the program from the archive on the operator's own screen. Done when: `docs/operator-look.md` has Approved or a remark for each state, in the operator's words. Cheaper substitute: a recording.
+- [ ] Listen to one puzzle with Narrator, from the start to the end by hints and entries, a menu, the calendar and Settings. Done when: `docs/operator-look.md` has Approved or a remark on what was said, too much or too little. Cheaper substitute: the recorded notifications of §23.
 - [ ] File each remark as a section with `add-todo`. Done when: `docs/operator-look.md` names the section beside each. Cheaper substitute: a note.
 - [ ] Commit: `docs: the operator's look`
 

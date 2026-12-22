@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 47
 
 ### Phase 2: Window
 
-Sections: 16 | Checklist items: 104
+Sections: 16 | Checklist items: 106
 
 | Status | Reference   | Deliverable                                 | Needs                          | Items |
 | ------ | ----------- | ------------------------------------------- | ------------------------------ | ----- |
@@ -48,7 +48,7 @@ Sections: 16 | Checklist items: 104
 | [ ]    | D01 T01 §20 | Statistics and help                         | display-session, dialog        | 7     |
 | [ ]    | D01 T01 §21 | Settings                                    | display-session, settings      | 7     |
 | [ ]    | D01 T01 §22 | The puzzle that waits                       | display-session                | 9     |
-| [ ]    | D01 T01 §23 | Screen reader                               | display-session, uia           | 7     |
+| [ ]    | D01 T01 §23 | Screen reader                               | display-session, uia           | 9     |
 | [ ]    | D01 T01 §24 | Small windows and maximise                  | display-session, scroll        | 5     |
 | [ ]    | D01 T01 §25 | Every scale, contrast and size              | display-session                | 7     |
 
@@ -62,12 +62,12 @@ Sections: 1 | Checklist items: 7
 
 ### Phase 99: Manual, operator only
 
-Sections: 1 | Checklist items: 3
+Sections: 1 | Checklist items: 4
 
 | Status | Reference   | Deliverable         | Needs    | Items |
 | ------ | ----------- | ------------------- | -------- | ----- |
-| [ ]    | D01 T01 §27 | The operator's look | operator | 3     |
+| [ ]    | D01 T01 §27 | The operator's look | operator | 4     |
 
 Progress: 13/27 verified sections, 1 ready to run now.
 
-Checklist: 81/167 items completed (includes Commit items).
+Checklist: 81/170 items completed (includes Commit items).
