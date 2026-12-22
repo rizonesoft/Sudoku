@@ -505,16 +505,14 @@ def menu(desk):
 
 def check(program, data):
     save = data / "Sudoku" / "puzzle.sdk"
-    kept = None
     failures = []
 
     def session(walk):
-        nonlocal kept
         desk = Desk(program, data)
         try:
             wait_for(save.exists, "the first puzzle was not kept")
-            kept = kept or save.read_bytes()
-            walk(desk)
+            # Its own start: the digits that choose a snap layout play once Windows has closed the choice.
+            walk(desk, save.read_bytes())
         except (AssertionError, OSError, StopIteration, subprocess.TimeoutExpired):
             look(f"failure-{len(failures)}")
             failures.append(traceback.format_exc())
@@ -524,7 +522,7 @@ def check(program, data):
                 desk.app.wait(10)
 
     def device(name, kind):
-        def walk(desk):
+        def walk(desk, kept):
             def press(x, y):
                 if kind is None:
                     desk.click(x, y)
@@ -544,7 +542,7 @@ def check(program, data):
 
         session(walk)
 
-    def keyboard(desk):
+    def keyboard(desk, kept):
         menu(desk)
         print("keyboard menu ok", flush=True)
         assert save.read_bytes() == kept, "the title bar changed the game"
@@ -573,7 +571,7 @@ def check(program, data):
     device("mouse", None)
     device("touch", TOUCH)
     device("pen", PEN)
-    session(snap)
+    session(lambda desk, kept: snap(desk))
     session(keyboard)
     if failures:
         raise SystemExit("\n".join(failures))
