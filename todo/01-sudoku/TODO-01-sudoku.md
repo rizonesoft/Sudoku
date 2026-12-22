@@ -52,7 +52,7 @@ title: "TODO-01 -- Sudoku"
 | 18 | §18 | New puzzle and pause | §16, §17 | [ ] |
 | 19 | §19 | One's own puzzle in the window | §18, §5 | [ ] |
 | 20 | §20 | Statistics and help | §8, §17, §19 | [ ] |
-| 21 | §21 | Settings | §8, §17, §16 | [ ] |
+| 21 | §21 | Settings | §8, §19, §20 | [ ] |
 | 22 | §22 | The puzzle that waits | §8, §18 | [ ] |
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
 | 24 | §24 | Small windows and maximise | §22 | [ ] |
@@ -884,6 +884,20 @@ Verify that a theme override from §10 survives restart and leaving contrast mod
 
 Each setting acts at once and is kept.
 
+**Corrected 2026-12-22:** Settings opens from More, also in the entry of one's own puzzle (§19), and not in a pause. `src/settings.c` owns the seven settings: what each is called, where it is kept and what it changes. `src/question.c` shows them in the SDK's content dialog of §20, `src/flow.c` opens and closes it. Behind it the clock stands still and nothing takes a key or a press. Close, Escape and Enter on Close give back the board, chosen square, history, message, lock and notes as they were.
+
+**Corrected 2026-12-22:** The six switches are the SDK's `im_toggle`, with its press, drag, Space and movement. The SDK has no combo box yet, so the theme's button is drawn as the contract has it and opens the SDK's menu with "Use system setting", "Light" and "Dark" as radio entries, the current one marked. Escape or a press outside closes that menu alone and leaves the dialog. A switch is hit on its track, and at least 40 DIPs high by touch.
+
+**Corrected 2026-12-22:** Where each is kept and seen: theme in `prefs.theme`, for the page, the dialog and the window's frame (`im_window_set_theme_mode`); Mark clashes, Highlight the same digit, Highlight row, column and box, Count digits left and Show the timer in `prefs`, applied to the view by one function that the start of the program uses too; Check as I go in `game.auto_check` of the saved puzzle, which every new puzzle and Start again carry over. A wrong digit that stands already is not told when it is turned on; the next one is. In the entry of one's own puzzle there is no answer to compare with, so there it acts from Start on.
+
+**Corrected 2026-12-22:** A setting is no move: history, undo, the clock, the chosen square and the statistics do not change. It is saved as every edit is: at once, and a save that fails keeps the setting in the program, stays pending and is tried again by the next save, the closing and the end of the program. The dialog is not closed by it.
+
+**Corrected 2026-12-22:** In a Windows contrast theme the system colours stay whatever is chosen. The choice is kept, and is seen when the contrast theme ends. "Use system setting" follows a change of Windows at once.
+
+**Corrected 2026-12-22:** Keyboard: Tab and Shift+Tab go round theme, six switches and Close, beginning at Close as Statistics does; what has the focus is scrolled into view. Space turns a switch, Space, Enter and Down open the theme's menu, arrows and Enter choose in it. Enter on a switch does nothing. A press or a key that began before the dialog, a second contact and a lost focus change nothing. Text that is larger makes the cards grow and the dialog scroll as in §20. With reduced motion a switch changes without movement.
+
+**Corrected 2026-12-22:** Proofs: `tests/settings_tests.c` for what each setting changes and nothing else, both ways, over the view, the session and the draft, for the round of the keyboard, drag, stale press, second contact, lost focus and the theme's menu, and for the faces from 100 to 300 percent, text at 225 percent and contrast; `tests/storage/transactions.py` for each setting read by a new process, with a failed save first; `tests/live_window.c` for each setting by mouse, touch, pen and keyboard with the page behind it changed in its frame, in play and in the entry; `tools/check_native.py` for the state in both themes.
+
 **Phase:** 2
 **Needs:** display-session, settings
 **Surface:** yes
@@ -891,22 +905,23 @@ Each setting acts at once and is kept.
 **Job:** make it one's own.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the files; a save fails while a setting changes; a contact that began before the dialog or a second one beside it.
 
 **Build order:**
 
-1. Write `src/settings.c`. Done when: the state passes.
-2. Turn each one both ways. Done when: each is read back.
+1. Write `src/settings.c` and show it in the dialog. Done when: the state Settings passes.
+2. Turn each one both ways. Done when: the page and a new process show it.
+3. Open the theme's menu. Done when: the three themes are chosen by each device.
 
 - [ ] Build with an SDK that has switches, menus and the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned settings` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Show theme, clashes, check as I go, both highlights, digits left and timer in `src/settings.c`. Done when: the state Settings passes. Cheaper substitute: a menu of ticks.
-- [ ] Apply each at once. Done when: the frame behind the dialog shows it. Cheaper substitute: a restart.
-- [ ] Change the theme in play. Done when: grid, clock and chosen square are unchanged. Cheaper substitute: a new puzzle.
-- [ ] Keep all seven. Done when: each is read back after a restart. Cheaper substitute: some.
+- [ ] Show theme, clashes, check as I go, both highlights, digits left and timer in `src/settings.c` and `src/question.c`. Done when: the state Settings passes, and from 100 to 300 percent with text at 225 percent nothing is cut and every switch is reached by each device. Cheaper substitute: a menu of ticks.
+- [ ] Apply each at once with one function in `src/settings.c`. Done when: the frame behind the dialog shows each of the seven both ways and nothing else in it changes. Cheaper substitute: a restart.
+- [ ] Change the theme in play with the menu of the theme's button. Done when: page, dialog and window frame change, grid, clock, history and chosen square do not, and a choice made in a contrast theme is seen after it. Cheaper substitute: a new puzzle.
+- [ ] Keep all seven through `save_publish`. Done when: each is read back by a new process, also after a first save that failed, and Check as I go is carried to a new puzzle and to Start again. Cheaper substitute: some.
 - [ ] Change a setting while a puzzle of one's own is typed. Done when: it acts on the draft, the file has it with the waiting puzzle, and Cancel, Start and a restart keep it. Cheaper substitute: settings closed during the entry.
 - [ ] Commit: `window: settings`
 
-**Test checkpoint:** `python3 tools/check_native.py "Settings" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+**Test checkpoint:** `python3 tools/check_native.py "Settings" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel, when the menu's command opens nothing and when one switch stands the other way.
 
 ## 22. The puzzle that waits
 
