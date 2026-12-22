@@ -1,10 +1,10 @@
 """Real title bar input runs on hosted Windows runners (.github/workflows/native-input.yml) and is refused elsewhere."""
 
 import os
-from pathlib import Path
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 import native_input as native
 
@@ -31,6 +31,7 @@ class NativeInput(unittest.TestCase):
         run = subprocess.run(
             [sys.executable, "-B", SCRIPT, "no-such-program.exe"],
             capture_output=True,
+            check=False,
             timeout=30,
         )
         self.assertEqual(run.returncode, native.REFUSED, run.stderr)

@@ -133,6 +133,24 @@ def wait_for(condition, label, seconds=5):
         time.sleep(0.02)
 
 
+def put_away():
+    """Minimise every other window. The runner's own console took the front when Sudoku was minimised, sometimes only after
+    Sudoku was back, and that ended the press or the menu that was tested."""
+    user, found = ct.WinDLL("user32"), []
+
+    @ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def window(handle, _):
+        style = user.GetWindowLongW(w.HWND(handle), -16)
+        if style & 0x10000000 and style & 0x20000:  # visible, with a button to minimise
+            found.append(w.HWND(handle))
+        return True
+
+    user.EnumWindows(window, 0)
+    for handle in found:
+        user.ShowWindowAsync(handle, 7)  # SW_SHOWMINNOACTIVE
+    wait_for(lambda: all(map(user.IsIconic, found)), "a window of the runner stayed")
+
+
 class Desk:
     """The real input of this desktop and the one window that receives it."""
 
@@ -543,5 +561,6 @@ if __name__ == "__main__":
     if not hosted(os.environ, os.name):
         print("REFUSED: this needs a hosted GitHub Windows runner")
         raise SystemExit(REFUSED)
+    put_away()
     with tempfile.TemporaryDirectory() as folder:
         check(sys.argv[1], Path(folder))

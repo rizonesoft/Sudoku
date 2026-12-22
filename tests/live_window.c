@@ -150,6 +150,74 @@ static bool tap_cell(im_window *win, int i) {
     return native_event(win, &e) && view.feedback == LOCK_CELL && !view.pressed;
 }
 
+/* Each of the fifteen buttons, held by mouse, touch and pen, is left. It does nothing then, neither when the
+   contact ends outside nor when it comes back first. */
+static bool leaves(im_window *win) {
+    static const im_event_kind kinds[][3] = {{IM_POINTER_DOWN, IM_POINTER_MOVE, IM_POINTER_UP},
+                                             {IM_TOUCH_DOWN, IM_TOUCH_MOVE, IM_TOUCH_UP}};
+    static Game was; // not on the stack
+    int left = 0;
+    was = *view.game;
+    for (int i = 0; i < view.key_count; i++) {
+        Command cmd = view.keys[i].button;
+        if (!cmd || cmd < TOOL_UNDO || cmd > DIGIT_9)
+            continue;
+        im_rect b = view.keys[i].box;
+        for (int way = 0; way < 6; way++) {
+            const im_event_kind *kind = kinds[way / 2 > 0];
+            im_event e = {.kind = kind[0],
+                          .pointer_kind = way / 2,
+                          .pointer_id = way / 2 ? 23 : 0,
+                          .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                          .x = (int64_t)((b.left + b.right) / 2) * view.scale / (IM_ONE * 1LL * IM_ONE),
+                          .y = (int64_t)((b.top + b.bottom) / 2) * view.scale / (IM_ONE * 1LL * IM_ONE)};
+            im_event out = e, up = e;
+            out.kind = kind[1];
+            out.x = out.y = 0;
+            up.kind = kind[2];
+            view.feedback = NONE;
+            if (!native_event(win, &e) || view.pressed != cmd || !native_event(win, &out))
+                return false;
+            if (way % 2 && (e.kind = kind[1], !native_event(win, &e)))
+                return false;
+            if (!(way % 2))
+                up.x = up.y = 0;
+            if (!native_event(win, &up) || view.pressed || view.feedback || view.lock || view.notes)
+                return false;
+        }
+        left++;
+    }
+    was.last = view.game->last;
+    was.elapsed = view.game->elapsed;
+    return left == 15 && view.hint_cell < 0 && !memcmp(&was, view.game, sizeof was);
+}
+/* What Windows sends for Shift with a digit of the keypad: navigation without Shift while Num Lock is on, and
+   the digit with Shift while it is off. */
+static bool keypad(im_window *win) {
+    static const int navigation[] = {35, 40, 34, 37, 12, 39, 36, 38, 33};
+    for (int d = 1; d <= 9; d++)
+        for (int on = 0; on < 2; on++) {
+            im_event e = {.kind = IM_KEY_DOWN,
+                          .key = on ? navigation[d - 1] : 0x60 + d,
+                          .mods = on ? 0 : IM_MOD_SHIFT,
+                          .physical_shift = true,
+                          .keypad_digit = d};
+            int selected = view.game->board.selected;
+            if (!native_event(win, &e) || view.lock != d || view.game->board.selected != selected ||
+                !native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27}) || view.lock)
+                return false;
+            // The key of its own that says the same is no digit.
+            e.key = navigation[d - 1];
+            e.keypad_digit = 0;
+            e.mods = IM_MOD_SHIFT;
+            native_event(win, &e);
+            if (view.lock)
+                return false;
+            view.game->board.selected = selected;
+        }
+    return true;
+}
+
 static bool actions(im_window *win) {
     Game *g = view.game;
     Position *p = &g->board;
@@ -188,6 +256,10 @@ static bool actions(im_window *win) {
             view.move != (d == g->answer[i] ? CHANGED : WRONG) || file.dirty)
             return false;
     }
+    // One step back, so that each of the buttons can be used.
+    if (!send_button(win, TOOL_UNDO, true) || !leaves(win) || !keypad(win) ||
+        !send_button(win, TOOL_REDO, true) || p->grid[i] != 9)
+        return false;
     if (!send_button(win, TOOL_NOTES, true) || !view.notes || !send_button(win, DIGIT_1, true) ||
         view.move != OCCUPIED || g->cursor != 9)
         return false;
