@@ -555,6 +555,152 @@ class Transactions(unittest.TestCase):
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 
+    def test_title_bar(self):
+        """The title bar is ours, and Windows still answers for everything it owns there."""
+        from ctypes import wintypes as w
+
+        class Thread(ctypes.Structure):
+            _fields_ = [
+                ("size", w.DWORD),
+                ("flags", w.DWORD),
+                ("windows", w.HWND * 6),
+                ("caret", w.RECT),
+            ]
+
+        self.call("save", 1)
+        ui, windows, app = self.open_window(APP)
+        ui.SetThreadDpiAwarenessContext.restype = w.HANDLE
+        old = ui.SetThreadDpiAwarenessContext(w.HANDLE(-4))
+        self.assertTrue(old)
+        self.addCleanup(ui.SetThreadDpiAwarenessContext, w.HANDLE(old))
+        hwnd = w.HWND(windows[0])
+        ui.FindWindowW.restype = w.HWND
+        ui.FindWindowW.argtypes = [w.LPCWSTR, w.LPCWSTR]
+        ui.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+        icon, title, client, buttons = 3, 2, 1, [8, 9, 20]
+
+        def send(message, key, point=0):
+            answer = ctypes.c_size_t()
+            self.assertTrue(
+                ui.SendMessageTimeoutW(
+                    hwnd, message, key, point, 2, 15000, ctypes.byref(answer)
+                )
+            )
+            return answer.value
+
+        def bounds():
+            rect = w.RECT()
+            self.assertTrue(ui.GetWindowRect(hwnd, ctypes.byref(rect)))
+            return rect.left, rect.top, rect.right, rect.bottom
+
+        def at(x, y):
+            """A place in the window's own units as the screen point of a mouse message."""
+            scale = ui.GetDpiForWindow(hwnd) / 96
+            p = w.POINT(int(x * scale), int(y * scale))
+            self.assertTrue(ui.ClientToScreen(hwnd, ctypes.byref(p)))
+            return (p.y & 0xFFFF) << 16 | (p.x & 0xFFFF)
+
+        def check():
+            for x, y, expected in (
+                (24, 16, icon),
+                (17, 23, icon),
+                (14, 16, title),
+                (40, 16, title),
+                (60, 16, title),
+                (300, 16, title),
+                (60, 30, title),
+                (60, 33, client),
+                (60, 52, client),
+                (420, 52, client),
+                (100, 100, client),
+            ):
+                self.assertEqual(send(0x84, 0, at(x, y)), expected, (x, y))
+            found = [send(0x84, 0, at(x, 16)) for x in range(312, 449, 2)]
+            seen = [h for i, h in enumerate(found) if not i or h != found[i - 1]]
+            self.assertEqual([h for h in seen if h != title], buttons)
+
+        def client_size():
+            rect = w.RECT()
+            self.assertTrue(ui.GetClientRect(hwnd, ctypes.byref(rect)))
+            dpi = ui.GetDpiForWindow(hwnd)
+            return round(rect.right * 96 / dpi), round(rect.bottom * 96 / dpi)
+
+        def menu(shown, mode):
+            """Wait until the menu window is shown or gone, and the thread is in menu mode or not."""
+            info = Thread(ctypes.sizeof(Thread))
+            thread = ui.GetWindowThreadProcessId(hwnd, None)
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
+                self.assertTrue(ui.GetGUIThreadInfo(thread, ctypes.byref(info)))
+                popup = ui.FindWindowW("#32768", None)
+                now = bool(popup and ui.IsWindowVisible(popup)), bool(info.flags & 0x4)
+                if now == (shown, mode):
+                    return
+                time.sleep(0.02)
+            self.fail(f"menu shown and in menu mode: {now}, not {(shown, mode)}")
+
+        monitors = {}
+        shcore = ctypes.WinDLL("shcore")
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HANDLE, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+        def monitor(handle, dc, rect, unused):
+            x, y = w.UINT(), w.UINT()
+            shcore.GetDpiForMonitor(
+                w.HANDLE(handle), 0, ctypes.byref(x), ctypes.byref(y)
+            )
+            monitors.setdefault(x.value, (rect.contents.left, rect.contents.top))
+            return True
+
+        self.assertTrue(ui.EnumDisplayMonitors(None, None, monitor, 0))
+        self.assertEqual(client_size(), (450, 656))
+        for dpi, (x, y) in sorted(monitors.items()):
+            self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
+            self.assertEqual(ui.GetDpiForWindow(hwnd), dpi)
+            self.assertEqual(client_size(), (450, 656), dpi)
+            check()
+            place = bounds()
+            for zoomed in (True, False):
+                send(0xA3, title, at(200, 16))  # double click
+                self.assertEqual(bool(ui.IsZoomed(hwnd)), zoomed)
+                self.assertEqual(send(0x84, 0, at(60, 20)), title)
+            self.assertEqual(bounds(), place)
+            check()
+            # Right click on the title, a click on the icon and Alt+Space open the one menu of Windows.
+            for message, key, point in (
+                (0xA5, title, at(200, 16)),
+                (0xA1, icon, at(24, 16)),
+                (0x112, 0xF100, ord(" ")),
+            ):
+                self.assertTrue(ui.PostMessageW(hwnd, message, key, point))
+                menu(True, True)
+                # Windows' own keyboard route: Escape closes the menu, a second leaves menu mode.
+                for mode in (True, False):
+                    self.assertTrue(ui.PostMessageW(hwnd, 0x100, 0x1B, 0))
+                    menu(False, mode)
+                self.assertEqual(bounds(), place)
+        send(0xA3, icon, at(24, 16))  # a double click on the icon closes
+        self.assertEqual(app.wait(timeout=15), 0)
+
+    def test_refused_title_bar(self):
+        """Without its title bar the program ends at once, says so and leaves the save as it was."""
+        self.call("save")
+        original = self.path.read_bytes()
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
+        app = subprocess.Popen(
+            [EXE.with_name("close-fixture.exe"), "refuse"],
+            cwd=self.root,
+            env=self.env,
+            startupinfo=startup,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        self.addCleanup(self.stop, app)
+        self.assertEqual(app.wait(timeout=15), 1)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.call("open")[0][0], RESTORED)
+
     def test_pending_close(self):
         self.call("save")
         original = self.path.read_bytes()
@@ -726,7 +872,7 @@ if __name__ == "__main__":
     if (
         not result.wasSuccessful()
         or result.skipped
-        or (len(sys.argv) == 1 and result.testsRun != 23)
+        or (len(sys.argv) == 1 and result.testsRun != 25)
     ):
         sys.exit(1)
     print(f"Passed {result.testsRun} Windows storage tests")

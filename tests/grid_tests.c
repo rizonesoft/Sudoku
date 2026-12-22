@@ -15,46 +15,43 @@ static int boundary(int origin, int i, bool end, int dpi) {
     return (ninths * dpi + 432) / 864;
 }
 static bool points(View *v) {
-    for (int dpi = 96; dpi <= 288; dpi += 12)
-        for (int offset = 0; offset <= 32; offset += 32) {
-            v->scale = dpi * IM_ONE / 96;
-            v->offset = offset;
-            int cols[1400], rows[1600];
-            for (int x = 0; x < 1400; x++)
-                cols[x] = -1;
-            for (int y = 0; y < 1600; y++)
-                rows[y] = -1;
-            for (int i = 0; i < 81; i++) {
-                int l = boundary(16, i % 9, false, dpi), r = boundary(16, i % 9 + 1, true, dpi);
-                int t = boundary(76 - offset, i / 9, false, dpi),
-                    b = boundary(76 - offset, i / 9 + 1, true, dpi);
-                im_rect f = grid_focus(v, i);
-                if (l != f.left || t != f.top || r != f.right || b != f.bottom)
-                    return false;
-                for (int x = l; x < r; x++)
-                    cols[x] = i % 9;
-                for (int y = t; y < b; y++)
-                    rows[y] = i / 9;
-                if (grid_hit(v, l, t) != i || grid_hit(v, r - 1, b - 1) != i || grid_hit(v, r, t) != -1 ||
-                    grid_hit(v, l, b) != -1 || grid_hit(v, l - 1, t) != -1 || grid_hit(v, l, t - 1) != -1)
-                    return false;
-            }
-            for (int n = 0; n < 30000; n++) {
-                int x = choice(1400), y = choice(1600);
-                int expect = rows[y] < 0 || cols[x] < 0 ? -1 : 9 * rows[y] + cols[x];
-                if (grid_hit(v, x, y) != expect)
-                    return false;
-            }
-            if (grid_hit(v, -1, -1) != -1)
+    for (int dpi = 96; dpi <= 288; dpi += 12) {
+        v->scale = dpi * IM_ONE / 96;
+        int cols[1400], rows[1600];
+        for (int x = 0; x < 1400; x++)
+            cols[x] = -1;
+        for (int y = 0; y < 1600; y++)
+            rows[y] = -1;
+        for (int i = 0; i < 81; i++) {
+            int l = boundary(16, i % 9, false, dpi), r = boundary(16, i % 9 + 1, true, dpi);
+            int t = boundary(76, i / 9, false, dpi), b = boundary(76, i / 9 + 1, true, dpi);
+            im_rect f = grid_focus(v, i);
+            if (l != f.left || t != f.top || r != f.right || b != f.bottom)
+                return false;
+            for (int x = l; x < r; x++)
+                cols[x] = i % 9;
+            for (int y = t; y < b; y++)
+                rows[y] = i / 9;
+            if (grid_hit(v, l, t) != i || grid_hit(v, r - 1, b - 1) != i || grid_hit(v, r, t) != -1 ||
+                grid_hit(v, l, b) != -1 || grid_hit(v, l - 1, t) != -1 || grid_hit(v, l, t - 1) != -1)
                 return false;
         }
+        for (int n = 0; n < 30000; n++) {
+            int x = choice(1400), y = choice(1600);
+            int expect = rows[y] < 0 || cols[x] < 0 ? -1 : 9 * rows[y] + cols[x];
+            if (grid_hit(v, x, y) != expect)
+                return false;
+        }
+        if (grid_hit(v, -1, -1) != -1)
+            return false;
+    }
     return true;
 }
 
 static View view;
 static Game game;
-static uint32_t a[1000 * 900], b[1000 * 900];
-static im_surface dest = {.width = 900, .height = 1000, .stride = 900, .pixels = a, .scale = IM_ONE};
+static uint32_t a[1064 * 900], b[1064 * 900];
+static im_surface dest = {.width = 900, .height = 1064, .stride = 900, .pixels = a, .scale = IM_ONE};
 static Style style;
 static bool paint(int count) {
     return grid_draw(&view, &dest, &style, view.allocator) && view.board.repainted == count;
@@ -62,7 +59,6 @@ static bool paint(int count) {
 static int states(im_appearance *system) {
     Position *p = &game.board;
     view.scale = IM_ONE;
-    view.offset = 0;
     view.active = true;
     appearance(&style, system, USE_DARK);
     p->grid[0] = game.clues[0] = p->grid[1] = p->grid[14] = 5;
@@ -238,7 +234,7 @@ int grid_tests(void) {
                 view.grid_keyboard = view.keyboard = choice(2);
                 break;
             case 10:
-                view.offset = choice(2) * 32;
+                view.hint_cell = choice(82) - 1;
                 break;
             default:
                 p->grid[i] = choice(10);
@@ -252,7 +248,7 @@ int grid_tests(void) {
             appearance(&style, &system, choice(2) ? USE_LIGHT : USE_DARK);
         dest.scale = view.scale;
         dest.width = 450 * view.scale / IM_ONE;
-        dest.height = 500 * view.scale / IM_ONE;
+        dest.height = 532 * view.scale / IM_ONE;
         size_t bytes = (size_t)dest.stride * dest.height * 4;
         memset(a, n, bytes);
         memset(b, n, bytes);

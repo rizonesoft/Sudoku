@@ -18,7 +18,7 @@ static int hover_tests(im_surface *dest, Style *style) {
         im_event move = {.kind = a->button == MORE ? IM_TOUCH_MOVE : IM_POINTER_MOVE,
                          .pointer_kind = a->button == MORE ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_MOUSE,
                          .x = (a->box.left + a->box.right) / (2 * IM_ONE),
-                         .y = 20};
+                         .y = 52};
         v.now_ms += 600;
         handle(&v, &move);
         if (a->button == NEW_GAME) {
@@ -36,7 +36,7 @@ static int hover_tests(im_surface *dest, Style *style) {
             return 44;
         im_rect b = v.tip.placed_rect;
         int x = (b.left + b.right) / (2 * IM_ONE), y = (b.top + b.bottom) / (2 * IM_ONE);
-        if (x < 0 || x >= dest->width || y < 38 || y >= dest->height)
+        if (x < 0 || x >= dest->width || y < 70 || y >= dest->height)
             return 45;
         uint32_t before = dest->pixels[y * dest->stride + x];
         v.now_ms += 300;
@@ -58,6 +58,85 @@ static int hover_tests(im_surface *dest, Style *style) {
     }
     game.started = game.paused = false;
     return 0;
+}
+
+/* The brightest channel difference from the pixel left of the bar's icon. */
+static int strongest(const im_surface *s, int left, int top, int right, int bottom) {
+    int most = 0;
+    uint32_t ground = s->pixels[top * s->stride + left - 2];
+    for (int y = top; y < bottom; y++)
+        for (int x = left; x < right; x++)
+            for (int shift = 0; shift <= 16; shift += 8) {
+                int d = (int)(s->pixels[y * s->stride + x] >> shift & 255) - (int)(ground >> shift & 255);
+                d = d < 0 ? -d : d;
+                most = d > most ? d : most;
+            }
+    return most;
+}
+/* Points inside and just outside every part of the bar, and the ink of its icon and name. */
+static bool caption(im_surface *s, const Style *style, int dpi) {
+#define AT(n) (((n) * dpi + 95) / 96) // the first pixel at or after a DIP
+    im_rect name = v.caption.layout.parts[IM_TITLE_TEXT];
+    if (name.left != 48 * IM_ONE || name.top != 8 * IM_ONE || name.bottom != 24 * IM_ONE)
+        return false;
+    int width = 450 * dpi / 96, buttons = 312;
+    const struct {
+        int x, y;
+        im_title_part part;
+    } points[] = {{AT(16), AT(8), IM_TITLE_ICON},      {AT(32) - 1, AT(24) - 1, IM_TITLE_ICON},
+                  {AT(16) - 1, AT(16), IM_TITLE_DRAG}, {AT(32), AT(16), IM_TITLE_DRAG},
+                  {AT(20), AT(8) - 1, IM_TITLE_DRAG},  {AT(20), AT(24), IM_TITLE_DRAG},
+                  {AT(60), AT(16), IM_TITLE_DRAG},     {AT(200), AT(32) - 1, IM_TITLE_DRAG},
+                  {AT(200), AT(32), IM_TITLE_OUTSIDE}, {AT(buttons) - 1, 0, IM_TITLE_DRAG},
+                  {AT(buttons), 0, IM_TITLE_NATIVE},   {width - 1, AT(32) - 1, IM_TITLE_NATIVE},
+                  {width, 0, IM_TITLE_OUTSIDE},        {-1, AT(16), IM_TITLE_OUTSIDE},
+                  {AT(200), -1, IM_TITLE_OUTSIDE}};
+    for (unsigned i = 0; i < sizeof points / sizeof points[0]; i++)
+        if (title_hit(&v, points[i].x, points[i].y, dpi) != points[i].part)
+            return false;
+    int ink[2][2];
+    for (int inactive = 0; inactive < 2; inactive++) {
+        if (!render(&v, s, style, !inactive, false))
+            return false;
+        ink[inactive][0] = strongest(s, AT(16), AT(8), AT(32), AT(24));
+        ink[inactive][1] = strongest(s, AT(48), AT(8), AT(88), AT(24));
+        // Nothing is drawn between the parts or under the buttons of Windows.
+        if (strongest(s, AT(33), AT(1), AT(47), AT(31)) > 3 ||
+            strongest(s, AT(90), AT(1), AT(94), AT(31)) > 3)
+            return false;
+    }
+    bool contrast = style->palette.theme == IM_CONTRAST;
+    return ink[0][0] > 60 && ink[0][1] > 90 && ink[1][0] < ink[0][0] * 3 / 4 && ink[1][0] > ink[0][0] / 4 &&
+           (contrast || ink[1][1] < ink[0][1] * 3 / 4);
+#undef AT
+}
+/* Windows' larger text fits in the bar, a narrow window keeps a valid one, and measured buttons move its end.
+ */
+static bool caption_limits(im_surface *s, const Style *style) {
+    im_caption_metrics left = {.left_inset = 207, .dpi = 144};
+    int width = s->width;
+    for (unsigned percent = 100; percent <= 225; percent += 25) {
+        v.text_scale = percent;
+        im_rect *name = &v.caption.layout.parts[IM_TITLE_TEXT];
+        if (!render(&v, s, style, true, false) || v.caption.layout.height != 32 * IM_ONE || name->top < 0 ||
+            name->bottom - name->top != 16 * IM_ONE * (percent < 200 ? percent : 200) / 100)
+            return false;
+    }
+    v.text_scale = 100;
+    title_reserve(&v, &left);
+    if (!render(&v, s, style, true, false) || title_hit(&v, 137, 9, 96) != IM_TITLE_NATIVE ||
+        title_hit(&v, 154, 9, 96) != IM_TITLE_ICON || title_hit(&v, 449, 9, 96) != IM_TITLE_DRAG)
+        return false;
+    title_reserve(&v, &(im_caption_metrics){.right_inset = 276, .dpi = 192});
+    im_fixed w[] = {IM_ONE, 100 * IM_ONE, 160 * IM_ONE, 450 * IM_ONE};
+    for (int i = 0; i < 4; i++) {
+        s->width = w[i] / IM_ONE;
+        render(&v, s, style, true, false);
+        if (v.caption.options.width != w[i])
+            return false;
+    }
+    s->width = width;
+    return title_hit(&v, 311, 9, 96) == IM_TITLE_DRAG && title_hit(&v, 312, 9, 96) == IM_TITLE_NATIVE;
 }
 
 static bool geometry(void) {
@@ -134,7 +213,7 @@ int im_main(void) {
         return 62;
     if (!traversal())
         return 63;
-    im_event move = {.kind = IM_POINTER_MOVE, .x = 20, .y = 20};
+    im_event move = {.kind = IM_POINTER_MOVE, .x = 20, .y = 52};
     handle(&v, &move);
     if (v.hover != DIFFICULTY)
         return 38;
@@ -202,7 +281,7 @@ int im_main(void) {
         }
         handle(&v, &tab);
     }
-    im_event e = {.kind = IM_TOUCH_DOWN, .x = 20, .y = 20, .pointer_id = 1};
+    im_event e = {.kind = IM_TOUCH_DOWN, .x = 20, .y = 52, .pointer_id = 1};
     handle(&v, &e);
     e.pointer_id = 2;
     handle(&v, &e);
@@ -243,7 +322,7 @@ int im_main(void) {
                               .mouse_button = device == IM_POINTER_KIND_MOUSE ? IM_MOUSE_BUTTON_PRIMARY
                                                                               : IM_MOUSE_BUTTON_NONE,
                               .x = x,
-                              .y = 20};
+                              .y = 52};
             im_event up = press;
             up.kind = device == 1 || device == 2 ? IM_TOUCH_UP : IM_POINTER_UP;
             if (device == IM_POINTER_KIND_MOUSE) {
@@ -267,10 +346,10 @@ int im_main(void) {
             layout(&v);
             if (a->ink != SECONDARY || v.nodes[i + 1].ink != SECONDARY)
                 return 60;
-            up.y = 60;
+            up.y = 92;
             if (handle(&v, &up) || v.pressed)
                 return 18;
-            up.y = 20;
+            up.y = 52;
             handle(&v, &press);
             if (handle(&v, &up) != a->button || handle(&v, &up))
                 return 19;
@@ -290,7 +369,7 @@ int im_main(void) {
                                      : device == 1 || device == 2 ? IM_TOUCH_DOWN
                                                                   : IM_POINTER_DOWN,
                              .x = 20,
-                             .y = 20,
+                             .y = 52,
                              .key = key ? 32 : 0,
                              .pointer_id = 8,
                              .mouse_button = device == IM_POINTER_KIND_MOUSE ? IM_MOUSE_BUTTON_PRIMARY
@@ -311,7 +390,7 @@ int im_main(void) {
     }
     v.entering = true;
     layout(&v);
-    e = (im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 250, .y = 20};
+    e = (im_event){.kind = IM_POINTER_DOWN, .mouse_button = IM_MOUSE_BUTTON_PRIMARY, .x = 250, .y = 52};
     handle(&v, &e);
     if (v.pressed)
         return 21;
@@ -336,7 +415,7 @@ int im_main(void) {
     v.keyboard = true;
     v.focus = DIFFICULTY;
     for (int dpi = 96; dpi <= 288; dpi += 48) {
-        int w = 450 * dpi / 96, h = 624 * dpi / 96;
+        int w = 450 * dpi / 96, h = 656 * dpi / 96;
         uint32_t *pixels = im_alloc((size_t)w * h * 4);
         if (!pixels)
             return 24;
@@ -345,8 +424,12 @@ int im_main(void) {
         appearance(&style, &system, USE_DARK);
         if (!render(&v, &dest, &style, true, false))
             return 25;
+        if (!caption(&dest, &style, dpi) || !render(&v, &dest, &style, true, false))
+            return 64;
         uint32_t dark = pixels[0];
         if (dpi == 96) {
+            if (!caption_limits(&dest, &style))
+                return 65;
             int result = hover_tests(&dest, &style);
             if (result)
                 return result;
@@ -354,15 +437,16 @@ int im_main(void) {
             if (!render(&v, &dest, &style, true, false))
                 return 51;
             // The outer keyboard focus stroke crosses the left margin at x = 3.
-            size_t margin = 20 * w + 3;
+            size_t margin = 52 * w + 3;
             uint32_t ring = pixels[margin];
-            if (pixels[20] == pixels[0] || pixels[w + 20] == pixels[w])
+            if (pixels[32 * w + 20] == pixels[32 * w] || pixels[33 * w + 20] == pixels[33 * w] ||
+                strongest(&dest, 3, 31, 100, 32) > 3)
                 return 61;
             if (!render(&v, &dest, &style, false, true) || pixels[0] != style.colour[BASE] ||
                 pixels[margin] != pixels[0])
                 return 35;
             if (!render(&v, &dest, &style, true, false) || pixels[0] != dark || pixels[margin] != ring ||
-                ring == pixels[20 * w])
+                ring == pixels[52 * w])
                 return 36;
         }
         im_icon_id icons[] = {IM_ICON_CHEVRON_DOWN_SMALL, IM_ICON_PAUSE, IM_ICON_ADD, IM_ICON_MORE};
@@ -375,8 +459,7 @@ int im_main(void) {
                 a->box.right - a->box.left != (a->icon == IM_ICON_ADD ? 16 : 18) * IM_ONE)
                 return 26;
             int ink = 0;
-            for (int y = (a->box.top / IM_ONE - 32) * dpi / 96; y < (a->box.bottom / IM_ONE - 32) * dpi / 96;
-                 y++)
+            for (int y = (a->box.top / IM_ONE) * dpi / 96; y < (a->box.bottom / IM_ONE) * dpi / 96; y++)
                 for (int x = a->box.left / IM_ONE * dpi / 96; x < a->box.right / IM_ONE * dpi / 96; x++)
                     ink += (pixels[y * w + x] & 255) > 128;
             if (ink < 4)
@@ -387,10 +470,14 @@ int im_main(void) {
         appearance(&style, &system, USE_LIGHT);
         if (!render(&v, &dest, &style, true, false) || pixels[0] == dark)
             return 29;
+        if (!caption(&dest, &style, dpi))
+            return 66;
         system.palette.theme = IM_CONTRAST;
         appearance(&style, &system, FOLLOW_WINDOWS);
         if (!render(&v, &dest, &style, false, false) || pixels[0] != style.colour[BASE])
             return 30;
+        if (!caption(&dest, &style, dpi))
+            return 67;
         im_appearance_defaults(&system);
         im_free(pixels);
     }
@@ -432,7 +519,7 @@ int im_main(void) {
     if (v.nodes[1].box.bottom > v.nodes[3].box.top || v.nodes[0].box.right >= v.nodes[4].box.left ||
         v.nodes[1].size != 18 || v.nodes[3].size != 16 || !im_equal(v.clock, "307445734561825:51"))
         return 58;
-    grid_release(&v.board);
+    view_release(&v);
     int keys = key_tests();
     return keys ? keys : grid_tests();
 }

@@ -14,13 +14,13 @@ static im_status read_date(im_local_date *out) {
 }
 #define im_clock_local_date read_date
 
-static bool run_probe(im_window *win, bool one_frame);
+static bool open_probe(im_window *win, bool activate);
 static bool snapshot(const im_window *win, im_appearance *out);
-#define im_window_run run_probe
+#define im_window_open open_probe
 #define im_appearance_read_window snapshot
 #include "../src/main.c"
 #undef im_appearance_read_window
-#undef im_window_run
+#undef im_window_open
 #undef im_clock_local_date
 
 static int sample = -1;
@@ -127,8 +127,7 @@ static bool send_button(im_window *win, Command cmd, bool release) {
         im_event e = {.kind = IM_POINTER_DOWN,
                       .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
                       .x = (int64_t)((b.left + b.right) / 2) * view.scale / (IM_ONE * 1LL * IM_ONE),
-                      .y = (int64_t)((b.top + b.bottom) / 2 - view.offset * IM_ONE) * view.scale /
-                           (IM_ONE * 1LL * IM_ONE)};
+                      .y = (int64_t)((b.top + b.bottom) / 2) * view.scale / (IM_ONE * 1LL * IM_ONE)};
         if (!native_event(win, &e) || view.pressed != cmd)
             return false;
         if (!release)
@@ -363,10 +362,10 @@ static void observe(im_window *win, im_canvas *canvas) {
     sample = -1;
 }
 
-static bool run_probe(im_window *win, bool one_frame) {
+static bool open_probe(im_window *win, bool activate) {
     native_paint = win->paint;
     native_event = win->event;
     win->paint = observe;
     win->event = change;
-    return im_window_run(win, one_frame);
+    return im_window_open(win, activate);
 }

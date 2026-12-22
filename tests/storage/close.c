@@ -1,18 +1,28 @@
 /* Non-shipping controller for save failures in the production window callbacks. */
 #include "window.h"
+#include <impossible/base.h>
 #include <impossible/file_test.h>
 #include <impossible/text.h>
 
-static bool run_close_probe(im_window *win, bool one_frame);
+static bool open_probe(im_window *win, bool activate);
+static bool close_probe(void);
 static bool invalidate(im_window *win, int left, int top, int right, int bottom);
 static bool set_icon(im_window *win, const uint32_t *pixels, int width, int height);
+static bool set_caption(im_window *win, int height, im_caption_test test);
+static char **own_name(int *count);
+#define im_args own_name
 #define im_window_set_icon_rgba set_icon
-#define im_window_run run_close_probe
+#define im_window_set_caption set_caption
+#define im_window_open open_probe
+#define im_window_run_loop close_probe
 #define im_window_invalidate invalidate
 #include "../../src/main.c"
 #undef im_window_invalidate
-#undef im_window_run
+#undef im_window_run_loop
+#undef im_window_open
+#undef im_window_set_caption
 #undef im_window_set_icon_rgba
+#undef im_args
 
 static bool broken, refused;
 static bool set_icon(im_window *win, const uint32_t *pixels, int width, int height) {
@@ -21,6 +31,17 @@ static bool set_icon(im_window *win, const uint32_t *pixels, int width, int heig
         return false;
     }
     return im_window_set_icon_rgba(win, pixels, width, height);
+}
+/* Started with an argument, Windows refuses the title bar. The program never sees the argument. */
+static bool refuse_caption;
+static char **own_name(int *count) {
+    char **args = im_args(count);
+    refuse_caption = args && *count == 2;
+    *count = args ? 1 : 0;
+    return args;
+}
+static bool set_caption(im_window *win, int height, im_caption_test test) {
+    return !refuse_caption && im_window_set_caption(win, height, test);
 }
 static bool invalidate(im_window *win, int left, int top, int right, int bottom) {
     return !broken && im_window_invalidate(win, left, top, right, bottom);
@@ -64,9 +85,12 @@ static bool control(im_window *win, const im_event *e) {
     return true;
 }
 
-static bool run_close_probe(im_window *win, bool one_frame) {
+static bool open_probe(im_window *win, bool activate) {
     win->event = control;
-    if (!im_window_run(win, one_frame))
+    return im_window_open(win, activate);
+}
+static bool close_probe(void) {
+    if (!im_window_run_loop())
         return false;
     static SaveFile reopened;
     if (save_open(&reopened, 0) != SAVE_RESTORED || reopened.current.game.cursor != 1 ||

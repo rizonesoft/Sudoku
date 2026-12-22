@@ -10,7 +10,7 @@ static bool presses(int device) {
                      .pointer_id = device,
                      .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
                      .x = 130,
-                     .y = 550};
+                     .y = 582};
     im_event up = down;
     up.kind = device ? IM_TOUCH_UP : IM_POINTER_UP;
     im_event move = down;
@@ -145,8 +145,8 @@ int key_tests(void) {
         if (handle(&v, &(im_event){.kind = IM_KEY_UP, .key = 13}) != v.focus)
             return 113;
     }
-    static uint32_t pixels[450 * 624];
-    im_surface frame = {.pixels = pixels, .width = 450, .height = 624, .stride = 450, .scale = IM_ONE};
+    static uint32_t pixels[450 * 656];
+    im_surface frame = {.pixels = pixels, .width = 450, .height = 656, .stride = 450, .scale = IM_ONE};
     im_appearance system;
     im_appearance_defaults(&system);
     Style style;
@@ -156,7 +156,7 @@ int key_tests(void) {
         v.keyboard = false;
         if (!render(&v, &frame, &style, true, false))
             return 114;
-        int at = row ? 527 * 450 + 38 : 467 * 450 + 260;
+        int at = row ? 559 * 450 + 38 : 499 * 450 + 260;
         uint32_t bare = pixels[at];
         v.keyboard = true;
         if (!render(&v, &frame, &style, true, false) || pixels[at] == bare)
@@ -176,27 +176,27 @@ int key_tests(void) {
     if (!render(&v, &frame, &style, true, false))
         return 121;
     int red[2] = {0};
-    for (int y = 535; y < 578; y++)
+    for (int y = 567; y < 610; y++)
         for (int x = 22; x < 53; x++) {
             uint32_t px = pixels[y * 450 + x];
             if ((px & 0xff0000) > 0x800000 && !(px & 0xff00))
-                red[y >= 562]++;
+                red[y >= 594]++;
         }
     if (!red[0] || !red[1])
         return 122;
     uint32_t before[40][32];
     for (int y = 0; y < 40; y++)
-        memcpy(before[y], pixels + (534 + y) * 450 + 22, sizeof before[y]);
+        memcpy(before[y], pixels + (566 + y) * 450 + 22, sizeof before[y]);
     v.hover = v.pressed = DIGIT_1;
     if (!render(&v, &frame, &style, true, false))
         return 123;
     for (int line = 0; line < 2; line++) {
         bool changed = false;
         for (int y = line ? 28 : 0; y < (line ? 40 : 28); y++)
-            changed |= memcmp(before[y], pixels + (534 + y) * 450 + 22, sizeof before[y]) != 0;
+            changed |= memcmp(before[y], pixels + (566 + y) * 450 + 22, sizeof before[y]) != 0;
         if (!changed)
             return 124;
     }
-    grid_release(&v.board);
+    view_release(&v);
     return 0;
 }

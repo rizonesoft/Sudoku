@@ -45,6 +45,10 @@ static void paint(im_window *win, im_canvas *canvas) {
     uint64_t time = now();
     game_tick(game, time);
     view.now_ms = (uint32_t)time;
+    im_caption_metrics native;
+    if (im_window_caption_metrics(win, &native))
+        title_reserve(&view, &native);
+    view.text_scale = system.text_scale_percent;
     im_tooltip_set_text_scale(&view.tip, im_scale_text_size(IM_ONE, system.text_scale_percent));
     im_tooltip_set_reduced_motion(&view.tip, system.reduced_animation);
     uint32_t delay;
@@ -121,6 +125,21 @@ static bool event(im_window *win, const im_event *e) {
         key_action(command);
     return true;
 }
+static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned dpi) {
+    (void)win;
+    im_title_part part = title_hit(&view, x, y, dpi);
+    return part == IM_TITLE_ICON     ? IM_CAPTION_ICON
+           : part == IM_TITLE_CLIENT ? IM_CAPTION_CLIENT
+                                     : IM_CAPTION_DRAG;
+}
+/* Windows adds its own title when the window opens. Taking that space for ours makes the
+   client taller by it, so the design's size is set again. A screen too small for it keeps
+   the opened size. */
+static bool host_title(im_window *win) {
+    if (!im_window_set_caption(win, TITLE_HEIGHT, caption_hit))
+        return false;
+    return im_window_set_client_size(win, 450, view.height) || win->state;
+}
 int im_main(void) {
     int argc;
     char **argv = im_args(&argc);
@@ -144,7 +163,7 @@ int im_main(void) {
         save_publish(&file);
     im_window win = {.title = L"Sudoku",
                      .width = 450,
-                     .height = view.height - view.offset,
+                     .height = view.height,
                      .paint = paint,
                      .event = event,
                      .on_close = request_close,
@@ -153,9 +172,14 @@ int im_main(void) {
     static const im_window_theme_mode frame[] = {[FOLLOW_WINDOWS] = IM_WINDOW_THEME_AUTO,
                                                  [USE_LIGHT] = IM_WINDOW_THEME_LIGHT,
                                                  [USE_DARK] = IM_WINDOW_THEME_DARK};
-    bool ran = im_window_set_theme_mode(&win, frame[file.current.prefs.theme]) && im_window_run(&win, false);
-    grid_release(&view.board);
-    if (!ran || !win.painted || failed)
+    bool ran = im_window_set_theme_mode(&win, frame[file.current.prefs.theme]) && im_window_open(&win, true);
+    if (ran && !host_title(&win))
+        display_failure(&win);
+    ran = ran && im_window_run_loop();
+    if (file.dirty)
+        save_publish(&file); // a window the host gave up on closes without asking
+    view_release(&view);
+    if (!ran || !win.painted || win.failed || failed)
         return 1;
     return file.dirty ? 1 : 0;
 }

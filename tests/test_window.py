@@ -84,7 +84,6 @@ class Window(unittest.TestCase):
                 "playing",
                 "all-notes",
                 "colours-and-lock",
-                "--below-title",
                 "--program",
                 CAPTURE.resolve(),
             ],
@@ -166,6 +165,8 @@ class Window(unittest.TestCase):
                     self.assertEqual(
                         [i["name"] for i in data["items"] if i["name"] != "symbol"],
                         [
+                            "win",
+                            "Sudoku",
                             "Difficulty",
                             "Easy",
                             "02:38",
@@ -204,10 +205,17 @@ class Window(unittest.TestCase):
             ("More", "box", [403, 34, 40, 36]),
             ("Pause (P)", "ink", "rgb(255, 0, 0)"),
             ("i", "box", [119, 634, 100, 3]),
+            ("Sudoku", "box", [48, 9, 40.03, 16]),
+            ("Sudoku", "text", "Puzzle"),
+            ("win", "fill", ""),
         ):
             altered = deepcopy(data)
             next(i for i in altered["items"] if i["name"] == name)[field] = bad
             self.assertTrue(design.compare_layout(data, altered), (name, field))
+        for name in ("win", "Sudoku"):
+            missing = deepcopy(data)
+            missing["items"] = [i for i in data["items"] if i["name"] != name]
+            self.assertTrue(design.compare_layout(data, missing), name)
 
         with Image.open(path) as im:
             self.assertEqual(

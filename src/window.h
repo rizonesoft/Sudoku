@@ -1,6 +1,7 @@
 #pragma once
 #include "hint.h"
 #include "grid.h"
+#include <controls/title_bar.h>
 #include <controls/tooltip.h>
 #include <icon.h>
 #include <gesture.h>
@@ -67,16 +68,24 @@ typedef struct View {
     im_pointer_kind device;
     int key;
     im_fixed scale;
-    int offset;
+    im_title_bar caption;
+    uint32_t *brand; /* the premultiplied icon, ICON_SIZE square, and then `icon` made from it */
+    im_picture icon;
+    im_fixed native_left, native_right; /* space Windows keeps for its caption buttons */
     uint32_t now_ms;
+    unsigned text_scale;
     im_tooltip_service tips;
     im_tooltip tip;
     Command tip_owner;
 } View;
-enum { ICON_SIZE = 64 };
+enum { ICON_SIZE = 64, TITLE_HEIGHT = 32 };
 /* Straight ARGB pixels owned by the caller. Release with im_free. */
 uint32_t *window_icon(void);
 bool view_init(View *v, Game *game);
+void view_release(View *v);
+/* What the title bar has at a client pixel, for the hit test of the window. */
+im_title_part title_hit(const View *v, int x, int y, unsigned dpi);
+void title_reserve(View *v, const im_caption_metrics *native);
 void layout(View *v);
 Command handle(View *v, const im_event *event);
 uint32_t next_frame(const View *v);

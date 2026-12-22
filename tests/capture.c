@@ -126,7 +126,6 @@ static bool tool_states(void) {
             return false;
         view.covered = i >= 8;
         game.paused = im_equal(scene, "paused");
-        view.offset = 0;
         dest.height = view.height;
         if (!render(&view, &dest, &style, false, false))
             return false;
@@ -144,7 +143,7 @@ static bool tool_states(void) {
             if (!render(&view, &dest, &style, false, false) || painted_tool(3) != 7)
                 return false;
         }
-        grid_release(&view.board);
+        view_release(&view);
     }
     bool ok = !rows.failed && im_print(rows.data);
     im_text_free(&rows);
@@ -283,7 +282,26 @@ static void record(im_text *json, const Style *style) {
     im_add(json, scene);
     im_add(json, "\":{\"size\":[450,");
     im_add_number(json, view.height, 1);
-    im_add(json, "],\"items\":[");
+    im_add(json, "],\"items\":[{\"name\":\"win");
+    bounds(json, (im_rect){0, 0, 450 * IM_ONE, view.height * IM_ONE});
+    im_add(json, "],\"radius\":0,\"ink\":");
+    colour(json, style, PRIMARY);
+    im_add(json, ",\"fill\":\"linear-gradient(160deg, ");
+    for (int i = 0; i < 3; i++) {
+        rgba(json, style->background[i].argb);
+        im_add(json, i == 0 ? ", " : i == 1 ? " 55%, " : ")\"},");
+    }
+    const im_title_bar *bar = &view.caption;
+    im_add(json, "{\"name\":\"");
+    im_add(json, bar->options.title);
+    bounds(json, bar->layout.parts[IM_TITLE_TEXT]);
+    im_add(json, "],\"text\":\"");
+    im_add(json, bar->options.title);
+    im_add(json, "\",\"type\":[");
+    im_add_number(json, bar->options.caption.font_size / IM_ONE, 1);
+    im_add(json, ",400],\"radius\":0,\"ink\":");
+    colour(json, style, PRIMARY);
+    im_add(json, ",\"fill\":\"\"},");
     for (int i = 0; i < view.count + view.key_count; i++) {
         Element *e = element(&view, i);
         im_rect r = e->box;
@@ -350,7 +368,6 @@ static bool capture(const char *folder, bool dark, const im_canvas *host) {
     system.reduced_animation = true;
     Style style;
     appearance(&style, &system, dark ? USE_DARK : USE_LIGHT);
-    view.offset = 0;
     im_surface dest = {.pixels = pixels, .width = 450, .height = view.height, .stride = 450, .scale = IM_ONE};
     if (!render(&view, &dest, &style, true, false))
         return false;

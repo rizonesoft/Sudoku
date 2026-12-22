@@ -483,9 +483,11 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 **Corrected 2026-12-21:** A runtime paint, caption or scheduling failure must respect the save veto. Prove a dirty move survives failed publication during a display failure and is read back after retry. Before completion require the actual compact Brand image capability in tools/sdk_needs.json alongside the title bar stamp and verify it at the green pin. Record both Windows and WSL checks on the committed work.
 
 **Phase:** 2
-**Needs:** display-session, caption, third-party
+**Needs:** display-session, caption
 
 **Parked 2026-12-21:** SDK response 1797878260750140-bcc4d0 to 1797844932837603-ad2238 identifies the compact picture API in db31808. The caption probe now requires icon_picture as well as the stamp. The menu pin 8fd6187 (Sudoku 86f7588) lacks it. Keep third-party until an SDK build containing the API passes. Adopt that green commit and verify the pinned probe. Supply a borrowed premultiplied im_picture, IM_ICON_NONE and a 2 DIP left inset for the compact Brand icon. Route IM_TITLE_ICON to IM_CAPTION_ICON. Native host icon, minimise, maximise, restore, save veto and display failure checks pass. The six full frames still fail on missing chrome. Resume with the production SDK caption and full-client input, full layouts and host walk before the one design check and review round. Both plan reviews and advisory are complete.
+
+**Resumed 2026-12-22:** SDK 9cd7ce7 (Sudoku 1ab5d81) carries the compact picture API and its Build is green, so `third-party` is met and removed. Both pinned probes, caption and menus, return ready.
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Window" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** know the window, move it and close it.

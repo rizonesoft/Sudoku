@@ -6,6 +6,7 @@
 #include <input.h>
 
 #define PX(n) ((n) * IM_ONE)
+enum { NATIVE_BUTTONS = 3 * 46 }; // minimise, maximise and close, until Windows has measured them
 static const char *titles[] = {"Easy",       "Medium", "Hard", "Expert", "Master", "Puzzle of the day",
                                "Your puzzle"};
 
@@ -151,19 +152,95 @@ static const im_allocator alloc;
 bool view_init(View *v, Game *game) {
     *v = (View){.game = game,
                 .allocator = alloc,
-                .offset = 32,
+                .native_right = PX(NATIVE_BUTTONS),
                 .scale = IM_ONE,
                 .hovered_cell = -1,
                 .hint_cell = -1,
                 .clashes = true,
                 .same = true,
+                .text_scale = 100,
                 .peers = true};
     if (!typeface_init(&v->fonts))
         return false;
     im_tooltip_service_init(&v->tips);
     im_tooltip_init(&v->tip, NULL, &v->tips);
+    im_title_bar_init(&v->caption);
+    uint32_t *pixels = window_icon();
+    v->brand = im_alloc(2 * ICON_SIZE * ICON_SIZE * sizeof *v->brand);
     layout(v);
-    return true;
+    bool ok = pixels && v->brand &&
+              im_picture_premultiply_straight((const uint8_t *)pixels, ICON_SIZE, ICON_SIZE, ICON_SIZE * 4,
+                                              false, v->brand, ICON_SIZE);
+    im_free(pixels);
+    return ok;
+}
+void view_release(View *v) {
+    im_title_bar_destroy(&v->caption);
+    im_free(v->brand);
+    v->brand = NULL;
+    v->icon = (im_picture){0};
+    grid_release(&v->board);
+}
+
+static im_fixed dips(int px, unsigned dpi) { return (int64_t)px * 96 * IM_ONE / dpi; }
+void title_reserve(View *v, const im_caption_metrics *native) {
+    v->native_left = dips(native->left_inset, native->dpi);
+    v->native_right = dips(native->right_inset, native->dpi);
+}
+im_title_part title_hit(const View *v, int x, int y, unsigned dpi) {
+    return im_title_bar_hit(&v->caption, dips(x, dpi), dips(y, dpi), IM_DEVICE_MOUSE);
+}
+/* How much of the ICON_SIZE long side of an output pixel lies in source pixel `at`, n long. */
+static uint32_t overlap(int start, int at, int n) {
+    int from = at * n > start ? at * n : start, to = (at + 1) * n;
+    return (to < start + ICON_SIZE ? to : start + ICON_SIZE) - from;
+}
+/* The SDK samples a picture at single points, which loses most of one that shrinks to a quarter.
+   So the icon is averaged to the size it has on this display and drawn pixel for pixel. */
+static void title_icon(View *v, im_fixed scale) {
+    int n = (16LL * scale + IM_ONE / 2) / IM_ONE;
+    n = n < 1 ? 1 : n > ICON_SIZE ? ICON_SIZE : n;
+    if (v->icon.width == n)
+        return;
+    uint32_t *out = v->brand + ICON_SIZE * ICON_SIZE;
+    for (int i = 0; i < n * n; i++) {
+        // In units of 1 / n of a source pixel, each side of the square is ICON_SIZE long.
+        int left = i % n * ICON_SIZE, top = i / n * ICON_SIZE;
+        uint32_t sum[4] = {0};
+        for (int y = top / n; y * n < top + ICON_SIZE; y++)
+            for (int x = left / n; x * n < left + ICON_SIZE; x++) {
+                uint32_t share = overlap(left, x, n) * overlap(top, y, n);
+                for (int c = 0; c < 4; c++)
+                    sum[c] += (v->brand[y * ICON_SIZE + x] >> 8 * c & 255) * share;
+            }
+        out[i] = 0;
+        for (int c = 0; c < 4; c++)
+            out[i] |= (sum[c] + ICON_SIZE * ICON_SIZE / 2) / (ICON_SIZE * ICON_SIZE) << 8 * c;
+    }
+    v->icon = (im_picture){out, n, n, n};
+}
+/* The icon and the name. Its text grows with Windows' up to the height of the bar. */
+static bool title_layout(View *v, const im_surface *s, const Style *style, bool active) {
+    im_fixed w = (int64_t)s->width * IM_ONE * IM_ONE / s->scale;
+    im_fixed right = v->native_right < w ? v->native_right : w;
+    im_fixed left = v->native_left + PX(2);
+    title_icon(v, s->scale);
+    im_title_bar_options options = {.width = w,
+                                    .left_inset = left < w - right ? left : w - right,
+                                    .right_inset = right,
+                                    .title = "Sudoku",
+                                    .name = "Sudoku",
+                                    .icon_picture = &v->icon,
+                                    .inactive = !active,
+                                    .reduced_motion = true,
+                                    .text_scale = v->text_scale < 200 ? v->text_scale : 200,
+                                    .palette = style->palette,
+                                    .caption = {.font = &v->fonts.face[small.face],
+                                                .font_size = PX(small.size),
+                                                .line_height = PX(small.line_height),
+                                                .kerning = true},
+                                    .alloc = alloc};
+    return im_title_bar_update(&v->caption, &options, v->now_ms);
 }
 
 void cancel_press(View *v) {
@@ -175,8 +252,7 @@ void cancel_press(View *v) {
 static Command hit(View *v, const im_event *e) {
     if (v->scale <= 0)
         return NONE;
-    int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale,
-            y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale + PX(v->offset);
+    int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale, y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale;
     for (int i = 0; i < v->count + v->key_count; i++) {
         Element *a = element(v, i);
         im_rect b = a->box;
@@ -202,9 +278,8 @@ static void tooltip(View *v, const im_event *e) {
                 continue;
             v->tip_owner = owner;
             v->tip.owner_rect = a->box;
-            v->tip.owner_rect.top -= PX(v->offset);
-            v->tip.owner_rect.bottom -= PX(v->offset);
-            v->tip.work_area = box(0, 0, PX(450), PX(v->height - v->offset));
+            // Windows draws its buttons over the title bar, so a tip stays below it.
+            v->tip.work_area = box(0, PX(TITLE_HEIGHT), PX(450), PX(v->height));
             im_tooltip_set_text(&v->tip, &v->fonts.face[REGULAR], a->name, im_length(a->name));
             break;
         }
@@ -213,7 +288,7 @@ static void tooltip(View *v, const im_event *e) {
         return;
     int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale;
     int64_t y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale;
-    if (x < 0 || x >= PX(450) || y < 0 || y >= PX(v->height - v->offset))
+    if (x < 0 || x >= PX(450) || y < 0 || y >= PX(v->height))
         dismiss(v);
     else
         im_tooltip_on_pointer_move(&v->tip, x, y, v->now_ms);
@@ -411,7 +486,7 @@ static bool label(View *v, im_surface *surface, Element *e, im_rect b, uint32_t 
     const im_font *font = &v->fonts.face[e->face];
     im_fixed size = e->digit_size ? scaled(e->digit_size, v->scale) : e->size * v->scale;
     if (e->owner >= DIGIT_1 && pressed(v, e->owner)) {
-        im_fixed mid = scaled((v->digits.top + v->digits.bottom) / 2 - PX(v->offset), v->scale);
+        im_fixed mid = scaled((v->digits.top + v->digits.bottom) / 2, v->scale);
         b.left += (b.right - b.left) / 50;
         b.top += (mid - b.top) / 25;
         b.bottom += (mid - b.bottom) / 25;
@@ -448,19 +523,18 @@ static uint32_t inset_brush(uint32_t fill, uint32_t stroke) {
 
 static bool draw(im_surface *s, const Style *style, void *context) {
     View *v = context;
+    if (!im_title_bar_draw(&v->caption, s))
+        return false;
     for (int i = 0; i < v->count + v->key_count; i++) {
         Element *e = element(v, i);
         im_rect r = e->box;
-        r.top -= PX(v->offset);
-        r.bottom -= PX(v->offset);
         im_rect b = {scaled(r.left, v->scale), scaled(r.top, v->scale), scaled(r.right, v->scale),
                      scaled(r.bottom, v->scale)};
         uint32_t ink = style->colour[e->ink];
         im_rect text_box = b;
         if (e->caption.right)
-            text_box = (im_rect){
-                scaled(e->caption.left, v->scale), scaled(e->caption.top - PX(v->offset), v->scale),
-                scaled(e->caption.right, v->scale), scaled(e->caption.bottom - PX(v->offset), v->scale)};
+            text_box = (im_rect){scaled(e->caption.left, v->scale), scaled(e->caption.top, v->scale),
+                                 scaled(e->caption.right, v->scale), scaled(e->caption.bottom, v->scale)};
         if (e->owner >= DIGIT_1) {
             if (!key_available(v, e->owner))
                 ink = style->colour[DISABLED];
@@ -493,8 +567,8 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                                  .focus_state = IM_FOCUS_KEYBOARD,
                                  .focus_visual_margin = {-PX(3), -PX(3), -PX(3), -PX(3)},
                                  .focus_visual_primary_thickness = {PX(2), PX(2), PX(2), PX(2)}};
-                if (r.top < PX(3))
-                    focus.focus_visual_margin.top = -r.top;
+                if (r.top < PX(TITLE_HEIGHT + 3)) // Windows draws its buttons over the title bar.
+                    focus.focus_visual_margin.top = PX(TITLE_HEIGHT) - r.top;
                 if (!im_input_draw_focus_visual(s, &focus))
                     return false;
             }
@@ -531,6 +605,8 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
         dismiss(v);
     im_tooltip_step_timers(&v->tip, v->now_ms);
     surface_draw(dest, style, active, mica);
+    if (!title_layout(v, dest, style, active))
+        return false;
     if (!grid_draw(v, dest, style, v->allocator)) {
         grid_release(&v->board);
         if (!grid_draw(v, dest, style, v->allocator))

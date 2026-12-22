@@ -11,7 +11,6 @@ typedef struct {
 
 typedef struct {
     im_allocator allocator;
-    int offset;
     im_surface image;
     im_glyph_cache glyphs;
     Square cells[81];

@@ -36,7 +36,7 @@ static int snap(const View *v, im_fixed origin, int i, bool end) {
     return (int)((n * v->scale + 9LL * IM_ONE * IM_ONE / 2) / (9LL * IM_ONE * IM_ONE));
 }
 im_rect grid_focus(const View *v, int index) {
-    im_fixed x = v->grid.left, y = v->grid.top - DIP(v->offset);
+    im_fixed x = v->grid.left, y = v->grid.top;
     int row = index / 9, col = index % 9;
     return (im_rect){snap(v, x, col, false), snap(v, y, row, false), snap(v, x, col + 1, true),
                      snap(v, y, row + 1, true)};
@@ -138,7 +138,7 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
     const uint32_t *col = g->colours;
     im_rect r = grid_focus(v, i), b = grid_cell(v->grid, i);
     im_surface s = g->image;
-    int x = r.left - pixel(v->grid.left, v->scale), y = r.top - pixel(v->grid.top - DIP(v->offset), v->scale);
+    int x = r.left - pixel(v->grid.left, v->scale), y = r.top - pixel(v->grid.top, v->scale);
     s.pixels += y * s.stride + x;
     s.width = r.right - r.left;
     s.height = r.bottom - r.top;
@@ -166,7 +166,7 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
         im_fixed size = scale((int64_t)width * 62 / 1000, v->scale);
         if (!digit(&s, alloc, &v->fonts.face[SEMIBOLD], c.digit, size,
                    scale((b.left + b.right) / 2, v->scale) - DIP(r.left),
-                   scale((b.top + b.bottom) / 2 - DIP(v->offset), v->scale) - DIP(r.top), ink))
+                   scale((b.top + b.bottom) / 2, v->scale) - DIP(r.top), ink))
             return false;
         if (c.clash) {
             int w = pixel(advance(&v->fonts.face[SEMIBOLD], '0' + c.digit, size, true), IM_ONE);
@@ -181,7 +181,7 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
             if (!digit(&s, alloc, &v->fonts.face[bold ? BOLD : REGULAR], d,
                        scale((int64_t)width * 29 / 1000, v->scale),
                        scale((note.left + note.right) / 2, v->scale) - DIP(r.left),
-                       scale((note.top + note.bottom) / 2 - DIP(v->offset), v->scale) - DIP(r.top),
+                       scale((note.top + note.bottom) / 2, v->scale) - DIP(r.top),
                        bold && c.fill != PICK && !g->contrast ? col[ORANGE] : ink))
                 return false;
         }
@@ -215,9 +215,8 @@ bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc
     if (w < 300 || h < 300 || w > 4096 || h > 4096 || left < 0 || top < 0)
         return false;
     bool contrast = style->palette.theme == IM_CONTRAST;
-    if (g->scale != v->scale || g->image.width != w || g->image.height != h || g->offset != v->offset) {
+    if (g->scale != v->scale || g->image.width != w || g->image.height != h) {
         grid_release(g);
-        g->offset = v->offset;
         g->allocator = alloc;
         g->image = (im_surface){.premul_alpha = true,
                                 .pixels = alloc.alloc(alloc.ctx, (size_t)w * h * 4),
