@@ -639,7 +639,9 @@ Every key the help names, and nothing that surprises.
 > **Review:** `docs/reviews/d01-t01-s15.json`
 
 ## 16. Messages: hint, check and result
-> **Started:** 2026-12-22T01:23Z
+> **Started:** 2026-12-22T17:35Z
+
+**Corrected 2026-12-22:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T01:23Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s16-chain1.md`.
 
 One place under the keys says what matters now.
 
@@ -682,6 +684,10 @@ One place under the keys says what matters now.
 **Test checkpoint:** `python3 tools/check_native.py "Hint" "Clash" "Solved"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel. `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the new tests fail when their production change is reverted.
 
 ## 17. Level and More menus
+
+> **Started:** 2026-12-22T17:35Z
+
+**Corrected 2026-12-22:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T02:42Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s17-chain1.md`.
 
 Two menus hold all that is not the puzzle itself.
 
@@ -731,6 +737,10 @@ Two menus hold all that is not the puzzle itself.
 **Test checkpoint:** `python3 tools/check_native.py "Difficulty menu" "More menu"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel. `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the new tests fail when their production change is reverted.
 
 ## 18. New puzzle and pause
+
+> **Started:** 2026-12-22T17:35Z
+
+**Corrected 2026-12-22:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T03:31Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s18-chain1.md`.
 
 Nothing that was worked for is lost without a question.
 
@@ -888,6 +898,10 @@ Two dialogs to read.
 
 ## 21. Settings
 
+> **Started:** 2026-12-22T17:35Z
+
+**Corrected 2026-12-22:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T05:57Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s21-chain1.md`.
+
 Verify that a theme override from §10 survives restart and leaving contrast mode.
 
 Each setting acts at once and is kept.
@@ -1018,6 +1032,10 @@ Close the window in the middle of a puzzle and find it there again.
 
 ## 23. Screen reader
 
+> **Started:** 2026-12-22T17:35Z
+
+**Corrected 2026-12-22:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T08:38Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s23-chain1.md`.
+
 Everything that can be done by eye can be done by ear.
 
 **Corrected 2026-12-22:** The bridge. Impossible SDK D07 T01 §8, stamped 2026-12-19, gives the window's provider, every pattern this page needs, focus and events, and the pinned commit has it. D07 T01 §9 is about reading and selecting inside a text box, and this program has none, so the need `uia` in `tools/sdk_needs.json` names §8 alone.
@@ -1074,6 +1092,10 @@ Everything that can be done by eye can be done by ear.
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
 
 ## 24. Small windows and maximise
+
+> **Started:** 2026-12-22T17:35Z
+
+**Corrected 2026-12-22:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T10:58Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s24-chain1.md`.
 
 From a narrow strip to a whole screen.
 
