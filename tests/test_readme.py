@@ -674,7 +674,7 @@ SHOWN = {
     "/skips": "<h4>C</h4>",
     "/goes": """<div style="height:3000px"></div><h2 id="user-content-far">D</h2><script>addEventListener('load', () => {
     const to = document.getElementById('user-content-' + location.hash.slice(1));
-    if (to) to.scrollIntoView();
+    if (to) setTimeout(() => to.scrollIntoView(), 1500);
 });</script>""",
 }
 
@@ -736,18 +736,18 @@ class Live(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
     def test_parts(self):
         """The browser says whether a link's part is there to be seen."""
+
+        def look(urls, **more):
+            return readme.look_at_parts(urls, patience=3000, **more)
+
         there = ("old", "user-content-part", "made", "top", "caf%C3%A9")
         gone = ("part", "other", "field", "shape", "note", "hidden", "unused", "search")
-        faults, unknown = readme.look_at_parts(
-            [f"{self.at}/#{n}" for n in there + gone]
-        )
+        faults, unknown = look([f"{self.at}/#{n}" for n in there + gone])
         self.assertEqual(unknown, [])
         self.assertEqual(
             faults, [f"{self.at}/#{n} has no part of that name" for n in gone]
         )
-        faults, unknown = readme.look_at_parts(
-            ["http://127.0.0.1:1/#a", self.at + "/busy#a"]
-        )
+        faults, unknown = look(["http://127.0.0.1:1/#a", self.at + "/busy#a"])
         self.assertEqual((faults, len(unknown)), ([], 2))
         # GitHub's script goes to its own names without their first word. Where it does not, the part is not reached.
         for path, reached in (
@@ -755,9 +755,9 @@ class Live(unittest.TestCase):
             ("/goes#far", True),
             ("/goes#none", False),
         ):
-            faults, unknown = readme.look_at_parts([self.at + path], github="127.0.0.1")
+            faults, unknown = look([self.at + path], github="127.0.0.1")
             self.assertEqual((not faults, unknown), (reached, []), path)
-        faults, _ = readme.look_at_parts([f"{self.at}/goes#far"])
+        faults, _ = look([f"{self.at}/goes#far"])
         self.assertEqual(len(faults), 1)  # no other host has such names
 
     def test_pages(self):

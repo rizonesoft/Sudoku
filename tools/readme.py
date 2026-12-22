@@ -138,9 +138,9 @@ PART = """github => {
 }"""
 
 
-def look_at_parts(urls, github="github.com"):
+def look_at_parts(urls, github="github.com", patience=15000):
     """Faults and what could not be seen, for the addresses that name a part of a page."""
-    from playwright.sync_api import Error, sync_playwright
+    from playwright.sync_api import Error, TimeoutError, sync_playwright
 
     faults, unknown = [], []
     with sync_playwright() as play:
@@ -153,7 +153,9 @@ def look_at_parts(urls, github="github.com"):
                     unknown.append(f"cannot verify {url}: {answer.status}")
                     continue
                 page.wait_for_load_state("networkidle", timeout=30000)
-                if not page.evaluate(PART, github):
+                try:  # a page's own script may take its time on a busy PC
+                    page.wait_for_function(PART, arg=github, timeout=patience)
+                except TimeoutError:
                     faults.append(f"{url} has no part of that name")
             except Error as error:
                 unknown.append(f"cannot verify {url}: {str(error).splitlines()[0]}")
