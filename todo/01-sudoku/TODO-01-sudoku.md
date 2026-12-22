@@ -43,7 +43,7 @@ title: "TODO-01 -- Sudoku"
 | 9 | §9 | Native frames and layouts against the design | -- | [x] |
 | 10 | §10 | Selenium UI and the colours of the contract | §9 | [x] |
 | 11 | §11 | Window, first row and foot | §9, §10, §3 | [x] |
-| 12 | §12 | Windows 11 title bar | §11 | [ ] |
+| 12 | §12 | Windows 11 title bar | §11 | [x] |
 | 13 | §13 | Grid | §11, §6 | [x] |
 | 14 | §14 | Digit keys and tools | §13 | [ ] |
 | 15 | §15 | Playing by pointer, touch and keyboard | §14 | [ ] |
@@ -500,14 +500,17 @@ The SDK's title bar, with the program's icon and name, and nothing drawn in its 
 1. Adopt the SDK commit that meets the Need. Done when: the build passes on it.
 2. Host the title bar. Done when: the window behaves as any other.
 
-- [ ] Build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Host the title bar with the icon from `identity/` and the title Sudoku in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
-- [ ] Leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
-- [ ] Show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
-- [ ] Compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py` passes for each of them without `--below-title`. Cheaper substitute: the rest of the window.
-- [ ] Commit: `window: the Windows 11 title bar`
+- [x] Build with an SDK that has the Windows 11 title bar, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned caption` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [x] Host the title bar with the icon from `identity/` and the title Sudoku in `src/window.c`. Done when: icon, title and the first row of the page are where `design/layout.json` has them. Cheaper substitute: a painted strip.
+- [x] Leave minimise, maximise, restore, close, snap choices, system menu and drag to the host. Done when: the walk over each passes by pointer, touch and keyboard. Cheaper substitute: a button of our own.
+- [x] Show the inactive window as the contract does. Done when: an inactive window has the plain surface and the paler title. Cheaper substitute: one look.
+- [x] Compare the states that are built with the title bar in them. Done when: `python3 tools/check_native.py` passes for each of them without `--below-title`. Cheaper substitute: the rest of the window.
+- [x] Commit: `window: the Windows 11 title bar`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` and the WSL command `python3 tools/check_native.py "Playing" "All notes" "Colours and lock"` both exit 0 after the commit. Verify rejection of a missing and a displaced caption and that new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-22 | §12 | eb3a9ab999dab534c6a8e7ed43f277a6bb58facf
+> **Review:** `docs/reviews/d01-t01-s12.json`
 
 ## 13. Grid
 > **Started:** 2026-12-19T23:59Z
