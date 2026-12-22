@@ -638,7 +638,15 @@ One place under the keys says what matters now.
 
 **Corrected 2026-12-22:** Text wraps at words inside the card, up to the longest reason the engine writes (HINT_TEXT). Each line adds 20 to the card and to the window; the grid, tools and digits keep their place to the pixel. The window follows only while it has the page's own height, so a maximised, snapped or resized window keeps its size. When the screen has no room the window stays as it is. Buttons are reached by Tab after the digits and by Enter or Space, by mouse, touch and pen, keep the focus from step to step, and give it back to the grid when they go.
 
-**Corrected 2026-12-22:** Statistics and New puzzle under the result send the same commands as their menu entry and button; what they open is built in §21 and §18, and a test here receives each command. Proofs: `tests/message_tests.c` for the words with none, one and several errors, best, not best and own puzzle, wrapping at every width of line, a word longer than a line, and which command shows which button; `tests/live_window.c` for the three steps by pointer and keyboard with exact board, notes, history, undo and redo, a failed save, a stale hint, and the client height before and after with the same grid pixels; `tools/check_native.py` for Hint, Clash and Solved in both themes with the whole title bar.
+**Corrected 2026-12-22:** Statistics and New puzzle under the result send the same commands as their menu entry and button; what they open is built in §20 and §18, and a test here receives each command. Proofs: `tests/message_tests.c` for the words with none, one and several errors, best, equal, slower and own puzzle, wrapping at every width of line, a word longer than a line, and which command shows which button; `tests/live_window.c` for the three steps by pointer and keyboard with exact board, notes, history, undo and redo, a failed save, a stale hint, and the client height before and after with the same grid pixels; `tools/check_native.py` for Hint, Clash and Solved in both themes with the whole title bar.
+
+**Corrected 2026-12-22:** After the plan review. The result makes no claim that the save cannot prove: a time equal to the best on record, first, better, tied or reopened, says "That is your best Easy time.", and a slower one names the best. After undo the clock goes on, so finishing or redoing again shows the clock's new time against the same record, credits nothing twice, and a restart shows the same sentence. After a reset of the statistics (§20) only the time stands.
+
+**Corrected 2026-12-22:** `save_apply_hint` answers a refused last number with `HINT_REFUSED`, apart from an invalid hint and from an accepted step whose save fails. The hint then stands at Place it, the sentence about the date is shown, and the same button finishes the puzzle once the date is there. Tests cover it by hand and by hint, with board, history and credit unchanged by the refusal.
+
+**Corrected 2026-12-22:** What each answer of the engine shows: where, why, digit and notes their text with its button; a wrong entry the words of Check, the first wrong square chosen and no hint used; a stalled or exhausted search "No next step was found."; an invalid hint or a board that contradicts itself "This hint could not be shown."; solved and paused nothing. All but the first kind have Close alone and no ring. The live test goes through them, Close at every step, automatic checking on and off, a clue, notes over a number and a full wrong grid, each with the exact sentence and the chosen square. Every command that keeps or takes away a message is asserted, as are Tab order, Enter and Space, the focus from step to step and back to the grid, and one activation per press for touch and pen.
+
+**Corrected 2026-12-22:** The client grows by exactly 96 for one line and 20 for each further line, and returns, in the live window; a hand-sized and a maximised window keep their size. Nothing in the card lies outside it. Scrolling what the screen has no room for is §24's, and the height of a line under larger Windows text is §25's, which reads it from one place in `src/message.c`. `tests/capture.c` accepts Hint and Solved and builds them from the engine's own answers. `src/message.c` joins every target that has `src/play.c`, `tests/window_tests.c` calls `message_tests`, and the checker's planted one-pixel shift must fail each state.
 
 **Phase:** 2
 **Needs:** display-session
@@ -647,7 +655,7 @@ One place under the keys says what matters now.
 **Job:** get help without losing the thread.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files; the disk fills or the process ends during a save.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files; the disk fills or the process ends during a save; Windows text is larger.
 
 **Build order:**
 
@@ -747,6 +755,8 @@ Type it in, start, and play it like any other.
 ## 20. Statistics and help
 
 Two dialogs to read.
+
+**Corrected 2026-12-22:** Statistics opens from More and from the result of a finished puzzle (`SAY_STATISTICS`, §16). Verify both, and that closing returns to the finished puzzle and its message.
 
 **Phase:** 2
 **Needs:** display-session, dialog
