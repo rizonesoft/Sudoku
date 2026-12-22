@@ -127,11 +127,13 @@ The grid is empty, all squares take clues, tools are off and the clock stands at
 ## Menus
 
 - Level: the five with their reasoning, Puzzle of the day with the date, Enter your own….
+- Puzzle of the day starts today's. Its date, or Right on the entry, opens a calendar in which today and earlier days can be chosen.
 - More: Fill in all notes, Colour this square, Start this puzzle again, Statistics, How to play, Settings. Start again and Enter your own… ask when there are entries.
 
 ## Dialogs
 
 - New puzzle: "This replaces your current puzzle and its time." with Start and Cancel.
+- Start this puzzle again: "This clears your entries, notes and time." with Start and Cancel.
 - Statistics: best and average of each level, then solved, solved without a hint and days in a row. Reset… asks first. "Not yet" stands where there is nothing. Filling in all notes is not a hint.
 - Settings: theme, Mark clashes, Check as I go, Highlight the same digit, Highlight row, column and box, Count digits left, Show the timer. Each acts at once.
 

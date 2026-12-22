@@ -677,6 +677,16 @@ One place under the keys says what matters now.
 
 Two menus hold all that is not the puzzle itself.
 
+**Corrected 2026-12-22:** `src/menus.c` owns both menus: their entries, where they stand, and the command each sends. The SDK's `im_menu` presenter draws them and owns hover, press, arrows, Home, End, first letters, touch panning and scrolling. Its rows are the caller's, so the menu takes the rectangles of the contract (rows of 32 with 2 above and below, the line between groups, the hints at the right, 4 from the edge of the window) when it is opened by mouse, pen or keyboard, and the SDK's own taller rows when opened by touch. A menu that does not fit scrolls. No second menu control is written here.
+
+**Corrected 2026-12-22:** Level shows the check mark on the level of this puzzle, and on none for the day's or one's own. Puzzle of the day has today's date as its hint and starts today's puzzle. Its date, and the Right arrow on that entry, open the calendar of design/sudoku.html line 197 in `src/calendar.c`: Monday first, today filled, the chosen day ringed, a month before and after, no day after today and none the engine has no puzzle for. Without a local date the entry is disabled. The contract drew this calendar and did not say where it opens; this section adds that to design/SPEC.md "Menus".
+
+**Corrected 2026-12-22:** Fill in all notes, Colour this square and Start this puzzle again act here, through the saved session and one history step each for the first two. Fill is disabled when the puzzle is solved or no square is empty, Colour while the page is covered, Start again when nothing was entered. Start again asks with the SDK's content dialog: "Start this puzzle again?", "This clears your entries, notes and time.", Start and Cancel; Cancel, Escape and closing the window keep everything, and a failed save leaves the old game. Clues, level, day and settings stay, and the puzzle can be credited again only as `store_restart` allows. The levels, the day with its date, Enter your own, Statistics, How to play and Settings each send a command with their value to one handler, and a test receives each; §18 to §21 build what they open.
+
+**Corrected 2026-12-22:** One menu is open at a time. A press outside closes it and does nothing else; a press on its own button closes it. Escape closes it and gives the focus back to its button, and an entry chosen gives it back to the grid. Alt alone, pressed and let go, puts the focus on the level button and once more takes it away; from there Left and Right go between the two buttons, Down, Enter and Space open. With a menu open, Left and Right go to the other menu, except where the calendar opens and closes. Alt with Space and Alt with F4 stay with Windows. No key plays on the grid while a menu, the calendar or the question is open. Losing the focus, minimising, a change of scale and a lock of the session close menus and calendar; a change of theme or contrast draws them anew. The clock goes on behind a menu and stands still behind the question.
+
+**Corrected 2026-12-22:** Proofs: `tests/menu_tests.c` for the entries and their states in every kind of puzzle, every rectangle against the contract, a small window that scrolls, the days of months with 28 to 31 days, a leap year, the first and the last day that can be chosen; `tests/live_window.c` for every entry by mouse, touch, pen and keyboard with the command and value received, every way to close, Alt, and Start again with Cancel, Start, a failed save and a restart of the program; `tools/check_native.py` for both states in both themes with the whole title bar.
+
 **Phase:** 2
 **Needs:** display-session, menus, dialog
 **Surface:** yes
@@ -698,7 +708,7 @@ Two menus hold all that is not the puzzle itself.
 - [ ] Reach and close both by keyboard. Done when: Alt, arrows, Enter and Escape act as in Windows' own menus. Cheaper substitute: pointer only.
 - [ ] Commit: `window: level and More menus`
 
-**Test checkpoint:** `python3 tools/check_native.py "Difficulty menu" "More menu" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+**Test checkpoint:** `python3 tools/check_native.py "Difficulty menu" "More menu"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel. `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the new tests fail when their production change is reverted.
 
 ## 18. New puzzle and pause
 
