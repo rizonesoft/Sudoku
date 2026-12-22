@@ -22,9 +22,39 @@ from tools import pictures, readme
 from tools.windows_test import run_windows
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
-# Each line of the README and the guides with the sections that deliver what it says. A section below zero is one
-# that the line says is missing. A line that is new or has other words needs its entry here, or the test fails.
+# Each line that says what Sudoku does, with the sections that deliver it. A section below zero is one that the line
+# says is missing. A line that is new or has other words needs its entry here, or the test fails.
 CLAIMS = ROOT / "docs/claims.json"
+# Which section delivers what, by its words. A line with such a word has to name one of these sections, so an entry
+# cannot tie it to another one that happens to be finished.
+DELIVERS = {
+    r"\b[Hh]ints?\b|\bCheck\b": {16},
+    r"\b[Mm]enus?\b|\bcalendar\b": {17},
+    r"\b[Ll]ock(ed|s)?\b": {15},
+    r"\b[Nn]ew puzzles?\b": {18},
+    r"\blevels?\b|\bpuzzle of the day\b": {17, 18},
+    r"\bnewspaper|\bown puzzles?\b|\bpuzzles? of (your|one's) own\b|\b(enter|type|paste)\b[^.]* puzzle": {19},
+    r"\b[Ss]tatistics\b|\bbest times?\b|\b[Hh]elp in the window\b|\bHow to play\b": {20},
+    r"\b[Ss]ettings?\b": {21},
+    r"\bsize and place\b|\bplace and size\b": {22},
+    r"\b[Ss]creen readers?\b|\bNarrator\b": {23},
+    r"\b([Ss]mall|[Ll]arge|[Nn]arrow|[Ww]ide)(er|est)? windows?\b|\bpage scrolls\b": {24},
+    r"\bcontrast\b|\b[Ll]arger (text|words)\b": {17, 25},
+    r"\b[Dd]ownload(s|ed)?\b|\breleases?\b": {26},
+}  # fmt: skip
+# Three lines name a new puzzle, settings and statistics as what is in the file, which is the work of §8.
+KEPT = {
+    "6a5f07b0e971 If what is in the file is damaged, Sudoku sets i",
+    "44634663ed44 The file has the puzzle with your digits, notes ",
+    "cb779fcbbea7 The third step deletes your puzzle, its steps, y",
+}
+# Lines that say nothing of what Sudoku does; the words above bind them all the same.
+ABOUT = {"## How do you build it?", "## License"}
+NO_CLAIM = {
+    '97d977f7e4fc "Works" means that it is on `main` and its secti',
+    "764fcf4d818a | Missing | Section |",
+    "843b59be4fc8 These are sections of the [roadmap](../todo/impl",
+}
 OPEN = {23: "Screen readers", 24: "Small windows", 25: "Contrast themes"}
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Alt": 18, "Escape": 27, "Space": 32, "Page Up": 33,
@@ -224,7 +254,7 @@ def gesture_faults(text, listing):
 
 def lines_of(text):
     """What a page says, line by line, with the heading over it; what the program or the roadmap writes is left out."""
-    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    text = re.sub(r"^```.*$", "", text, flags=re.MULTILINE)
     text = re.sub(r"<!-- features -->.*?<!-- /features -->", "", text, flags=re.DOTALL)
     text = re.sub(r"(<!-- (?:keys: .*|gestures) -->\n\n)(?:\|.*\n)+", r"\1", text)
     heading = ""
@@ -234,24 +264,54 @@ def lines_of(text):
             heading = line
         said = re.sub(r"<(?!img)[^>]*>", "", line)
         if re.search(r"\w", said):
-            yield (
-                heading,
-                f"{hashlib.sha256(line.encode()).hexdigest()[:12]} {line[:48]}",
-            )
+            yield heading, line
 
 
-def claim_faults(text, claims, verified, guide=True):
-    """Lines that nobody has tied to a section, or to one that is open, and headings that name others."""
+def key_of(line):
+    """How a line stands in docs/claims.json: any other word makes it another one."""
+    return f"{hashlib.sha256(line.encode()).hexdigest()[:12]} {line[:48]}"
+
+
+def without_links(line):
+    line = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", line)
+    return re.sub(r"\[[^\]]*\]\([^)]*\)", "", line)
+
+
+def claims_nothing(page, heading, line):
+    """Headings, links alone, how to build it, the licence, and three lines about the page itself."""
+    return (
+        page == "docs/building.md"
+        or line.startswith("#")
+        or heading in ABOUT
+        or key_of(line) in NO_CLAIM
+        or not re.search(r"\w", re.sub(r"\[!NOTE\]", "", without_links(line)))
+    )
+
+
+def claim_faults(page, text, claims, verified):
+    """Lines that nobody has tied to a section, or to a wrong or an open one, and headings that name others."""
     faults, under, found = [], {}, set()
     for heading, line in lines_of(text):
-        found.add(line)
-        if line not in claims:
-            faults.append(f"no entry in docs/claims.json: {line}")
-            continue
-        for n in claims[line]:
+        key, said = key_of(line), without_links(line)
+        sections = claims.get(key, [])
+        if not claims_nothing(page, heading, line):
+            found.add(key)
+            if not sections:
+                faults.append(f"names no section in docs/claims.json: {key}")
+        for n in sections:
             if (abs(n) in verified) != (n > 0):
-                faults.append(f"§{abs(n)} is {'open' if n > 0 else 'done'}: {line}")
-        under.setdefault(heading, set()).update(n for n in claims[line] if n > 0)
+                faults.append(f"§{abs(n)} is {'open' if n > 0 else 'done'}: {key}")
+        named = {abs(n) for n in sections} if key in found else verified
+        for words, by in DELIVERS.items():
+            if (
+                by & named
+                or (key in KEPT and by & {18, 20, 21})
+                or line == "# How to play"
+            ):
+                continue
+            if re.search(words, said):
+                faults.append(f"rests on §{', §'.join(map(str, sorted(by)))}: {key}")
+        under.setdefault(heading, set()).update(n for n in sections if n > 0)
     faults += [f"not on the page: {line}" for line in claims if line not in found]
     named = {}
     for heading, comment in re.findall(
@@ -259,7 +319,7 @@ def claim_faults(text, claims, verified, guide=True):
     ):
         named[heading] = {int(n) for n in re.findall(r"\d+", comment)}
         faults += [f"{heading} names §{n}, open" for n in named[heading] - verified]
-    if guide:  # the README names its sections in the table
+    if page != "README.md":  # the README names its sections in the table
         over = ""
         for heading, sections in under.items():
             over = (
@@ -322,50 +382,51 @@ class Readme(unittest.TestCase):
                 self.assertIn(f"| {what} | Not yet", readme.table(set(sections) - {n}))
 
     def test_claims(self):
-        """Nothing is said that somebody has not tied to a section, and nothing of a section that is open."""
+        """Nothing is said without a section, with a wrong one or of one that is open."""
         verified = readme.verified()
         every = json.loads(CLAIMS.read_text(encoding="utf-8"))
-        self.assertEqual(set(every), set(readme.PAGES))
+        self.assertEqual(set(every), set(readme.PAGES) - {"docs/building.md"})
         for page in readme.PAGES:
-            text, claims, a_guide = guide(page), every[page], page != "README.md"
+            text, claims = guide(page), every.get(page, {})
 
-            def faults(text, claims=claims, verified=verified, a_guide=a_guide):
-                return claim_faults(text, claims, verified, a_guide)
+            def faults(text, claims=claims, verified=verified, page=page):
+                return claim_faults(page, text, claims, verified)
 
             self.assertEqual(faults(text), [], page)
-            # Any sentence at any place, also one that a section could answer for.
-            for said in (
-                "Settings can hide the timer.",
-                "Statistics count your games.",
+            # At every place of the page, and whatever its writer enters for it: nothing, or a finished section.
+            for said, section in (
+                ("Settings can hide the timer.", 21),
+                ("Statistics count your games.", 20),
             ):
                 lines = text.splitlines(keepends=True)
                 for at in range(len(lines) + 1):
-                    before = "".join(lines[:at])
-                    if (
-                        before.count("```") % 2
-                        or "<!-- features -->" in before.split("<!-- /features")[-1]
-                    ):
-                        continue  # a command, and the table that the roadmap writes
-                    self.assertTrue(
-                        faults(f"{before}\n{said}\n{''.join(lines[at:])}"), (page, at)
-                    )
-            for _, line in lines_of(text):
-                for n in claims[line]:  # what is no longer so is found too
+                    wrong = f"{''.join(lines[:at])}\n{said}\n{''.join(lines[at:])}"
+                    # The table that the roadmap writes is held as a whole.
+                    if page == "README.md" and wrong != readme.written(wrong, verified):
+                        continue
+                    for entry in ([], [8], [8, 15], [section]):
+                        got = faults(wrong, {**claims, key_of(said): entry})
+                        self.assertTrue(got, (page, at, entry))
+            for heading, line in lines_of(text):
+                for n in claims.get(
+                    key_of(line), []
+                ):  # what is no longer so is found too
                     other = verified - {n} if n > 0 else verified | {-n}
                     self.assertTrue(faults(text, verified=other), line)
-            some = next(line for _, line in lines_of(text))
-            self.assertTrue(
-                faults(text, {k: v for k, v in claims.items() if k != some})
-            )
-            self.assertTrue(faults(text, {**claims, "0 gone": []}))
-        text, claims = guide("docs/playing.md"), every["docs/playing.md"]
+            for key in claims:
+                self.assertTrue(faults(text, {**claims, key: []}))
+            self.assertTrue(faults(text, {**claims, "0 gone": [8]}))
+        page = "docs/playing.md"
+        text, claims = guide(page), every[page]
         for old, new in (
             ("<!-- D01 T01 §6, §14, §16 -->\n", ""),
             ("<!-- D01 T01 §6, §14, §16 -->", "<!-- D01 T01 §6, §14 -->"),
             ("Undo brings those notes back.", "Undo brings them back."),
         ):
             self.assertIn(old, text)
-            self.assertTrue(claim_faults(text.replace(old, new, 1), claims, verified))
+            self.assertTrue(
+                claim_faults(page, text.replace(old, new, 1), claims, verified)
+            )
 
     def test_open_sections(self):
         listed = dict(
@@ -611,6 +672,10 @@ SHOWN = {
     "/silent": '<img src="/good.png" alt="">',
     "/wide": '<div style="width:900px"><p>wide</p></div>',
     "/skips": "<h4>C</h4>",
+    "/goes": """<div style="height:3000px"></div><h2 id="user-content-far">D</h2><script>addEventListener('load', () => {
+    const to = document.getElementById('user-content-' + location.hash.slice(1));
+    if (to) to.scrollIntoView();
+});</script>""",
 }
 
 
@@ -684,9 +749,16 @@ class Live(unittest.TestCase):
             ["http://127.0.0.1:1/#a", self.at + "/busy#a"]
         )
         self.assertEqual((faults, len(unknown)), ([], 2))
-        # GitHub's script goes to its own names without their first word, and no other host's does.
-        faults, _ = readme.look_at_parts([f"{self.at}/#part"], github="127.0.0.1")
-        self.assertEqual(faults, [])
+        # GitHub's script goes to its own names without their first word. Where it does not, the part is not reached.
+        for path, reached in (
+            ("/#part", False),
+            ("/goes#far", True),
+            ("/goes#none", False),
+        ):
+            faults, unknown = readme.look_at_parts([self.at + path], github="127.0.0.1")
+            self.assertEqual((not faults, unknown), (reached, []), path)
+        faults, _ = readme.look_at_parts([f"{self.at}/goes#far"])
+        self.assertEqual(len(faults), 1)  # no other host has such names
 
     def test_pages(self):
         try:

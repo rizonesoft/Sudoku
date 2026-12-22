@@ -124,12 +124,17 @@ def look_at_link(url, picture, get=fetch):
     return "", ""
 
 
-# Whether the browser went to the part that the address names, and it can be seen.
+# Whether the browser went to the part that the address names. GitHub gives its parts a first word of their own and
+# goes there by a script, so that part has to stand in the window, which is too low to show it by chance.
 PART = """github => {
     const name = decodeURIComponent(location.hash.slice(1));
+    if (name.toLowerCase() === 'top') return true;
+    const target = document.querySelector(':target');
+    if (target) return target.getClientRects().length > 0;
     const own = location.hostname === github && document.getElementById('user-content-' + name);
-    const at = document.querySelector(':target') || own;
-    return name.toLowerCase() === 'top' || !!at && at.getClientRects().length > 0;
+    if (!own || !own.getClientRects().length || !scrollY) return false;
+    const {top, bottom} = own.getBoundingClientRect();
+    return bottom > 0 && top < innerHeight;
 }"""
 
 
@@ -141,7 +146,7 @@ def look_at_parts(urls, github="github.com"):
     with sync_playwright() as play:
         browser = play.chromium.launch()
         for url in urls:
-            page = browser.new_page()
+            page = browser.new_page(viewport={"width": 1280, "height": 300})
             try:
                 answer = page.goto(url, timeout=60000)
                 if answer.status >= 400:
