@@ -169,6 +169,9 @@ class Desk:
             w.UINT,
         ]
         user.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
+        # Windows gives the front on when the Sudoku before this one ends, and can do that late. When it came after
+        # this one was up, another window lay over it and got the drag.
+        self.front(lambda _: True, "the front went from window to window")
         self.app = subprocess.Popen(
             [program], env=dict(os.environ, LOCALAPPDATA=str(data))
         )
@@ -195,8 +198,8 @@ class Desk:
             return origin.y == self.place()[1] and (client.right, client.bottom) == size
 
         wait_for(sized, "Sudoku did not take the design's size")
-        wait_for(
-            lambda: user.GetForegroundWindow() == self.window.value,
+        self.front(
+            lambda window: window == self.window.value,
             "Sudoku did not come to the front",
         )
 
@@ -278,14 +281,15 @@ class Desk:
         time.sleep(0.03)
 
     def front(self, wanted, label):
-        """Wait until the window in front is one that is wanted, and stays so for half a second."""
-        since = None
+        """Wait until one window that is wanted has been in front for half a second."""
+        since, last = time.monotonic(), None
 
         def settled():
-            nonlocal since
+            nonlocal since, last
             now, window = time.monotonic(), self.user.GetForegroundWindow()
-            since = (since or now) if window and wanted(window) else None
-            return since is not None and now - since > 0.5
+            if window != last or not wanted(window):
+                since, last = now, window
+            return now - since > 0.5
 
         wait_for(settled, label)
 
@@ -295,7 +299,7 @@ class Desk:
         Windows can do that late. When it came after the return, it ended the press or the menu that was tested.
         """
         self.front(
-            lambda window: window != self.window.value,
+            lambda window: window and window != self.window.value,
             "it kept the front while minimised",
         )
         self.user.ShowWindow(self.window, 9)  # SW_RESTORE

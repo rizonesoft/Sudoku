@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -35,6 +36,22 @@ class NativeInput(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(run.returncode, native.REFUSED, run.stderr)
+
+    def test_the_front_has_to_stay(self):
+        """A window that Windows brings to the front late begins the wait again, wanted or not."""
+
+        class User:
+            def __init__(self):
+                self.began = time.monotonic()
+
+            def GetForegroundWindow(self):
+                return 2 if 0.3 < time.monotonic() - self.began < 0.5 else 1
+
+        for wanted in (lambda window: window == 1, lambda _: True):
+            desk = object.__new__(native.Desk)
+            desk.user = User()
+            desk.front(wanted, "it did not stay")
+            self.assertGreater(time.monotonic() - desk.user.began, 1.0)
 
 
 if __name__ == "__main__":
