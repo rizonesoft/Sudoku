@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 PAGE = HERE / "sudoku.html"
 FRAMES, LAYOUT = HERE / "frames", HERE / "layout.json"
 THEMES = ("dark", "light")
-SDK_COMMIT = "46aaed9ae8a6f7644da853259766a5d4ff7f7382"
+SDK_COMMIT = "ae350ce682b51d4858cbeb93494a30b6a16f7b2a"
 SYSTEM = (138, 32)  # the system buttons, drawn by Windows: width from the right edge, height
 # Measured between two correct renderers: Chromium on Linux and Edge on Windows with Windows' own text.
 # Fill: percent of pixels away from text, symbols and edges that differ by more than 2 of 255.
@@ -220,14 +220,19 @@ def controls(frames, layouts):
             yield f"{state}: the comparison accepts a moved, missing or extra element"
 
 
-def symbols(sdk, commit):
+def symbols(sdk, commit=""):
+    """What the page draws otherwise than Impossible SDK at a commit, or in the folder `sdk` as it is."""
     text = PAGE.read_text(encoding="utf-8")
     page = json.loads(re.search(r"SYMBOLS=(\{.*?\})\n", text)[1])
     for name, drawn in page.items():
         style, stem = ("filled", "Flag.20") if name == "FlagFilled" else ("regular", name if name.startswith("Chrome") else name + ".20")
-        shown = subprocess.run(["git", "-C", str(sdk), "show", f"{commit}:icons/{style}/{stem}.svg"], capture_output=True, text=True, timeout=20)
-        if shown.returncode or shown.stdout.strip() != drawn:
-            yield f"{name}: differs from Impossible SDK at {commit[:7]}"
+        path = f"icons/{style}/{stem}.svg"
+        if commit:
+            shown = subprocess.run(["git", "-C", str(sdk), "show", f"{commit}:{path}"], capture_output=True, text=True, timeout=20).stdout
+        else:
+            shown = (sdk / path).read_text(encoding="utf-8") if (sdk / path).is_file() else ""
+        if shown.strip() != drawn:
+            yield f"{name}: differs from Impossible SDK at {commit[:7] or sdk}"
 
 
 def main():

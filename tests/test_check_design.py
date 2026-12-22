@@ -2,6 +2,7 @@
 import copy
 import importlib.util
 import json
+import os
 import unittest
 from pathlib import Path
 
@@ -28,6 +29,11 @@ class Compare(unittest.TestCase):
 
     def test_every_state_has_both_frames(self):
         self.assertEqual({p.stem for p in self.check.FRAMES.glob("*.png")}, {f"{s}-{t}" for s in self.layouts for t in ("dark", "light")})
+
+    @unittest.skipUnless("IMPOSSIBLE_SDK_DIR" in os.environ, "app_build.py names the pinned SDK")
+    def test_the_page_has_the_symbols_the_program_is_built_with(self):
+        """A new pin that draws a symbol anew fails here, before a state fails against an old frame."""
+        self.assertEqual(list(self.check.symbols(Path(os.environ["IMPOSSIBLE_SDK_DIR"]))), [])
 
     def test_planted_faults_are_refused(self):
         state = next(iter(self.layouts))
