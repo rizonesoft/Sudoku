@@ -1439,7 +1439,9 @@ Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests
 
 ## 30. README, pictures and docs
 
-> **Started:** 2026-12-22T20:04Z
+> **Started:** 2026-12-22T23:33Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T20:04Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s30-chain1.md`.
 
 Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and Screensavers, give their repos the premium treatment like SDK, Fonts, Brand, and OS. Update the README, add branding, add badges, add screenshots, complete the docs, etc."
 
