@@ -939,26 +939,51 @@ Each setting acts at once and is kept.
 
 Close the window in the middle of a puzzle and find it there again.
 
+**Corrected 2026-12-22:** Most of it stands since §8: every move, first hint, setting, new puzzle and reset is written at once by `save_publish`, and the closing writes the clock. This section adds what a person sees of it: the state after an ended process, the place of the window, what is told when a file is damaged, newer, held or cannot be written, and a start that never waits without a window.
+
+**Corrected 2026-12-22:** What comes back: clues, entries, notes, colours, chosen square, undo and redo, the time, hint use and the notes a hint took, title, level or date, statistics, days in a row and the seven settings. A message, an open menu or dialog, the lock and the notes switch do not. A finished puzzle comes back with its result. The clock stands and starts with the next move. An ended process loses at most the time since the last save, so the pause, a minimised window, the lock of Windows and `IM_SESSION_END_QUERY` save the time as well.
+
+**Corrected 2026-12-22:** The place of the window is taken before every save and at the closing, from `im_window_get_placement`, into the fields of `Preferences` that §8 has kept for it. `x` and `y` are the frame's corner in device pixels, `width` and `height` its size at 96 DPI, 1 by 1 for the page's own size, which follows the message as it does now, and 0 by 0 for never kept. The top bit of the sixteen of `width` says maximised. No byte of the format changes. `src/place.c` turns one into the other.
+
+**Corrected 2026-12-22:** The window opens at the kept place through `im_window_set_placement`, which puts it whole inside the nearest screen that is still there, also after a change of scale, and it is put there again when the title has its height. A place of an older or foreign file that Windows refuses is left out, and the window opens where Windows puts it.
+
+**Corrected 2026-12-22:** The start. Reading proves the puzzle by making it again, a median of 254 ms and up to 1.3 s for Hard, so it runs in a thread of its own that owns the `SaveFile` until it is done. The window opens when it is done or after 300 ms, whichever is first. In the second case it shows the empty page with the dialog "Opening your puzzle…" and a ring that turns, with Close alone, and it already has its place and theme, which the reader gives out once checksum and fields are checked and before the puzzle is proved. Closing then ends the program and changes no file.
+
+**Corrected 2026-12-22:** A file that cannot be read after the retries of `save_startup`, because another program holds it or access is refused, opens the empty page with "Your puzzle could not be read. Another program may be using it.", Try again and Close. A file of a newer version says "This puzzle was saved by a newer Sudoku. It is kept as it is. Update Sudoku to open it." with Close alone. In both nothing is written, and no other puzzle is shown that could be taken for the person's own.
+
+**Corrected 2026-12-22:** A damaged file. At the start: "Your saved puzzle was damaged and could not be opened. A copy was kept." as the message under the keys of the new Easy puzzle. While playing: "The saved file was damaged. A copy was kept, and your puzzle is saved again." Each file is told of once, through `save_take_notice`; a second one waits until the first message is gone. A message of play is never overwritten by it.
+
+**Corrected 2026-12-22:** A save that fails while playing: "Your last changes are not saved yet. Sudoku keeps trying." stands as the message as soon as there is no other, until a save succeeds or it is closed; closed, it comes back with the next save that fails after one that succeeded. Each change tries again at once, and without one it is tried every five seconds without waiting for a lock, so that the window never stands still for it. When a newer Sudoku has written the file meanwhile, the message is "A newer Sudoku has changed the saved puzzle. Your changes here are not saved." and nothing is tried again.
+
+**Corrected 2026-12-22:** The closing. When the last save fails, the window asks "Close without saving?" with "Your last changes could not be saved.", Close and Cancel, Enter being Cancel. Close ends the program with the exit code 1. Today the window only refuses, so a full disk or a newer file makes it impossible to close. Windows' own end of the session asks nothing.
+
+**Corrected 2026-12-22:** A new player has a new Easy puzzle of its own seed, no entry, no time, "Not yet" everywhere and no message. Two starts with unlike seeds have unlike puzzles.
+
+**Corrected 2026-12-22:** Proofs: `tests/place_tests.c` for the place both ways over scales, negative corners, maximised and refused values; `tests/flow_tests.c` for each message, dialog, retry and closing over each result of a save; `tests/storage/transactions.py` for an ended process after a move, a note, a colour, a hint, a hint's removal and a finished daily, each read by a new process and undone there, for own puzzles from the restart to the credit, and for each fault of §8 seen by the page; `tests/live_window.c` for a window that opens at the place of the last one, inside the screen when the place is off it, for a slow start and for the closing dialog by each device.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes
-**Fidelity:** `design/SPEC.md` "Layout" and "Acceptance", `design/frames/`, `design/layout.json`.
+**Fidelity:** `design/SPEC.md` "Layout", "Dialogs", "Keeping" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** go on where one stopped.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Untrusted files can be missing, truncated, corrupt, oversized, locked, read-only, inaccessible or from a newer version. Allocation, directory creation, reading, writing, flush, replacement and quarantine can fail, including full disk. Two processes can race and either can die at any point during a save. The portable engine uses bounded storage, no system calls and no floating point.
+**Threat model:** Untrusted files can be missing, truncated, corrupt, oversized, locked, read-only, inaccessible or from a newer version. Allocation, directory creation, reading, writing, flush, replacement and quarantine can fail, including full disk. Two processes can race and either can die at any point during a save. A thread cannot start, or its answer comes after the closing. The kept place can be on a screen that is gone, on one of another scale, larger than the screen or nonsense. The portable engine uses bounded storage, no system calls and no floating point.
 
 **Build order:**
 
-1. Keep the puzzle. Done when: the Playing state comes back.
-2. Break the file. Done when: the program starts.
+1. Keep the puzzle and its place. Done when: the Playing state comes back in a new process.
+2. Read it beside the window. Done when: a slow file shows the ring and then the puzzle.
+3. Break the file. Done when: the program starts, tells of it and can be closed.
 
-- [ ] Keep puzzle, entries, notes, colours, steps, clock and place of the window after each move and first hint disclosure in `src/store_file.c`. Done when: a killed program comes back with the last move and can undo it, restoring hint usage and logical progress even without placement and both daily dates and streak state without duplicate credit. Cheaper substitute: on closing only.
-- [ ] Report storage outcomes in `src/store_file.c`. Done when: one notice per quarantined file, incompatible saves protected, failed saves visibly unsaved and retry after recovery verified. Cheaper substitute: silence.
+- [ ] Keep puzzle, entries, notes, colours, steps, clock and place of the window after each move and first hint disclosure in `src/store_file.c` and `src/place.c`. Done when: a killed program comes back with the last move and can undo it, restoring hint usage and logical progress even without placement and both daily dates and streak state without duplicate credit. Cheaper substitute: on closing only.
+- [ ] Report storage outcomes in `src/flow.c` with the words above. Done when: one notice per quarantined file, incompatible saves protected, failed saves visibly unsaved and retry after recovery verified. Cheaper substitute: silence.
+- [ ] Ask before closing with changes that could not be saved in `src/flow.c` and `src/main.c`. Done when: Cancel goes on with the puzzle, Close ends the program with 1 and the old file whole, and a save that works again closes without a question. Cheaper substitute: a window that cannot be closed.
+- [ ] Read the file beside the window in `src/main.c` and `src/store_file.c`. Done when: a start with a reader that takes three seconds paints its first frame in under 600 ms and shows the puzzle at its end, a quick one never shows the ring, and closing during it changes no byte. Cheaper substitute: a window that comes late.
 - [ ] Come back to a puzzle of one's own. Done when: after a restart it has its title, clues, moves and hint, can be finished and counts once. Cheaper substitute: a generated one only.
-- [ ] Come back with the clock stopped. Done when: it starts with the next move. Cheaper substitute: running at once.
+- [ ] Come back with the clock stopped. Done when: it starts with the next move, and pause, minimising, the lock and the end of the session have saved the time. Cheaper substitute: running at once.
 - [ ] Start a new player with an Easy puzzle. Done when: no demo entry and no demo time is ever there. Cheaper substitute: the fixture.
-- [ ] Bring the window back inside a screen that is still there. Done when: a removed monitor never hides it. Cheaper substitute: the old place.
+- [ ] Bring the window back inside a screen that is still there in `src/place.c`. Done when: a removed monitor never hides it, and the page's own size, a size by hand and a maximised window come back as they were at 100, 150 and 300 percent. Cheaper substitute: the old place.
 - [ ] Commit: `window: the puzzle that waits`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
