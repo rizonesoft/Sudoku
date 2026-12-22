@@ -83,8 +83,9 @@ Credit store_credit(Save *s, Date today) {
         Daily d = {s->selected, s->opened, {s->seed, s->level, {0}}};
         for (int i = 0; i < 81; i++)
             d.puzzle.grid[i] = s->game.clues[i];
-        if (daily_finish(&d, &s->game, today, &s->streak) == CREDIT_INVALID)
-            return CREDIT_INVALID;
+        Credit day = daily_finish(&d, &s->game, today, &s->streak);
+        if (day < NO_CREDIT)
+            return day;
     }
     if (!stats->solved || ms < stats->best_ms)
         stats->best_ms = ms;

@@ -69,7 +69,7 @@ static bool enabled(View *v, Command cmd) {
            : cmd == PAUSE   ? !v->game->board.solved && !v->entering
                             : !v->game->paused;
 }
-static Element *node(View *v, const char *name, im_rect rect, Role ink) {
+Element *node(View *v, const char *name, im_rect rect, Role ink) {
     Element *e = &v->nodes[v->count++];
     *e = (Element){.name = name, .box = rect, .ink = ink, .fill = ROLE_COUNT, .face = REGULAR};
     return e;
@@ -109,8 +109,11 @@ void layout(View *v) {
     v->count = 0;
     if (!enabled(v, v->hover))
         v->hover = NONE;
-    if (!enabled(v, v->focus))
+    if (!enabled(v, v->focus)) {
+        // The buttons of a message leave the keyboard to the grid.
+        v->grid_keyboard |= v->focus >= SAY_CLOSE && v->keyboard;
         v->focus = NONE;
+    }
     if (!enabled(v, v->pressed))
         cancel_press(v);
     im_fixed nw = text_width(v, "New puzzle", body.face, body.size) + PX(48);
@@ -605,7 +608,11 @@ static bool draw(im_surface *s, const Style *style, void *context) {
             }
         } else if (e->fill != ROLE_COUNT) {
             im_fixed radius = e->radius * v->scale;
-            im_fill_argb(s, b, (im_radii){radius, radius, radius, radius}, style->colour[e->fill]);
+            im_radii radii = {radius, radius, radius, radius};
+            im_fill_argb(s, b, radii, style->colour[e->fill]);
+            im_fixed line = v->scale < IM_ONE ? IM_ONE : v->scale / IM_ONE * IM_ONE;
+            if (e->fill == CARD)
+                im_stroke_edges_argb(s, b, radii, line, line, line, line, style->colour[CARD_STROKE]);
         }
         if (e->icon) {
             // The approved SVG uses the 20 grid in a pixel-aligned viewport.

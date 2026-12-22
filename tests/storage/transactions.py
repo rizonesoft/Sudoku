@@ -596,6 +596,7 @@ class Transactions(unittest.TestCase):
             self.assertEqual(size(), before)
 
         message((450, 656), (450, 752))
+        self.assertEqual(paint(13), b"room ok\n")
         # A window sized by hand keeps its size, and one brought back follows its messages again.
         width, height = outer()
         there = w.RECT()
@@ -628,6 +629,17 @@ class Transactions(unittest.TestCase):
         for _ in range(2):
             self.assertTrue(ui.SetWindowPos(hwnd, None, *at, width, height, 0x14))
         message((450, 656), (450, 752))
+        # A message that found no room, or the window of another scale, is followed where there is room for it.
+        there = monitors[144]
+        self.assertTrue(
+            ui.SetWindowPos(hwnd, None, there[0] + 10, there[1] + 10, 0, 0, 0x15)
+        )
+        self.assertEqual(paint(12), b"shown\n")
+        self.assertIn(size(), ((675, 984), (675, 1128)))
+        self.assertTrue(ui.SetWindowPos(hwnd, None, *at, 0, 0, 0x15))
+        self.assertEqual(size(), (450, 752))
+        self.assertEqual(paint(12), b"closed\n")
+        self.assertEqual(size(), (450, 656))
         ui.ShowWindow(hwnd, 3)
         self.assertTrue(ui.IsZoomed(hwnd))
         message(size(), size())

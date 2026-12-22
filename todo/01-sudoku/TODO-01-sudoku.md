@@ -665,6 +665,8 @@ One place under the keys says what matters now.
 
 **Corrected 2026-12-22:** Proofs of that. `tests/live_window.c` finishes the day's puzzle by hand and by a hint, takes the last move back, lets the clock go on by more than a minute, does it again and opens the save again, and reads both sentences each time with one credit; it reads a record of zero and none; it checks two wrong numbers with automatic checking on; and it holds notes on through a refusal and a stale hint. `tests/storage/transactions.py` gives the window half of each screen at each scale, brings a message and takes it away with the same bounds, and restores it, and does the same with a window sized by hand while a message stood.
 
+**Corrected 2026-12-22:** After the first review. The buttons under the result become the command of the button in the row and of the menu's entry before anything receives them. A credit that is refused for another reason than the date says "This result could not be saved.", which design/SPEC.md "Messages" names. A message that found no room is tried again once the window was moved or the screens changed. When a message goes, the keyboard's ring returns to the grid. The card has the contract's outline, and a held orange button the letters of every held button. `tests/live_window.c` compares the drawn grid with and without a message, all but its round corners, through which the background shows.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes

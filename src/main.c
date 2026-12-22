@@ -51,7 +51,7 @@ static void paint(im_window *win, im_canvas *canvas) {
     game_tick(game, time);
     view.now_ms = (uint32_t)time;
     im_caption_metrics native;
-    int dpi = view.scale * 96 / IM_ONE;
+    int dpi = surface.scale * 96 / IM_ONE; // of this frame: the view still has that of the last one
     // Sized by hand while it had another message, it can have come back to the page's own size.
     if (canvas->height == (view.height * dpi + 48) / 96)
         fitted = view.height;
@@ -154,7 +154,7 @@ static void key_action(Command command) {
             if (command == LOCK_CELL && !g->clues[i] && !p->grid[i])
                 view.move =
                     save_edit_at(&file, i, view.notes ? NOTE : PLACE, view.lock, now(), credit_date());
-            if (view.move == BAD_MOVE) // refused, so nothing has changed
+            if (view.move == BAD_MOVE || view.move == NO_DATE) // refused, so nothing has changed
                 p->selected = before;
         } else if (command >= DIGIT_1) {
             view.move =
@@ -209,7 +209,17 @@ static bool event(im_window *win, const im_event *e) {
     if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE)
         return old_press != view.pressed || old_cell != view.hovered_cell || old_hover != view.hover ||
                pending != view.tip.is_pending || open != view.tip.is_open;
-    if (command == PAUSE)
+    // Where the window stands now there may be room for the message.
+    if (e->kind == IM_WINDOW_MOVED || e->kind == IM_DPI_CHANGED || e->kind == IM_DISPLAYS_CHANGED)
+        too_tall = 0;
+    // The buttons under the result are the button in the row and the entry of the menu.
+    if (command == SAY_NEW)
+        command = NEW_GAME;
+    if (command == SAY_STATISTICS)
+        command = PICK_STATISTICS;
+    if (command == NEW_GAME || command == PICK_STATISTICS)
+        view.feedback = command; // what they open is not built yet
+    else if (command == PAUSE)
         game_pause(view.game, !view.game->paused, now());
     else if (command >= TOOL_UNDO)
         key_action(command);

@@ -28,7 +28,8 @@ typedef enum {
     SAY_CLOSE,
     SAY_NEXT,
     SAY_STATISTICS,
-    SAY_NEW
+    SAY_NEW,
+    PICK_STATISTICS
 } Command;
 typedef struct {
     const char *name;
@@ -108,6 +109,8 @@ void key_layout(View *v);
 bool key_available(const View *v, Command c);
 bool key_enabled(const View *v, Command c);
 Element *element(View *v, int index);
+/* One more part of the page. */
+Element *node(View *v, const char *name, im_rect rect, Role ink);
 void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b);
 uint32_t hold_delay(const View *v);
 void hold_step(View *v);

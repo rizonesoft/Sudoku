@@ -35,8 +35,10 @@ uint32_t daily_count(Streak s, Date today) {
 
 Credit daily_finish(const Daily *daily, const Game *game, Date today, Streak *s) {
     uint32_t day = ordinal(today);
-    if (!day || !s || !valid(*s) || !daily || !game)
+    if (!s || !valid(*s) || !daily || !game)
         return CREDIT_INVALID;
+    if (!day)
+        return CREDIT_NO_DATE;
     uint32_t selected = ordinal(daily->selected), opened = ordinal(daily->opened);
     if (!selected || selected > opened)
         return CREDIT_INVALID;

@@ -194,14 +194,15 @@ static Save *begin_edit(SaveFile *file) {
     file->trial = file->current;
     return &file->trial;
 }
-static bool commit_edit(SaveFile *file, Save *next, Date today) {
-    if (store_credit(next, today) == CREDIT_INVALID) {
+static Credit commit_edit(SaveFile *file, Save *next, Date today) {
+    Credit credit = store_credit(next, today);
+    if (credit < NO_CREDIT) {
         file->error = IM_INVALID;
-        return false;
+        return credit;
     }
     file->current = *next;
     save_publish(file);
-    return true;
+    return credit;
 }
 
 Move save_edit_at(SaveFile *file, unsigned cell, Action action, unsigned value, uint64_t now, Date today) {
@@ -213,8 +214,11 @@ Move save_edit_at(SaveFile *file, unsigned cell, Action action, unsigned value, 
     if (result == CHANGED || result == WRONG || result == FULL_WRONG || result == FINISHED) {
         if (!trial)
             save_publish(file);
-        else if (!commit_edit(file, next, today))
-            result = BAD_MOVE;
+        else {
+            Credit credit = commit_edit(file, next, today);
+            if (credit < NO_CREDIT)
+                result = credit == CREDIT_NO_DATE ? NO_DATE : BAD_MOVE;
+        }
     }
     return result;
 }
@@ -239,9 +243,12 @@ HintStatus save_apply_hint(SaveFile *file, Hint *hint, uint64_t now, Date today)
     Save *next = begin_edit(file);
     Hint saved = *hint;
     HintStatus result = hint_apply(&next->game, hint, now);
-    if (result == HINT_APPLIED && !commit_edit(file, next, today)) {
-        *hint = saved;
-        result = HINT_REFUSED;
+    if (result == HINT_APPLIED) {
+        Credit credit = commit_edit(file, next, today);
+        if (credit < NO_CREDIT) {
+            *hint = saved;
+            result = credit == CREDIT_NO_DATE ? HINT_NO_DATE : HINT_REFUSED;
+        }
     }
     return result;
 }

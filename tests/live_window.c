@@ -37,7 +37,7 @@ static bool snapshot(const im_window *win, im_appearance *out) {
 }
 
 static bool change(im_window *win, const im_event *e) {
-    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9' + 3) {
+    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9' + 4) {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
@@ -520,6 +520,21 @@ static void settle(im_window *win) {
     layout(&view);
     native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
 }
+/* What a hint has to leave of the notes: `gone` leaves the square, and a number its row, column and box. */
+static bool notes_after(const Position *a, const Position *b, int cell, int digit) {
+    for (int i = 0; i < 81; i++) {
+        bool near =
+            i / 9 == cell / 9 || i % 9 == cell % 9 || (i / 27 == cell / 27 && i % 9 / 3 == cell % 9 / 3);
+        unsigned want = a->notes[i];
+        if (digit)
+            want = i == cell ? 0 : near ? want & ~(1u << digit) : want;
+        else if (i == cell)
+            want &= ~(unsigned)(b->excluded[i] & ~a->excluded[i]);
+        if (b->notes[i] != want || (i != cell && a->excluded[i] != b->excluded[i]))
+            return false;
+    }
+    return true;
+}
 /* A whole puzzle by hints: where, why, the change, and its undo and redo. */
 static bool hinted(im_window *win, int way) {
     static const char puzzle[] =
@@ -541,6 +556,8 @@ static bool hinted(im_window *win, int way) {
     if (game_init(g, clues) != SOLVE_UNIQUE)
         return false;
     view.notes = view.lock = 0;
+    if (game_edit(g, FILL, 0, now()) != CHANGED)
+        return false;
     settle(win);
     bool placed = false, removed = false;
     while (!g->board.solved) {
@@ -569,8 +586,12 @@ static bool hinted(im_window *win, int way) {
         for (int i = 0; i < 81; i++)
             if (i != cell && after.grid[i] != before.grid[i])
                 return false;
-        if (place ? after.grid[cell] != g->answer[cell]
-                  : after.excluded[cell] == before.excluded[cell] || after.grid[cell])
+        if (place
+                ? after.grid[cell] != g->answer[cell]
+                : after.excluded[cell] == before.excluded[cell] || after.grid[cell] ||
+                      after.notes[cell] == before.notes[cell] || !(after.notes[cell] >> g->answer[cell] & 1))
+            return false;
+        if (!notes_after(&before, &after, cell, place ? g->answer[cell] : 0))
             return false;
         placed |= place;
         removed |= !place;
@@ -582,8 +603,9 @@ static bool hinted(im_window *win, int way) {
     }
     // The end, by a hint. Its commands reach the program and change nothing yet.
     return placed && removed && view.result && file.current.credited && said(win, view.said, 0) &&
-           act(win, way, SAY_STATISTICS) && view.feedback == SAY_STATISTICS && act(win, way, SAY_NEW) &&
-           view.feedback == SAY_NEW && view.result && g->board.solved;
+           act(win, way, SAY_STATISTICS) && view.feedback == PICK_STATISTICS && act(win, way, SAY_NEW) &&
+           view.feedback == NEW_GAME && !(view.feedback = NONE) && act(win, way, NEW_GAME) &&
+           view.feedback == NEW_GAME && view.result && g->board.solved;
 }
 /* What another program does that has the saved game open. */
 static im_file_lock *hold(void) {
@@ -764,7 +786,7 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     if (tomorrow)
         g->board.selected = earlier; // a refused tap does not even choose the square
     if (!(tomorrow ? tap_cell(win, last) : choose(win, 3, last) && type(win, '0' + g->answer[last])) ||
-        view.move != BAD_MOVE || g->board.solved || g->cursor != history || file.dirty || s->credited ||
+        view.move != NO_DATE || g->board.solved || g->cursor != history || file.dirty || s->credited ||
         !view.lock || g->board.selected != (tomorrow ? earlier : last))
         return false;
     if (by_hint) { // where, why and the digit, and then a refusal that leaves the digit to be placed again
@@ -779,6 +801,17 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     }
     local = tomorrow ? (im_local_date){2024, 3, 1} : (im_local_date){2024, 2, 29};
     unsigned streak = tomorrow ? 0 : 1;
+    // Statistics without room for another time refuse it too, and nobody blames the date for that.
+    Statistics had = s->stats[s->level];
+    s->stats[s->level] = (Statistics){1, 0, UINT64_MAX, UINT64_MAX};
+    if (by_hint    ? !act(win, 3, SAY_NEXT) || view.hint.stage != HINT_PLACE
+        : tomorrow ? !tap_cell(win, last)
+                   : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
+        return false;
+    if ((!by_hint && view.move != BAD_MOVE) || g->board.solved || g->cursor != history || s->credited ||
+        !im_equal(view.said, "This result could not be saved."))
+        return false;
+    s->stats[s->level] = had;
     if (by_hint    ? !act(win, 3, SAY_NEXT)
         : tomorrow ? !tap_cell(win, last)
                    : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
@@ -831,6 +864,31 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     return good;
 }
 
+/* The drawn grid is the same, pixel for pixel, with a message as it was without one. */
+static int device(im_fixed x, float scale) { return (int)((int64_t)x * (im_fixed)(scale * IM_ONE) >> 32); }
+static bool same_grid(const im_canvas *canvas, bool shown) {
+    static uint32_t kept[1300 * 1300];
+    static int side;
+    int left = device(view.grid.left, canvas->scale), top = device(view.grid.top, canvas->scale);
+    int wide = device(view.grid.right - view.grid.left, canvas->scale);
+    if (wide > 1300)
+        return false;
+    if (shown && wide != side)
+        return true; // on another screen since
+    side = wide;
+    // The background shows through the round corners, and it goes with the height of the window.
+    int round = device(8 * IM_ONE, canvas->scale) + 1;
+    for (int y = 0; y < wide; y++) {
+        int in = y < round || y >= wide - round ? round : 0;
+        const uint32_t *row = canvas->pixels + (top + y) * canvas->width + left;
+        if (!shown)
+            memcpy(kept + y * wide, row, (size_t)wide * 4);
+        else if (memcmp(kept + y * wide + in, row + in, (size_t)(wide - 2 * in) * 4))
+            return false;
+    }
+    return true;
+}
+
 static void observe(im_window *win, im_canvas *canvas) {
     if (sample < 0) {
         native_paint(win, canvas);
@@ -868,9 +926,29 @@ static void observe(im_window *win, im_canvas *canvas) {
         win->backdrop_active = mica;
         return;
     }
-    if (step == 12) { // a message comes or goes, whatever size the window has
+    if (step == 13) { // the first drawing after another screen, and a message that has room only on the next
+        view.scale = view.scale * 3 / 2;
+        native_paint(win, canvas);
+        bool ok = im_window_set_max_size(win, 0, 700) && act(win, 0, TOOL_CHECK) && message_shown(&view) &&
+                  win->height == 656 && im_window_set_max_size(win, 0, 0) &&
+                  native_event(win, &(im_event){.kind = IM_THEME_CHANGED}) && win->height == 656 &&
+                  native_event(win, &(im_event){.kind = IM_WINDOW_MOVED}) && win->height == 752 &&
+                  act(win, 0, SAY_CLOSE) && win->height == 656;
+        im_print(ok ? "room ok\n" : "room failed\n");
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
+    if (step == 12) {          // a message comes or goes, whatever size the window has
+        view.keyboard = false; // the ring of the keyboard goes with the first press of the mouse
         native_paint(win, canvas);
         bool shown = message_shown(&view);
+        if (!same_grid(canvas, shown)) {
+            im_print("the grid moved\n");
+            sample = -1;
+            return;
+        }
         bool ok = act(win, 0, shown ? SAY_CLOSE : TOOL_CHECK) && message_shown(&view) == !shown;
         im_print(!ok ? "refused\n" : shown ? "closed\n" : "shown\n");
         sample = -1;

@@ -57,7 +57,8 @@ static bool words(void) {
     } moves[] = {{FIXED_CELL, "That number is part of the puzzle."},
                  {OCCUPIED, "Erase the number before adding notes."},
                  {WRONG, "That number does not fit here."},
-                 {BAD_MOVE, "Windows gave no date. Place the last number again."},
+                 {NO_DATE, "Windows gave no date. Place the last number again."},
+                 {BAD_MOVE, "This result could not be saved."},
                  {FULL_WRONG, "One number is wrong. The first is at row 1, column 1."}};
     v.check = (Check){1, 0};
     for (unsigned i = 0; i < sizeof moves / sizeof moves[0]; i++) {
@@ -124,6 +125,9 @@ static bool hints(void) {
     // A last number refused for its date keeps the step, and none of its words is strong.
     v.hint.stage = HINT_PLACE;
     message_hint(&v, HINT_REFUSED);
+    if (!says("", "This result could not be saved.") || v.hint_cell != 52)
+        return false;
+    message_hint(&v, HINT_NO_DATE);
     if (!says("", "Windows gave no date. Place the last number again.") || v.hint_cell != 52 ||
         !offers(true, true, false))
         return false;
@@ -204,6 +208,21 @@ static bool keys(void) {
         if (c != SAY_NEXT)
             return false;
     }
+    // A message that goes leaves the keyboard to the grid, where its ring shows, and a mouse leaves no ring.
+    for (int by_key = 0; by_key < 2; by_key++) {
+        Hint kept = v.hint;
+        v.focus = SAY_CLOSE;
+        v.keyboard = by_key;
+        v.grid_keyboard = false;
+        message_clear(&v);
+        layout(&v);
+        if (v.focus || v.grid_keyboard != by_key)
+            return false;
+        v.hint = kept;
+        message_hint(&v, HINT_WHY);
+        layout(&v);
+    }
+    v.grid_keyboard = false;
     // Each device presses each button once.
     const Element *next = named("Show digit");
     if (!next)
@@ -219,7 +238,15 @@ static bool keys(void) {
                       .y = (r.top + r.bottom) / 2 / IM_ONE};
         im_event up = e;
         up.kind = touch ? IM_TOUCH_UP : IM_POINTER_UP;
-        if (handle(&v, &e) || handle(&v, &up) != SAY_NEXT || handle(&v, &up))
+        if (handle(&v, &e))
+            return false;
+        layout(&v);
+        next = named("Show digit"); // under the press its letters are those of every pressed button
+        if (next->ink != SECONDARY || handle(&v, &up) != SAY_NEXT || handle(&v, &up))
+            return false;
+        layout(&v);
+        next = named("Show digit");
+        if (next->ink != ACTION_TEXT)
             return false;
     }
     message_clear(&v);
@@ -258,6 +285,37 @@ static bool foot(void) {
            text_foot(font, DIP(16), IM_ONE / 4, DIP(20) + IM_ONE / 4) == DIP(16);
 }
 
+/* The card is outlined on all four sides, a pixel wide, in both themes. */
+static bool card(void) {
+    enum { W = 450, H = 752 };
+    static uint32_t pixels[W * H];
+    im_appearance system;
+    im_appearance_defaults(&system);
+    im_surface s = {.pixels = pixels, .width = W, .height = H, .stride = W, .scale = IM_ONE};
+    v.check = (Check){0};
+    message_check(&v);
+    bool good = true;
+    for (int theme = USE_LIGHT; good && theme <= USE_DARK; theme++) {
+        Style style;
+        appearance(&style, &system, theme);
+        s.palette = style.palette;
+        good = render(&v, &s, &style, true, false);
+        im_rect b = {(v.notice.left + IM_ONE / 2) / IM_ONE, (v.notice.top + IM_ONE / 2) / IM_ONE,
+                     (v.notice.right + IM_ONE / 2) / IM_ONE - 1, (v.notice.bottom + IM_ONE / 2) / IM_ONE - 1};
+        int x = (b.left + b.right) / 2 - 60, y = (b.top + b.bottom) / 2;
+        const int at[4][4] = {{b.left, y, 1, 0}, {b.right, y, -1, 0}, {x, b.top, 0, 1}, {x, b.bottom, 0, -1}};
+        for (int i = 0; good && i < 4; i++) {
+            const uint32_t *p = &pixels[at[i][1] * W + at[i][0]];
+            int step = at[i][3] * W + at[i][2];
+            int line = p[0] >> 8 & 255, inside = p[step] >> 8 & 255, next = p[2 * step] >> 8 & 255;
+            good = line + 3 < inside && inside - next < 3 && next - inside < 3;
+        }
+    }
+    message_clear(&v);
+    layout(&v);
+    return good;
+}
+
 int message_tests(void) {
     if (!view_init(&v, &game))
         return 140;
@@ -276,5 +334,7 @@ int message_tests(void) {
         return 146;
     if (!foot())
         return 147;
+    if (!card())
+        return 148;
     return 0;
 }

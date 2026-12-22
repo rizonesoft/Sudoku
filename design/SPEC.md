@@ -118,6 +118,7 @@ Sizes inside follow the width of the grid, so that a wider window makes all of i
 - A new best: "Solved in 07:56. That is your best Easy time." A puzzle of one's own has no best time: "Solved in 07:56."
 - A hint without a step: "No next step was found." A hint that cannot be shown: "This hint could not be shown."
 - The day's last number while Windows gives no date: "Windows gave no date. Place the last number again."
+- A last number whose result cannot be counted: "This result could not be saved."
 - Pause covers the grid: "Your puzzle is hidden. Time stopped at 02:38." and Resume. P and Escape do the same; nothing else can be pressed or typed meanwhile.
 
 ## One's own puzzle

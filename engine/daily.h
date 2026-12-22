@@ -12,7 +12,7 @@ typedef struct {
 typedef struct {
     uint32_t last, count;
 } Streak;
-typedef enum { CREDIT_INVALID = -1, NO_CREDIT, CREDITED } Credit;
+typedef enum { CREDIT_NO_DATE = -2, CREDIT_INVALID, NO_CREDIT, CREDITED } Credit;
 
 /* Local civil dates. Zero denotes an invalid ordinal or no credited date. */
 uint32_t ordinal(Date d);

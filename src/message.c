@@ -13,6 +13,7 @@ static char *put(char *s, const char *text) {
     return s;
 }
 static const char no_date[] = "Windows gave no date. Place the last number again.";
+static const char no_credit[] = "This result could not be saved.";
 
 void message_clear(View *v) {
     v->said[0] = v->strong[0] = 0;
@@ -83,8 +84,11 @@ void message_hint(View *v, HintStatus status) {
         message_clear(v);
         say(v, "No next step was found.");
         break;
-    case HINT_REFUSED: // the day's last number, which the same button can place again
+    case HINT_NO_DATE: // the day's last number, which the same button can place again
         say(v, no_date);
+        break;
+    case HINT_REFUSED:
+        say(v, no_credit);
         break;
     case HINT_INVALID:
     case HINT_CONTRADICTION:
@@ -100,8 +104,10 @@ void message_move(View *v) {
         message_result(v);
     else if (v->move == FULL_WRONG)
         message_check(v);
-    else if (v->move == BAD_MOVE)
+    else if (v->move == NO_DATE)
         say(v, no_date);
+    else if (v->move == BAD_MOVE)
+        say(v, no_credit);
     else if (game_message(v->move))
         say(v, game_message(v->move));
 }
@@ -167,22 +173,17 @@ bool message_draw(View *v, im_surface *s, const Style *style) {
     return !message_shown(v) || flow(v, s, style->colour[PRIMARY]) > 0;
 }
 
-static Element *add(View *v, const char *name, im_rect r, Role ink) {
-    Element *e = &v->nodes[v->count++];
-    *e = (Element){.name = name, .box = r, .ink = ink, .fill = ROLE_COUNT, .face = REGULAR};
-    return e;
-}
 static im_fixed button(View *v, const char *name, Command c, im_fixed right, im_fixed y, bool action) {
     Face face = action ? SEMIBOLD : REGULAR;
     im_fixed w = text_width(v, name, face, body.size) + DIP(24);
-    Element *e = add(v, name, (im_rect){right - w, y, right, y + DIP(32)}, action ? ACTION_TEXT : PRIMARY);
+    Element *e = node(v, name, (im_rect){right - w, y, right, y + DIP(32)}, action ? ACTION_TEXT : PRIMARY);
     e->button = c;
     e->radius = 4;
     e->size = body.size;
     e->face = face;
     e->fill = action ? ACTION_TOP : CONTROL;
     e->caption = (im_rect){e->box.left + DIP(12), y, right, y + DIP(32)};
-    if (!action && v->pressed == c && (v->key || v->hover == c))
+    if (v->pressed == c && (v->key || v->hover == c))
         e->ink = SECONDARY;
     return e->box.left - DIP(8);
 }
@@ -195,19 +196,19 @@ im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right) {
     v->notice = (im_rect){left, top, right, top};
     im_fixed text = flow(v, NULL, 0) * DIP(body.line_height);
     v->notice.bottom = top + text + DIP(12 + 8 + 32 + 12);
-    Element *e = add(v, "msg", v->notice, PRIMARY);
+    Element *e = node(v, "msg", v->notice, PRIMARY);
     e->fill = CARD;
     e->radius = 4;
-    e = add(v, v->said, (im_rect){left + DIP(14), top + DIP(12), right - DIP(14), top + DIP(12) + text},
-            PRIMARY);
+    e = node(v, v->said, (im_rect){left + DIP(14), top + DIP(12), right - DIP(14), top + DIP(12) + text},
+             PRIMARY);
     e->size = body.size;
     e->wrapped = true;
     if (v->result) {
         im_fixed w = 0;
         for (const char *p = v->strong; *p; p++)
             w += text_step(&v->fonts.face[SEMIBOLD], p, DIP(body.size), false);
-        e = add(v, v->strong, (im_rect){left + DIP(14), top + DIP(12), left + DIP(14) + w, top + DIP(31)},
-                PRIMARY);
+        e = node(v, v->strong, (im_rect){left + DIP(14), top + DIP(12), left + DIP(14) + w, top + DIP(31)},
+                 PRIMARY);
         e->size = body.size;
         e->face = SEMIBOLD;
         e->wrapped = true;
