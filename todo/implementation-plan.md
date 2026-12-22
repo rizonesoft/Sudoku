@@ -42,7 +42,7 @@ Sections: 18 | Checklist items: 131
 | [x]    | D01 T01 §14 | Digit keys and tools                        | display-session, keypad        | 5     |
 | [x]    | D01 T01 §15 | Playing by pointer, touch and keyboard      | display-session                | 6     |
 | [x]    | D01 T01 §16 | Messages: hint, check and result            | display-session                | 5     |
-| [ ]    | D01 T01 §17 | Level and More menus                        | display-session, menus, dialog | 6     |
+| [x]    | D01 T01 §17 | Level and More menus                        | display-session, menus, dialog | 6     |
 | [ ]    | D01 T01 §18 | New puzzle and pause                        | display-session, dialog        | 9     |
 | [ ]    | D01 T01 §19 | One's own puzzle in the window              | display-session                | 6     |
 | [ ]    | D01 T01 §20 | Statistics and help                         | display-session, dialog        | 7     |
@@ -72,6 +72,6 @@ Sections: 1 | Checklist items: 5
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 5     |
 
-Progress: 16/31 verified sections, 2 ready to run now.
+Progress: 17/31 verified sections, 2 ready to run now.
 
-Checklist: 99/209 items completed (includes Commit items).
+Checklist: 100/209 items completed (includes Commit items).

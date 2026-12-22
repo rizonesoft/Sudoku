@@ -48,7 +48,7 @@ title: "TODO-01 -- Sudoku"
 | 14 | §14 | Digit keys and tools | §13 | [x] |
 | 15 | §15 | Playing by pointer, touch and keyboard | §14 | [x] |
 | 16 | §16 | Messages: hint, check and result | §15, §7, §8 | [x] |
-| 17 | §17 | Level and More menus | §15, §4, §5 | [ ] |
+| 17 | §17 | Level and More menus | §15, §4, §5 | [x] |
 | 18 | §18 | New puzzle and pause | §16, §17 | [ ] |
 | 19 | §19 | One's own puzzle in the window | §18, §5 | [ ] |
 | 20 | §20 | Statistics and help | §8, §17, §19 | [ ] |
@@ -757,9 +757,12 @@ Two menus hold all that is not the puzzle itself.
 - [x] Open More with all notes, colour, start again, statistics, help and settings. Done when: the state More menu passes and a test receives the name of each entry; what it opens is proved where that is built. Cheaper substitute: buttons in the row.
 - [x] Start this puzzle again after a question. Done when: clues stay, all else is cleared and Cancel keeps it. Cheaper substitute: clearing at once.
 - [x] Reach and close both by keyboard. Done when: Alt, arrows, Enter and Escape act as in Windows' own menus. Cheaper substitute: pointer only.
-- [ ] Commit: `window: level and More menus`
+- [x] Commit: `window: level and More menus`
 
 **Test checkpoint:** `python3 tools/check_native.py "Difficulty menu" "More menu"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel. `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-22 | §17 | ccf77e73f76a1be90b76c6e34552a342c834a8d7
+> **Review:** `docs/reviews/d01-t01-s17.json`
 
 ## 18. New puzzle and pause
 
