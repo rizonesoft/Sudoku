@@ -526,7 +526,7 @@ class Transactions(unittest.TestCase):
         # What docs/files.md says to do then: rename that file, and nothing of it is lost.
         self.path.parent.rename(self.root / "Sudoku.old")
         ui, windows, app = self.open_window(APP)
-        self.close(ui, windows[0])
+        ui.SendMessageTimeoutW(windows[0], 0x10, 0, 0, 2, 15000, None)  # WM_CLOSE
         self.assertEqual(app.wait(15), 0)
         self.assertEqual((self.root / "Sudoku.old").read_bytes(), b"blocked")
 
