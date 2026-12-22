@@ -110,6 +110,8 @@ static bool event(im_window *win, const im_event *e) {
     }
     if ((e->kind == IM_KEY_DOWN || (e->kind == IM_KEY_UP && e->key != view.key)) && (e->mods & IM_MOD_ALT))
         return false;
+    if (e->kind == IM_TEXT_INPUT)
+        return false; // no text is typed here, and Windows opens its menu for the one of Alt+Space
     int old_cell = view.hovered_cell;
     Command old_hover = view.hover, old_press = view.pressed;
     bool pending = view.tip.is_pending, open = view.tip.is_open;

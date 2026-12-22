@@ -404,10 +404,10 @@ def check(program, data):
         menu(desk)
         print("keyboard menu ok", flush=True)
         assert save.read_bytes() == kept, "the title bar changed the game"
-        for _ in range(9):  # A row always has an empty square.
-            desk.key(ord("1"))
-            desk.key(0x27)
-        wait_for(lambda: save.read_bytes() != kept, "typing did not go on")
+        desk.key(0x10, ord("1"))  # Shift locks the digit, and a click then places it.
+        for column in range(9):  # A row always has an empty square.
+            desk.click(*desk.screen(16 + 418 * (2 * column + 1) // 18, 76 + 23))
+        wait_for(lambda: save.read_bytes() != kept, "playing did not go on")
         desk.key(0x12, 0x20)
         wait_for(lambda: desk.state(4), "Alt and Space opened no menu")
         desk.key(0x26)  # Up goes round to the last entry, Close.

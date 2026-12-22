@@ -669,7 +669,7 @@ class Transactions(unittest.TestCase):
             for message, key, point in (
                 (0xA5, title, at(200, 16)),
                 (0xA1, icon, at(24, 16)),
-                (0x112, 0xF100, ord(" ")),
+                (0x106, 0x20, 1 << 29),  # the character of Alt+Space
             ):
                 self.assertTrue(ui.PostMessageW(hwnd, message, key, point))
                 menu(True, True)
@@ -907,10 +907,7 @@ class Transactions(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(verbosity=2, exit=False).result
-    if (
-        not result.wasSuccessful()
-        or result.skipped
-        or (len(sys.argv) == 1 and result.testsRun != 25)
-    ):
+    if not result.wasSuccessful() or result.skipped:
         sys.exit(1)
+    # tests/test_store_file.py holds how many must run.
     print(f"Passed {result.testsRun} Windows storage tests")
