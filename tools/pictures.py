@@ -62,7 +62,7 @@ def draw(folder, scenes):
     def one(job):
         check_native.capture(program, *job, want[job[0]]["size"], folder)
 
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(2) as pool:
         list(pool.map(one, jobs))
     return {f"{scene}-{theme}.png" for scene, theme in jobs}
 
@@ -85,7 +85,7 @@ def compare(kept, drawn, names):
 
 
 def publish(made, kept):
-    """Put the whole folder `made` in the place of `kept` in one step."""
+    """Put the whole folder `made` in the place of `kept` in one step. What was there is in `made` then."""
     if not kept.exists():
         os.rename(made, kept)
         return
@@ -94,17 +94,18 @@ def publish(made, kept):
     if libc.renameat2(-100, os.fsencode(made), -100, os.fsencode(kept), exchange):
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code), str(kept))
-    shutil.rmtree(made)
 
 
 def make(kept, scenes, drawing=draw):
-    """Draw all pictures beside `kept`. Whatever fails before the end leaves `kept` as it was."""
+    """Draw all pictures beside `kept`. Whatever fails before the end leaves `kept` as it was.
+
+    A folder that cannot be removed is no failure: a later run removes it."""
     kept.parent.mkdir(parents=True, exist_ok=True)
     for old in kept.parent.glob(
         ".pictures-*"
     ):  # of a run that was ended, not one at work
         if time.time() - old.stat().st_mtime > 3600:
-            shutil.rmtree(old)
+            shutil.rmtree(old, ignore_errors=True)
     made = Path(tempfile.mkdtemp(prefix=".pictures-", dir=kept.parent))
     try:
         names = drawing(made, scenes)

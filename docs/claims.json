@@ -44,10 +44,10 @@
     "2172c4ba5bf1 In `%LOCALAPPDATA%\\Sudoku\\puzzle.sdk`. Paste `%L": [8],
     "44634663ed44 The file has the puzzle with your digits, notes ": [8],
     "6a5f07b0e971 If what is in the file is damaged, Sudoku sets i": [8],
-    "54b0e2f6818b Two things stop it, and both leave your file as ": [8],
+    "d073f59a7071 Three things stop it, and each leaves your file ": [8],
     "6672ee464847 1. Close Sudoku. While it is open it writes the ": [8],
     "d7f59397629c 2. Delete `Sudoku.exe`. The program is that one ": [8],
-    "8f3b5fda9a17 3. In `%LOCALAPPDATA%\\Sudoku`, delete each file ": [8],
+    "35c697d9d769 3. In `%LOCALAPPDATA%\\Sudoku`, delete `puzzle.sd": [8],
     "4c0167d92614 4. Delete that folder if it is empty now. A file": [8],
     "cb779fcbbea7 The third step deletes your puzzle, its steps, y": [8]
   },

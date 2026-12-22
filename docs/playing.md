@@ -122,7 +122,7 @@ Shift with the same digit unlocks it too.
 | Key | What it does |
 | --- | ------------ |
 | P, Escape | Goes on |
-| Tab, Shift+Tab | To Resume |
+| Tab, Shift+Tab | To the pause button, which goes on |
 | Alt | To the two menus |
 
 ### After Alt

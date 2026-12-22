@@ -152,10 +152,12 @@ class Transactions(unittest.TestCase):
         guide = Path(__file__).parents[2] / "docs/files.md"
         steps = guide.read_text(encoding="utf-8").split("How do I remove")[1]
         program = re.search(r"2\. Delete `([\w.]+)`", steps)[1]
-        folder, begins = re.search(
-            r"3\. In `%LOCALAPPDATA%\\(\w+)`, delete each file whose name begins with `([\w.]+)`",
+        told = re.search(
+            r"3\. In `%LOCALAPPDATA%\\(\w+)`, delete `(\S+)`, `(\S+)`, and each file whose name begins with "
+            r"`(\S+)` or `(\S+)`\.",
             steps,
-        ).groups()
+        )
+        folder, names, begins = told[1], told.group(2, 3), told.group(4, 5)
         self.assertIn("4. Delete that folder if it is empty now.", steps)
         downloads = self.root / "Downloads"  # the program stands among other files
         downloads.mkdir()
@@ -177,14 +179,18 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.finish(p)[0][0], WRITTEN)
         self.assertTrue(self.path.exists())
         (downloads / program).unlink()
-        # Another program's file in that folder stays, and without one the folder goes too.
+        # A file of the player's or of another program stays, and without one the folder goes too.
         folder = self.root / folder
-        (folder / "puzzle backup.sdk").write_text("mine")
+        (folder / "puzzle.sdk.imtx-00000001-0000000000000001-00000001.part").touch()
+        mine = {"puzzle.sdk.backup": b"mine", "puzzle backup.sdk": b"too", "a.ico": b""}
+        for name, data in mine.items():
+            (folder / name).write_bytes(data)
         for path in folder.iterdir():
-            if path.name.startswith(begins):
+            if path.name in names or path.name.startswith(begins):
                 path.unlink()
-        self.assertEqual([p.name for p in folder.iterdir()], ["puzzle backup.sdk"])
-        (folder / "puzzle backup.sdk").unlink()
+        self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, mine)
+        for name in mine:
+            (folder / name).unlink()
         folder.rmdir()
         self.assertEqual([p.name for p in downloads.iterdir()], ["letter.txt"])
         self.assertEqual(list(self.root.iterdir()), [downloads])
@@ -517,6 +523,12 @@ class Transactions(unittest.TestCase):
         self.addCleanup(self.stop, app)
         self.assertEqual(app.wait(15), 1)
         self.assertEqual(self.path.parent.read_bytes(), b"blocked")
+        # What docs/files.md says to do then: rename that file, and nothing of it is lost.
+        self.path.parent.rename(self.root / "Sudoku.old")
+        ui, windows, app = self.open_window(APP)
+        self.close(ui, windows[0])
+        self.assertEqual(app.wait(15), 0)
+        self.assertEqual((self.root / "Sudoku.old").read_bytes(), b"blocked")
 
     def open_window(self, executable):
         from ctypes import wintypes as w

@@ -58,7 +58,7 @@ def build(folder):
             "storage-fixture",
             "close-fixture",
             "--parallel",
-            "4",
+            "2",
         ],
         check=True,
     )

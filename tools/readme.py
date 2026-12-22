@@ -3,22 +3,25 @@
 
     python3 tools/readme.py             write the table of features from the roadmap
     python3 tools/readme.py --check     exit 1 when that table is old
-    python3 tools/readme.py --live      look at the published pages and open every link they have
+    python3 tools/readme.py --live      look at the pages of the last commit on GitHub and open every link they have
     python3 tools/readme.py --github    set description and topics of the GitHub page and read them back
 
 --live exits 1 for a fault and 3 when something could not be reached, which proves nothing either way.
 """
 
 import argparse
+import html
+import http.client
 import io
 import json
 import re
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import urldefrag, urljoin
+from urllib.parse import urldefrag
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,8 +30,26 @@ PAGES = (
     "README.md",
     *(f"docs/{n}.md" for n in ("playing", "files", "accessibility", "building")),
 )
-PUBLISHED = "https://github.com/rizonesoft/Sudoku/blob/main/"
+HERE = "https://github.com/rizonesoft/Sudoku"
 UNKNOWN = 3
+# What the title of each place outside has to say, so that an error page or another site is seen.
+PLACES = {
+    HERE: "rizonesoft/Sudoku",
+    "https://github.com/rizonesoft/ImpossibleSDK": "rizonesoft/ImpossibleSDK",
+    "https://github.com/rizonesoft/impossible-os": "rizonesoft/impossible-os",
+    "https://impossibleos.co": "Impossible OS: A Modern Operating System",
+    "https://sdk.impossibleos.co": "Impossible SDK",
+    "https://brand.impossibleos.co": "Icon gallery",
+    "https://fonts.impossibleos.co": "Impossible OS fonts",
+}
+# What each badge has to say, by its words on the page.
+BADGES = {
+    "Commit checks": "pre-commit commits - ",
+    "License: GPL-3.0": "license: GPL-3.0",
+    "Windows 11 x64": "Windows 11: x64",
+    "Built on Impossible SDK": "built on: Impossible SDK",
+    "For Impossible OS": "for: Impossible OS",
+}
 
 # What a player gets, and the sections that deliver it. The first is the one that puts it into the window.
 FEATURES = (
@@ -49,7 +70,7 @@ FEATURES = (
 ABOUT = {
     "description": "Sudoku with a generator, a solver and hints that explain themselves, "
     "for Windows and Impossible OS.",
-    "homepage": "",  # section 31 has it; until then what stands there is left alone
+    "homepage": "",  # until the site answers, see section 31
     "topics": ["c23", "game", "impossible-os", "puzzle", "sudoku", "sudoku-generator"]
     + ["sudoku-solver", "win32", "windows"],
 }
@@ -80,19 +101,31 @@ def written(text, done):
     return head + start + "\n" + table(done) + "\n\n" + end + rest.split(end)[1]
 
 
-def fetch(url):
-    """Status, type and body, with a status of None for a server that cannot be reached."""
+def fetch(url, limit=20_000_000, patience=60):
+    """Status, type and body. Without a whole answer in time the status is None and the type says why."""
     request = urllib.request.Request(
         url, headers={"User-Agent": "Mozilla/5.0 (link check)"}
     )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as answer:
-            return answer.status, answer.headers.get_content_type(), answer.read()
-    except urllib.error.HTTPError as error:
-        with error:
-            return error.code, "", b""
-    except OSError:
-        return None, "", b""
+    got = [None, f"no answer in {patience} s", b""]
+
+    def ask():
+        try:
+            with urllib.request.urlopen(request, timeout=min(30, patience)) as answer:
+                kind, body = answer.headers.get_content_type(), answer.read(limit + 1)
+                if len(body) > limit:
+                    got[:] = None, f"more than {limit} bytes", b""
+                else:
+                    got[:] = answer.status, kind, body
+        except urllib.error.HTTPError as error:
+            with error:
+                got[:] = error.code, "", b""
+        except (OSError, http.client.HTTPException, ValueError):
+            got[:] = None, "no answer", b""
+
+    asking = threading.Thread(target=ask, daemon=True)  # a slow one ends with this run
+    asking.start()
+    asking.join(patience)
+    return tuple(got)
 
 
 def is_picture(kind, body):
@@ -112,16 +145,57 @@ def is_picture(kind, body):
     return kind.startswith("image/")
 
 
-def look_at_link(url, picture, get=fetch):
-    """(fault, unknown) for one address."""
+def title_of(body):
+    found = re.search(rb"<title[^>]*>(.*?)</title>", body, re.DOTALL | re.IGNORECASE)
+    return html.unescape(found[1].decode("utf-8", "replace")).strip() if found else ""
+
+
+def look_at_link(url, get=fetch, places=PLACES):
+    """(fault, unknown) for one address, which has to be the place that is meant."""
+    known = [p for p in places if url == p or url.startswith((p + "/", p + "#"))]
+    if not known:
+        return f"nobody has said what {url} is", ""
     status, kind, body = get(urldefrag(url)[0])
     if status is None or status == 429 or status >= 500:
-        return "", f"cannot verify {url}: {status or 'no answer'}"
+        return "", f"cannot verify {url}: {status or kind}"
     if status >= 400:
         return f"{url} answers {status}", ""
-    if picture and not is_picture(kind, body):
-        return f"{url} is no picture", ""
+    want, title = places[max(known, key=len)], title_of(body)
+    if kind != "text/html" or want not in title:
+        return f"{url} is {title or kind!r} and not {want!r}", ""
     return "", ""
+
+
+def look_at_picture(shown, commit, get=fetch, held=None):
+    """(fault, unknown) for a picture as the browser took it, in the theme in which it took it."""
+    from tools.pictures import WORDS
+
+    url, words, scheme = shown["src"], shown["alt"], shown["scheme"]
+    status, kind, body = get(url)
+    if status is None or status == 429 or status >= 500:
+        return "", f"cannot verify {url}: {status or kind}"
+    if status >= 400:
+        return f"{url} answers {status}", ""
+    if not is_picture(kind, body):
+        return f"{url} is no picture", ""
+    if words in BADGES:
+        said = title_of(body)
+        wrong = not said.startswith(BADGES[words])
+        return f"the badge {words!r} says {said!r}" if wrong else "", ""
+    name = re.search(r"/((?:docs/pictures|identity)/([\w-]+)-(light|dark)\.png)", url)
+    if not name or name[3] != scheme:
+        return f"{url} is shown in the {scheme} theme", ""
+    if WORDS.get(name[2]) != words:
+        return f"{url} has the words {words!r}", ""
+    if body != (held or file_at)(commit, name[1]):
+        return f"{url} is not the picture of {commit[:7]}", ""
+    return "", ""
+
+
+def file_at(commit, name):
+    return subprocess.run(
+        ["git", "show", f"{commit}:{name}"], check=True, cwd=ROOT, capture_output=True
+    ).stdout
 
 
 # Whether the browser went to the part that the address names. GitHub gives its parts a first word of their own and
@@ -180,8 +254,8 @@ LOOK = """article => {
         if (level > last + 1) faults.push('a heading skips a step: ' + h.textContent);
         last = level;
     }
-    const get = (list, name) => [...article.querySelectorAll(list)].map(e => e[name]).filter(u => u.startsWith('http'));
-    return {faults, links: get('a[href]', 'href'), pictures: get('img', 'src')};
+    return {faults, links: [...article.querySelectorAll('a[href]')].map(e => e.href).filter(u => u.startsWith('http')),
+        pictures: [...article.querySelectorAll('img')].map(e => ({src: e.currentSrc, alt: e.alt}))};
 }"""
 
 
@@ -189,7 +263,7 @@ def look_at_pages(urls, article="article.markdown-body"):
     """Faults, what could not be seen, links and pictures of pages in both themes, narrow and wide."""
     from playwright.sync_api import Error, sync_playwright
 
-    faults, unknown, links, pictures = [], [], set(), set()
+    faults, unknown, links, pictures = [], [], set(), []
     with sync_playwright() as play:
         browser = play.chromium.launch()
         for url in urls:
@@ -223,26 +297,53 @@ def look_at_pages(urls, article="article.markdown-body"):
                         page.close()
                     faults += [f"{where}: {fault}" for fault in seen["faults"]]
                     links |= set(seen["links"])
-                    pictures |= set(seen["pictures"])
+                    for picture in seen["pictures"]:
+                        picture |= {"scheme": scheme, "page": url}
+                        if picture not in pictures:
+                            pictures.append(picture)
         browser.close()
     return faults, unknown, links, pictures
 
 
-def live():
-    faults, unknown, links, pictures = look_at_pages(
-        [urljoin(PUBLISHED, p) for p in PAGES]
-    )
-    for url in sorted(links | pictures):
-        fault, unsure = look_at_link(url, url in pictures)
-        faults += [fault] if fault else []
-        unknown += [unsure] if unsure else []
+def missing_scenes(url, text, pictures):
+    """The pictures in the text of a page that its reader does not get in both themes."""
+    scenes = set(re.findall(r'<img [^>]*src="\S*/([\w-]+)-light\.png"', text))
+    return [
+        f"{url} does not show {scene} in the {scheme} theme"
+        for scene in sorted(scenes)
+        for scheme in ("light", "dark")
+        if not any(
+            p["page"] == url and p["scheme"] == scheme and f"/{scene}-" in p["src"]
+            for p in pictures
+        )
+    ]
+
+
+def live(commit=None):
+    """Each page at this very commit: a push in between changes nothing, and one that is not there answers 404."""
+    commit = commit or gitted("rev-parse", "HEAD")
+    pages = {f"{HERE}/blob/{commit}/{p}": p for p in PAGES}
+    faults, unknown, links, pictures = look_at_pages(list(pages))
+    for url, page in pages.items():
+        faults += missing_scenes(url, file_at(commit, page).decode("utf-8"), pictures)
+    looked = [look_at_link(url) for url in sorted(links)]
+    looked += [look_at_picture(shown, commit) for shown in pictures]
+    faults += [fault for fault, _ in looked if fault]
+    unknown += [unsure for _, unsure in looked if unsure]
     missing, unsure = look_at_parts(sorted(u for u in links if urldefrag(u)[1]))
     faults, unknown = faults + missing, unknown + unsure
     print(
         "\n".join(faults + unknown)
-        or f"{len(PAGES)} pages and {len(links | pictures)} links"
+        or f"{len(PAGES)} pages, {len(links)} links and {len(pictures)} views of pictures at {commit[:7]}"
     )
     return 1 if faults else UNKNOWN if unknown else 0
+
+
+def gitted(*arguments):
+    answer = subprocess.run(
+        ["git", *arguments], check=True, cwd=ROOT, capture_output=True, text=True
+    )
+    return answer.stdout.strip()
 
 
 def gh(*arguments):
@@ -259,11 +360,17 @@ def gh(*arguments):
 def github(run=gh):
     """Set the page and read it back. What GitHub refuses or keeps otherwise is told by name.
 
-    What stands there is read first, so a topic too many goes, and an address that somebody has set stays
-    for as long as there is none here."""
+    What stands there is read first, so a topic too many goes. An address that this project has not set is
+    left alone and told. After a change without an answer the page is read again, for it may have been made."""
+
+    def ask(*words):
+        try:
+            return run(*words)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return subprocess.CompletedProcess(words, 1, "", f"no answer: {error}")
 
     def read():
-        answer = run(
+        answer = ask(
             "repo", "view", "--json", "description,homepageUrl,repositoryTopics"
         )
         if answer.returncode:
@@ -277,20 +384,20 @@ def github(run=gh):
         }, None
 
     def wrong(found):
-        return [k for k in ABOUT if ABOUT[k] and found[k] != ABOUT[k]]
+        return [k for k in ABOUT if found[k] != ABOUT[k]]
 
     found, unsure = read()
     if unsure:
         print(unsure)
         return UNKNOWN
     faults = []
-    if change := wrong(found):
+    if change := [k for k in wrong(found) if ABOUT[k]]:
         words = [part for k in change if k != "topics" for part in (f"--{k}", ABOUT[k])]
         for topic in sorted(set(ABOUT["topics"]) - set(found["topics"])):
             words += ["--add-topic", topic]
         for topic in sorted(set(found["topics"]) - set(ABOUT["topics"])):
             words += ["--remove-topic", topic]
-        edit = run("repo", "edit", *words)
+        edit = ask("repo", "edit", *words)
         if edit.returncode:
             faults.append(f"GitHub refused the change: {edit.stderr.strip()}")
         found, unsure = read()

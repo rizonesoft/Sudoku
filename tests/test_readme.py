@@ -1,17 +1,18 @@
 """Hold the README and the guides against the program, the roadmap and each other. Nothing here needs a network."""
 
 import hashlib
-import importlib.util
 import itertools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -32,7 +33,7 @@ CLAIMS = ROOT / "docs/claims.json"
 DELIVERS = {
     r"\b[Hh]ints?\b|\bCheck\b": {16},
     r"\b[Mm]enus?\b|\bcalendar\b": {17},
-    r"\b[Ll]ock(ed|s)?\b": {15},
+    r"(?<!\.)\b[Ll]ock(ed|s)?\b": {15},
     r"\b[Nn]ew puzzles?\b": {18},
     r"\blevels?\b|\bpuzzle of the day\b": {17, 18},
     r"\bnewspaper|\bown puzzles?\b|\bpuzzles? of (your|one's) own\b|\b(enter|type|paste)\b[^.]* puzzle": {19},
@@ -78,7 +79,7 @@ WORDS = {
     "button": {"press": "Presses the button"},
     "held": {"let go": "Lets the button go, and nothing happens"},
     "locked": {"unlock": "Unlocks it"},
-    "paused": {"resume": "Goes on", "only control": "To Resume", "alt": "To the two menus"},
+    "paused": {"resume": "Goes on", "only control": "To the pause button, which goes on", "alt": "To the two menus"},
     "alt": {"other menu": "To the other menu", "levels": "Opens the menu", "leave": "Back to the puzzle"},
     "menu": {
         "next": "To the next entry", "before": "To the entry before", "first": "To the first entry",
@@ -505,9 +506,11 @@ class Readme(unittest.TestCase):
             ["`Sudoku.exe`", "that folder if it is empty now"],
         )
         self.assertIn(
-            f"In `%LOCALAPPDATA%\\{folder}`, delete each file whose name begins with `{name}`.",
+            f"In `%LOCALAPPDATA%\\{folder}`, delete `{name}`, `{name}.lock`, and each file whose name begins "
+            f"with `{name}{aside}` or `{name}.imtx-`.",
             steps,
         )
+        self.assertIn(f"look whether `%LOCALAPPDATA%\\{folder}` is a file", text)
         self.assertLess(steps.index("Close Sudoku"), steps.index("Delete"))
         program = (BUILD / "Sudoku.exe").read_bytes().lower()
         for library in (b"ws2_32", b"winhttp", b"wininet", b"urlmon", b"dnsapi"):
@@ -689,6 +692,39 @@ class Pictures(unittest.TestCase):
                 with self.assertRaises(type(fault)):
                     pictures.make(kept, ["a", "b"], drawing(blue, fault))
                 self.assertEqual(colours(), whole)
+            # The exchange is refused, it is ended right after it, and the old set cannot be removed.
+            exchange, remove = pictures.publish, shutil.rmtree
+
+            def held(path, ignore_errors=False):
+                if not ignore_errors:
+                    raise PermissionError(13, "held", str(path))
+
+            def ended(*folders):
+                exchange(*folders)
+                raise KeyboardInterrupt
+
+            with mock.patch.object(pictures.ctypes, "CDLL") as libc:
+                libc.return_value.renameat2.return_value = -1
+                with self.assertRaises(OSError):
+                    pictures.make(kept, ["a", "b"], drawing(blue))
+            self.assertEqual(colours(), whole)
+            with (
+                mock.patch.object(pictures, "publish", ended),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                pictures.make(kept, ["a", "b"], drawing(blue))
+            self.assertEqual(colours(), {"a.png": blue, "b.png": blue})
+            with mock.patch.object(shutil, "rmtree", held):
+                pictures.make(kept, ["a", "b"], drawing(red))
+                (stays,) = kept.parent.glob(".pictures-*")
+                os.utime(stays, (0, 0))
+                pictures.make(kept, ["a", "b"], drawing(red))  # it is held still
+            for old in kept.parent.glob(".pictures-*"):
+                self.assertEqual(len(list(old.iterdir())), 2)  # each set is whole
+                if old != stays:
+                    remove(old)
+            pictures.make(kept, ["a", "b"], drawing(red))
+            self.assertEqual(colours(), whole)
             left = kept.parent / ".pictures-ended"  # by a run that was killed
             left.mkdir()
             (left / "a.png").write_bytes(b"half")
@@ -726,7 +762,7 @@ class Pictures(unittest.TestCase):
 
 PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <article class="markdown-body"><h1 data-id="other">A</h1><h2 id="user-content-part">B</h2>
-<p><img src="/good.png" alt="words" width="20"> <a href="/">x</a></p>%s</article><a name="old"></a><input name="field">
+<title>Good place</title><p><img src="/good.png" alt="words" width="20"> <a href="/">x</a></p>%s</article><a name="old"></a><input name="field">
 <template><p id="shape">x</p></template><!-- <p id="note">x</p> --><p id="hidden" style="display:none">x</p>
 <script type="application/json">{"unused": "<h2 id=unused>x</h2>", "a": "<h2 id=\\"search\\">Search</h2>"}</script>
 <h2 id="caf\u00e9">x</h2><p></p><script>document.querySelector('p:empty').outerHTML = '<p id="made">x</p>'</script>"""
@@ -736,6 +772,8 @@ SHOWN = {
     "/silent": '<img src="/good.png" alt="">',
     "/wide": '<div style="width:900px"><p>wide</p></div>',
     "/skips": "<h4>C</h4>",
+    "/themed": """<picture><source media="(prefers-color-scheme: dark)" srcset="/good.svg">
+<img src="/good.png" alt="two" width="20"></picture>""",
     "/goes": """<div style="height:3000px"></div><h2 id="user-content-far">D</h2><script>addEventListener('load', () => {
     const to = document.getElementById('user-content-' + location.hash.slice(1));
     if (to) setTimeout(() => to.scrollIntoView(), 1500);
@@ -748,14 +786,33 @@ class Site(BaseHTTPRequestHandler):
         body, kind, status = b"", "text/html", 200
         if self.path in SHOWN:
             body = (PAGE % SHOWN[self.path]).encode()
+        elif self.path == "/error":
+            body = b"<title>Page not found</title>"
+        elif self.path == "/moved":
+            self.send_response(302)
+            self.send_header("Location", "/error")
+            self.end_headers()
+            return
+        elif self.path == "/drips":  # for a while, and never what it promised
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            for _ in range(30):
+                try:
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                except OSError:
+                    return
+                time.sleep(0.1)
+            return
         elif self.path == "/good.png":
             body, kind = (ROOT / "identity/icon-64.png").read_bytes(), "image/png"
         elif self.path == "/half.png":
             body = (ROOT / "identity/icon-64.png").read_bytes()[:300]
             kind = "image/png"
         elif self.path in ("/good.svg", "/half.svg"):
-            body = b'<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>'
-            body, kind = body[: 45 if "half" in self.path else None], "image/svg+xml"
+            body = b'<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><g/></svg>'
+            body, kind = body[: 70 if "half" in self.path else None], "image/svg+xml"
         else:
             status = 503 if self.path == "/busy" else 404
         self.send_response(status)
@@ -771,7 +828,7 @@ class Site(BaseHTTPRequestHandler):
 class Live(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = HTTPServer(("127.0.0.1", 0), Site)
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.at = f"http://127.0.0.1:{cls.server.server_port}"
 
@@ -781,23 +838,114 @@ class Live(unittest.TestCase):
         cls.server.server_close()
 
     def test_links(self):
-        for path, picture, fault, unknown in (
-            ("/", False, "", ""),
-            ("/good.png", True, "", ""),
-            ("/none", False, "answers 404", ""),
-            ("/", True, "is no picture", ""),
-            ("/half.png", True, "is no picture", ""),
-            ("/good.svg", True, "", ""),
-            ("/half.svg", True, "is no picture", ""),
-            ("/busy", False, "", "cannot verify"),
+        places = {self.at: "Good place"}
+        for path, fault, unknown in (
+            ("/", "", ""),
+            ("/none", "answers 404", ""),
+            ("/good.png", "is 'image/png' and not", ""),
+            ("/error", "is 'Page not found' and not", ""),
+            ("/moved", "is 'Page not found' and not", ""),
+            ("/busy", "", "cannot verify"),
         ):
-            got = readme.look_at_link(self.at + path, picture)
+            got = readme.look_at_link(self.at + path, places=places)
             for text, want in zip(got, (fault, unknown), strict=True):
                 self.assertTrue(want in text if want else not text, (path, got))
-        got = readme.look_at_link("http://127.0.0.1:1/", False)
+        self.assertIn("nobody has said", readme.look_at_link(self.at + "/")[0])
+        got = readme.look_at_link(
+            "http://127.0.0.1:1/", places={"http://127.0.0.1:1": "x"}
+        )
         self.assertEqual((got[0], got[1][:13]), ("", "cannot verify"))
 
-    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_large_and_slow(self):
+        """An answer without an end costs neither the memory nor the run."""
+        self.assertEqual(readme.fetch(self.at + "/")[:2], (200, "text/html"))
+        self.assertEqual(
+            readme.fetch(self.at + "/", limit=100), (None, "more than 100 bytes", b"")
+        )
+        began = time.monotonic()
+        self.assertEqual(
+            readme.fetch(self.at + "/drips", patience=1),
+            (None, "no answer in 1 s", b""),
+        )
+        self.assertLess(time.monotonic() - began, 2.5)
+
+    def test_picture_faults(self):
+        """The reader gets this commit's picture of the theme, with its own words, or it is told."""
+        held = {
+            f"docs/pictures/{s}-{t}.png": (
+                ROOT / f"docs/pictures/{s}-{t}.png"
+            ).read_bytes()
+            for s in pictures.SCENES
+            for t in pictures.THEMES
+        }
+        words = pictures.WORDS
+
+        def look(name="docs/pictures/hint-dark.png", serves=None, status=200, **more):
+            shown = {"src": f"https://a/{'c' * 40}/{name}", "alt": words["hint"]}
+            shown |= {"scheme": "dark"} | more
+            body = held.get(serves or name, b"")
+            return readme.look_at_picture(
+                shown,
+                "c" * 40,
+                lambda url: (status, "image/png", body),
+                lambda commit, name: held[name],
+            )
+
+        self.assertEqual(look(), ("", ""))
+        light = "docs/pictures/hint-light.png"
+        self.assertEqual(look(light, scheme="light"), ("", ""))
+        for fault, got in (
+            ("in the dark theme", look(light)),
+            ("has the words", look(alt=words["playing"])),
+            ("is not the picture of", look(serves=light)),
+            ("is not the picture of", look(serves="docs/pictures/playing-dark.png")),
+            ("is no picture", look(serves="none")),
+            ("answers 404", look(status=404)),
+        ):
+            self.assertIn(fault, got[0])
+        self.assertIn("cannot verify", look(status=503)[1])
+
+        def badge(said):
+            svg = f'<svg xmlns="http://www.w3.org/2000/svg"><title>{said}</title></svg>'
+            shown = {"src": "https://b/x", "alt": "License: GPL-3.0", "scheme": "dark"}
+            answer = (200, "image/svg+xml", svg.encode())
+            return readme.look_at_picture(shown, "c" * 40, lambda url: answer)
+
+        self.assertEqual(badge("license: GPL-3.0"), ("", ""))
+        self.assertIn("says '404: badge not found'", badge("404: badge not found")[0])
+        for page in readme.PAGES:
+            for words in re.findall(r"\[!\[([^\]]*)\]", guide(page)):
+                self.assertIn(words, readme.BADGES)
+
+    def test_commit(self):
+        """What is looked at is the commit that is meant, and not what `main` has become since."""
+        commit = "c" * 40
+        text = '<img alt="x" src="docs/pictures/hint-light.png">'
+        asked = []
+
+        def look(urls):
+            asked.extend(urls)
+            both = [
+                {"src": f"/{commit}/docs/pictures/hint-{t}.png", "alt": "", "scheme": t}
+                | {"page": urls[0]}
+                for t in pictures.THEMES
+            ]
+            return [], [], set(), both
+
+        with (
+            mock.patch.object(readme, "look_at_pages", look),
+            mock.patch.object(readme, "file_at", lambda c, n: text.encode()),
+            mock.patch.object(readme, "look_at_picture", lambda *a: ("", "")),
+            mock.patch.object(readme, "look_at_parts", lambda urls: ([], [])),
+            mock.patch("builtins.print") as said,
+        ):
+            self.assertEqual(readme.live(commit), 1)
+        self.assertTrue(asked and all(f"/blob/{commit}/" in url for url in asked))
+        told = said.call_args[0][0].splitlines()
+        self.assertEqual(len(told), 2 * (len(readme.PAGES) - 1))
+        self.assertIn("does not show hint in the dark theme", told[1])
+
+    @unittest.skipUnless(sys.platform == "linux", "WSL has the browser, and needs it")
     def test_parts(self):
         """The browser says whether a link's part is there to be seen."""
 
@@ -824,13 +972,18 @@ class Live(unittest.TestCase):
         faults, _ = look([f"{self.at}/goes#far"])
         self.assertEqual(len(faults), 1)  # no other host has such names
 
+    @unittest.skipUnless(sys.platform == "linux", "WSL has the browser, and needs it")
     def test_pages(self):
-        try:
-            import playwright  # noqa: F401
-        except ImportError:
-            self.skipTest("needs Playwright")
         good = readme.look_at_pages([self.at + "/"])
-        self.assertEqual(good, ([], [], {self.at + "/"}, {self.at + "/good.png"}))
+        shown = {"src": self.at + "/good.png", "alt": "words", "page": self.at + "/"}
+        both = [shown | {"scheme": scheme} for scheme in ("light", "dark")]
+        self.assertEqual(good, ([], [], {self.at + "/"}, both))
+        # The picture that the browser takes, and not the one that the page falls back to.
+        themed = readme.look_at_pages([self.at + "/themed"])[3]
+        self.assertEqual(
+            {p["scheme"]: p["src"] for p in themed if p["alt"] == "two"},
+            {"light": self.at + "/good.png", "dark": self.at + "/good.svg"},
+        )
         for path, words in (
             ("/broken", "did not load"),
             ("/silent", "has no words"),
@@ -855,8 +1008,8 @@ class Live(unittest.TestCase):
 
             def run(_, verb, *words):
                 asked.append(verb)
-                if len(asked) in silent:
-                    return SimpleNamespace(returncode=1, stdout="", stderr="no answer")
+                if len(asked) in silent and verb == "view":
+                    raise subprocess.TimeoutExpired("gh", 60)
                 if verb == "view":
                     told = {"description": page["description"]}
                     told["homepageUrl"] = page["homepage"]
@@ -873,6 +1026,8 @@ class Live(unittest.TestCase):
                         page["topics"].discard(value)
                     else:
                         page[what[2:]] = value
+                if len(asked) in silent:
+                    raise subprocess.TimeoutExpired("gh", 60)
                 return SimpleNamespace(returncode=refuses, stdout="", stderr="no")
 
             return readme.github(run), asked
@@ -891,9 +1046,9 @@ class Live(unittest.TestCase):
         ):
             self.assertEqual(github(start), (0, ["view", "edit", "view"]))
             self.assertEqual(start, good)
-        # The address of the site is not this command's, and it stays.
+        # An address that this project has not set stays, and is no success.
         site = page(description="old", homepage="https://sudoku.impossibleos.co")
-        self.assertEqual(github(site)[0], 0)
+        self.assertEqual(github(site)[0], 1)
         self.assertEqual(site, page(homepage="https://sudoku.impossibleos.co"))
         with mock.patch.dict(about, homepage="https://b.example"):
             self.assertEqual(github(site)[0], 0)
@@ -911,6 +1066,14 @@ class Live(unittest.TestCase):
         self.assertEqual(
             github(page(description="old"), silent=(3,))[0], readme.UNKNOWN
         )
+        # The change was made and the answer to it was lost: that is read, told and right with the next run.
+        lost = page(description="old")
+        self.assertEqual(github(lost, silent=(2,)), (1, ["view", "edit", "view"]))
+        self.assertEqual(github(lost), (0, ["view"]))
+        half = page(description="old", topics=topics())
+        self.assertEqual(github(half, takes=1, silent=(2,))[0], 1)
+        self.assertEqual(github(half)[0], 0)
+        self.assertEqual(half, good)
 
 
 if __name__ == "__main__":

@@ -17,14 +17,14 @@ If what is in the file is damaged, Sudoku sets it aside under this name and begi
 ## Why does Sudoku not open?
 <!-- D01 T01 §8 -->
 
-Two things stop it, and both leave your file as it is. Another program may hold the file: close that program and start Sudoku again. Or a newer Sudoku wrote the file: start that newer one. Sudoku closes again without a word in both cases today.
+Three things stop it, and each leaves your file as it is. Another program may hold the file: close that program and start Sudoku again. A newer Sudoku may have written the file: start that newer one. Or Sudoku cannot use its folder: look whether `%LOCALAPPDATA%\Sudoku` is a file or a folder that you may not write to, then rename that file or give yourself the right to write. Sudoku closes again without a word in each case today.
 
 ## How do I remove Sudoku?
 <!-- D01 T01 §8 -->
 
 1. Close Sudoku. While it is open it writes the file again.
 2. Delete `Sudoku.exe`. The program is that one file, and nothing beside it belongs to it.
-3. In `%LOCALAPPDATA%\Sudoku`, delete each file whose name begins with `puzzle.sdk`.
+3. In `%LOCALAPPDATA%\Sudoku`, delete `puzzle.sdk`, `puzzle.sdk.lock`, and each file whose name begins with `puzzle.sdk.damaged` or `puzzle.sdk.imtx-`.
 4. Delete that folder if it is empty now. A file with another name is not Sudoku's.
 
 The third step deletes your puzzle, its steps, your settings and your statistics, and they cannot be brought back. Leave it out to keep them. Sudoku writes nothing else, and nothing to the registry.
