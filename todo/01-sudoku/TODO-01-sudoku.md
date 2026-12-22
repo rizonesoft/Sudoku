@@ -628,8 +628,17 @@ Every key the help names, and nothing that surprises.
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, the native input workflow is green on it, and the new tests fail when their production change is reverted.
 
 ## 16. Messages: hint, check and result
+> **Started:** 2026-12-22T01:23Z
 
 One place under the keys says what matters now.
+
+**Corrected 2026-12-22:** `src/message.c` owns the words shown, their lines and the buttons under them. `src/main.c` gives it the engine's answer after each command, and `src/window.c` lays it out between the digits and the foot. One message stands at a time: the next one replaces it. Choosing a square, undo, redo, an edit, a colour and Close take it away; notes on or off, the lock, pause, focus and appearance leave it. The words are those of design/SPEC.md "Messages", which this section completes for a new best time, a hint without a step and a day's last number without a date.
+
+**Corrected 2026-12-22:** Hint goes through `save_hint`, `hint_next` and `save_apply_hint`: where, why, the digit or the notes, then the change, with one history step that undo and redo take back and bring again. It turns notes off when it places a number. A wrong entry is said first and chosen. A hint that no longer fits the board starts again at where. A step whose save fails stays pending as every edit does. Check, a full grid with errors and a wrong number under "Check as I go" say what they found and choose the first wrong square. Refusals of a clue and of notes over a number have their sentence. The end says the time and the best time of the level from the statistics that were just credited, also after a restart with a finished puzzle. A puzzle of one's own has no best time.
+
+**Corrected 2026-12-22:** Text wraps at words inside the card, up to the longest reason the engine writes (HINT_TEXT). Each line adds 20 to the card and to the window; the grid, tools and digits keep their place to the pixel. The window follows only while it has the page's own height, so a maximised, snapped or resized window keeps its size. When the screen has no room the window stays as it is. Buttons are reached by Tab after the digits and by Enter or Space, by mouse, touch and pen, keep the focus from step to step, and give it back to the grid when they go.
+
+**Corrected 2026-12-22:** Statistics and New puzzle under the result send the same commands as their menu entry and button; what they open is built in §21 and §18, and a test here receives each command. Proofs: `tests/message_tests.c` for the words with none, one and several errors, best, not best and own puzzle, wrapping at every width of line, a word longer than a line, and which command shows which button; `tests/live_window.c` for the three steps by pointer and keyboard with exact board, notes, history, undo and redo, a failed save, a stale hint, and the client height before and after with the same grid pixels; `tools/check_native.py` for Hint, Clash and Solved in both themes with the whole title bar.
 
 **Phase:** 2
 **Needs:** display-session
@@ -638,7 +647,7 @@ One place under the keys says what matters now.
 **Job:** get help without losing the thread.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files; the disk fills or the process ends during a save.
 
 **Build order:**
 
@@ -651,7 +660,7 @@ One place under the keys says what matters now.
 - [ ] Grow the window for a message and keep the grid where it is. Done when: no square moves by a pixel. Cheaper substitute: covering the keys.
 - [ ] Commit: `window: messages`
 
-**Test checkpoint:** `python3 tools/check_native.py "Hint" "Clash" "Solved" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+**Test checkpoint:** `python3 tools/check_native.py "Hint" "Clash" "Solved"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel. `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the new tests fail when their production change is reverted.
 
 ## 17. Level and More menus
 
