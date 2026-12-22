@@ -833,7 +833,19 @@ Type it in, start, and play it like any other.
 
 Two dialogs to read.
 
-**Corrected 2026-12-22:** Statistics opens from More and from the result of a finished puzzle (`SAY_STATISTICS`, §16). Verify both, and that closing returns to the finished puzzle and its message.
+**Corrected 2026-12-22:** Statistics opens from More and from the result of a finished puzzle (`SAY_STATISTICS`, §16), How to play from More. `src/reading.c` makes what they show, `src/question.c` shows it in the SDK's content dialog as it does the questions of §17 and §18, and `src/flow.c` opens and closes them. Close, Escape and the two devices of §15 close them, and the page behind takes nothing meanwhile. Closing gives back the puzzle as it was: board, chosen square, history, message with its hint step or result, lock and notes mode.
+
+**Corrected 2026-12-22:** The clock stands still behind both dialogs, as behind the questions, and goes on when it ran before. The time that passes counts nowhere. A pause stays a pause. During the entry of one's own puzzle (§19) both open and leave the typed numbers.
+
+**Corrected 2026-12-22:** The numbers are those of the saved session: `Statistics` of each level with `store_average`, the sums of solved and clean over the levels, and `daily_count` with the local date, so a day that was missed shows 0. Without a date from Windows the count of the file stands. Times are those of the clock, cut to whole seconds, also over an hour. A level without a solved puzzle says "Not yet"; the counts say 0. The session is read when the dialog opens.
+
+**Corrected 2026-12-22:** Reset… asks "Reset statistics?" with "This clears all times and counts, also the days in a row.", Reset and Cancel, which Enter chooses. Cancel and Escape go back to the numbers. Reset is one transaction in `src/store_file.c` (`save_reset`), as `save_restart` is: the cleared session is written beside the old one and takes its place only when the file has it. A failed save keeps every number, in the program and in the file, and says "This could not be saved. Try again.". Puzzle, moves, clock, settings and the mark that this puzzle was counted stay, so a finished puzzle is not counted again after undo and redo. After Reset the numbers are shown again, cleared, and a result behind them shows only the time (§16).
+
+**Corrected 2026-12-22:** Text that Windows makes larger makes the rows grow. When the dialog is higher than the page, its text scrolls between the title and the buttons by wheel, finger, arrows, Page keys, Home and End; title and buttons stay. A label that is too wide for its line wraps and its number stays at the right.
+
+**Corrected 2026-12-22:** Each key that How to play names is tried from the open page after the dialog is closed: N, H, a double click on a digit and Ctrl+Z.
+
+**Corrected 2026-12-22:** Proofs: `tests/reading_tests.c` for the numbers of none, one and many puzzles, an average that is cut, hours, the largest values, a missed day and no date, for the words and faces of both dialogs, and for scrolling at 100, 225 and 300 percent; `tests/flow_tests.c` for opening, closing, reset, Cancel and a failed save with the whole session compared; `tests/storage/transactions.py` for a reset with each fault, an ended process and a second try; `tests/live_window.c` for both dialogs by mouse, touch, pen and keyboard from More and from a result. `tests/capture.c` reaches both states by the commands of the menu, with the fixture's numbers in the session.
 
 **Phase:** 2
 **Needs:** display-session, dialog
@@ -842,20 +854,23 @@ Two dialogs to read.
 **Job:** see how one does, and how it works.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the files; a full disk, a failed write or an ended process in the reset; a date that Windows does not give or that was set back.
 
 **Build order:**
 
-1. Write `src/reading.c`. Done when: both are right.
-2. Reset. Done when: it asks first.
+1. Show rows and paragraphs in the dialog. Done when: both states match.
+2. Read the numbers in `src/reading.c`. Done when: the plain model gives the same.
+3. Reset. Done when: it asks first and a failed save keeps every number.
 
 - [ ] Build with an SDK that has the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned dialog` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Show best and average for each level, solved, without a hint and days in a row in `src/reading.c`. Done when: the state Statistics passes with the fixture's numbers and a new player sees "Not yet". Cheaper substitute: demo numbers.
-- [ ] Reset after a question. Done when: Cancel keeps every number and Reset clears them in the file too. Cheaper substitute: clearing at once.
-- [ ] Show the rules and the keys. Done when: the state How to play passes and each key it names is tested. Cheaper substitute: a web page.
+- [ ] Show rows, paragraphs and one or two buttons in `src/question.c`, with scrolling where they do not fit. Done when: both dialogs are drawn from 100 to 300 percent and with text at 225 percent, nothing is cut, and the last line is reached by each device. Cheaper substitute: smaller text.
+- [ ] Show best and average for each level, solved, without a hint and days in a row in `src/reading.c`. Done when: the state Statistics passes with the fixture's numbers from the session, a new player sees "Not yet" and 0, and a missed day shows 0. Cheaper substitute: demo numbers.
+- [ ] Open and close both from each place. Done when: from More, from a result, in a pause and in the entry of one's own puzzle, by each device, everything behind is as before and no time was counted. Cheaper substitute: from More only.
+- [ ] Reset after a question with `save_reset` in `src/store_file.c`. Done when: Cancel keeps every number, Reset clears them in the file too, each fault and an ended process leaves the old or the new session whole, and undo and redo of a finished puzzle count nothing. Cheaper substitute: clearing at once.
+- [ ] Show the rules and the keys. Done when: the state How to play passes and each key it names is tried. Cheaper substitute: a web page.
 - [ ] Commit: `window: statistics and help`
 
-**Test checkpoint:** `python3 tools/check_native.py "Statistics" "How to play" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+**Test checkpoint:** `python3 tools/check_native.py "Statistics" "How to play" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel, when the menu's command opens nothing and when one number of the session is changed.
 
 ## 21. Settings
 

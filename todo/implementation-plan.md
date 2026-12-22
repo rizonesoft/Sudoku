@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 47
 
 ### Phase 2: Window
 
-Sections: 16 | Checklist items: 100
+Sections: 16 | Checklist items: 102
 
 | Status | Reference   | Deliverable                                 | Needs                          | Items |
 | ------ | ----------- | ------------------------------------------- | ------------------------------ | ----- |
@@ -45,7 +45,7 @@ Sections: 16 | Checklist items: 100
 | [ ]    | D01 T01 §17 | Level and More menus                        | display-session, menus, dialog | 6     |
 | [ ]    | D01 T01 §18 | New puzzle and pause                        | display-session, dialog        | 9     |
 | [ ]    | D01 T01 §19 | One's own puzzle in the window              | display-session                | 6     |
-| [ ]    | D01 T01 §20 | Statistics and help                         | display-session, dialog        | 5     |
+| [ ]    | D01 T01 §20 | Statistics and help                         | display-session, dialog        | 7     |
 | [ ]    | D01 T01 §21 | Settings                                    | display-session, settings      | 7     |
 | [ ]    | D01 T01 §22 | The puzzle that waits                       | display-session                | 7     |
 | [ ]    | D01 T01 §23 | Screen reader                               | display-session, uia           | 7     |
@@ -70,4 +70,4 @@ Sections: 1 | Checklist items: 3
 
 Progress: 13/27 verified sections, 1 ready to run now.
 
-Checklist: 81/163 items completed (includes Commit items).
+Checklist: 81/165 items completed (includes Commit items).
