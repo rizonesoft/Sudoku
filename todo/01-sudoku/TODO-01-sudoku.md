@@ -667,6 +667,8 @@ One place under the keys says what matters now.
 
 **Corrected 2026-12-22:** After the first review. The buttons under the result become the command of the button in the row and of the menu's entry before anything receives them. A credit that is refused for another reason than the date says "This result could not be saved.", which design/SPEC.md "Messages" names. A message that found no room is tried again once the window was moved or the screens changed. When a message goes, the keyboard's ring returns to the grid. The card has the contract's outline, and a held orange button the letters of every held button. `tests/live_window.c` compares the drawn grid with and without a message, all but its round corners, through which the background shows.
 
+**Corrected 2026-12-22:** After the completion review. `tests/live_window.c` asks for a hint with mouse, touch, pen and keyboard on a board where the reasoning ends, on one whose notes exclude the answer and on one that lost a clue, checks that the engine answers stalled, invalid and contradictory, and reads the sentence, Close alone, no ring, the same chosen square and no hint counted. An exhausted search needs a smaller budget than the program ever gives; `tests/test_hint.py` proves that answer in the engine and `tests/message_tests.c` its sentence, which is the one of stalled.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes

@@ -622,6 +622,64 @@ static im_file_lock *hold(void) {
     im_text_free(&path);
     return lock;
 }
+/* The hint of a board that has none: its sentence and Close alone, no ring, and the chosen square stays. */
+static bool no_hint(im_window *win, int way, HintStatus status, const char *text) {
+    Game *g = view.game;
+    int chosen = g->board.selected;
+    unsigned used = g->hint_used, cursor = g->cursor;
+    static Game copy;
+    static Hint hint;
+    copy = *g;
+    if (hint_start(&copy, &hint, CHAIN_BUDGET) != status)
+        return false;
+    return act(win, way, TOOL_HINT) && said(win, text, 752) && view.hint_cell == -1 &&
+           message_has(&view, SAY_CLOSE) && !message_has(&view, SAY_NEXT) && !message_has(&view, SAY_NEW) &&
+           g->board.selected == chosen && g->hint_used == used && g->cursor == cursor &&
+           act(win, way, SAY_CLOSE) && said(win, "", 656);
+}
+static bool no_hints(im_window *win) {
+    static const char puzzle[] =
+        "100007090030020008009600500005300900010080002600004000300000010040000007007000300";
+    static Game kept;
+    Game *g = view.game;
+    kept = *g;
+    uint8_t clues[81];
+    for (int i = 0; i < 81; i++)
+        clues[i] = puzzle[i] - '0';
+    if (game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    settle(win);
+    // Asked for until the reasoning ends.
+    for (int i = 0; i < 81; i++) {
+        if (!type(win, 'H'))
+            return false;
+        if (view.hint.stage != HINT_WHERE)
+            break;
+        for (int k = 0; k < 3; k++)
+            if (!act(win, 0, SAY_NEXT))
+                return false;
+    }
+    bool good = !g->board.solved && g->hint_used && act(win, 0, SAY_CLOSE);
+    for (int way = 0; good && way < 4; way++)
+        good = no_hint(win, way, HINT_STALLED, "No next step was found.");
+    int empty = 0;
+    while (g->board.grid[empty])
+        empty++;
+    unsigned was = g->board.excluded[empty];
+    g->board.excluded[empty] |= 1u << g->answer[empty]; // a file can hold what no play makes
+    for (int way = 0; good && way < 4; way++)
+        good = no_hint(win, way, HINT_INVALID, "This hint could not be shown.");
+    g->board.excluded[empty] = was;
+    int clue = 0;
+    while (!g->clues[clue])
+        clue++;
+    g->board.grid[clue] = 0;
+    for (int way = 0; good && way < 4; way++)
+        good = no_hint(win, way, HINT_CONTRADICTION, "This hint could not be shown.");
+    *g = kept;
+    settle(win);
+    return good;
+}
 /* What takes a message away, what leaves it, and what is said to each mistake. */
 static bool messages(im_window *win) {
     Game *g = view.game;
@@ -651,6 +709,8 @@ static bool messages(im_window *win) {
         if (!act(win, step, SAY_CLOSE) || !said(win, "", 656) || view.hint_cell != -1 || g->cursor)
             return false;
     }
+    if (!no_hints(win))
+        return false;
     // A hint whose save cannot be written changes the board and stays unsaved, and the next change saves
     // both.
     if (!type(win, 'H') || !act(win, 0, SAY_NEXT) || !act(win, 0, SAY_NEXT))
