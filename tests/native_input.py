@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 REFUSED = 77
 HOSTED = {"CI": "true", "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
@@ -437,6 +438,52 @@ def snap(desk):
         lambda: user.GetForegroundWindow() == window.value,
         "it did not come back to the front",
     )
+    print("snap ok", flush=True)
+
+
+def probe(desk):
+    """What a tap on the icon and a long press on the bar open, here and in a plain window of Windows."""
+    plain = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import tkinter as t; r=t.Tk(); r.title('Plain'); r.geometry('400x300+700+100'); r.mainloop()",
+        ]
+    )
+    try:
+        wait_for(lambda: desk.user.FindWindowW(None, "Plain"), "no plain window", 20)
+        time.sleep(1)
+        for title in ("Sudoku", "Plain"):
+            window = w.HWND(desk.user.FindWindowW(None, title))
+            thread = desk.user.GetWindowThreadProcessId(window, None)
+            rect = w.RECT()
+            desk.user.GetWindowRect(window, ct.byref(rect))
+            for name, kind in (("touch", TOUCH), ("pen", PEN)):
+                for way, dx, holds in (
+                    ("tap on the icon", 18, 0),
+                    ("slow tap on the icon", 18, 5),
+                    ("long press on the icon", 18, 50),
+                    ("long press on the bar", 200, 50),
+                ):
+                    x, y = rect.left + dx, rect.top + 16
+                    desk.contact(kind, x, y, DOWN)
+                    for _ in range(holds):
+                        desk.contact(kind, x, y, MOVE)
+                    desk.contact(kind, x, y, UP)
+                    seen = []
+                    for _ in range(20):
+                        info = GuiThreadInfo(cbSize=ct.sizeof(GuiThreadInfo))
+                        desk.user.GetGUIThreadInfo(thread, ct.byref(info))
+                        seen.append(bool(info.flags & 4))
+                        time.sleep(0.05)
+                    print(title, name, way, "menu", any(seen), seen[-1], flush=True)
+                    look(f"menu-{title}-{name}-{way.replace(' ', '-')}")
+                    if seen[-1]:
+                        desk.key(27)
+                    time.sleep(0.7)
+    finally:
+        plain.kill()
+        plain.wait(10)
 
 
 def menu(desk):
@@ -473,6 +520,7 @@ def menu(desk):
 def check(program, data):
     save = data / "Sudoku" / "puzzle.sdk"
     kept = None
+    failures = []
 
     def session(walk):
         nonlocal kept
@@ -481,6 +529,9 @@ def check(program, data):
             wait_for(save.exists, "the first puzzle was not kept")
             kept = kept or save.read_bytes()
             walk(desk)
+        except (AssertionError, OSError, StopIteration, subprocess.TimeoutExpired):
+            look(f"failure-{len(failures)}")
+            failures.append(traceback.format_exc())
         finally:
             if desk.app.poll() is None:
                 desk.app.kill()
@@ -525,9 +576,11 @@ def check(program, data):
     device("mouse", None)
     device("touch", TOUCH)
     device("pen", PEN)
+    session(probe)
     session(snap)
-    print("snap ok", flush=True)
     session(keyboard)
+    if failures:
+        raise SystemExit("\n".join(failures))
     print("NATIVE INPUT OK", flush=True)
 
 
