@@ -168,10 +168,14 @@ class Desk:
         wait_for(opened, "Sudoku did not open", 20)
 
         def sized():
-            # The program takes over the title bar after it opens, then sets the design's size.
+            # The client has the design's size with the title bar of Windows above it, then takes that
+            # over and is given its size again.
             dpi, client = user.GetDpiForWindow(self.window), w.RECT()
             self.sure(user.GetClientRect(self.window, ct.byref(client)))
-            return (client.right, client.bottom) == (450 * dpi // 96, 656 * dpi // 96)
+            origin = w.POINT()
+            self.sure(user.ClientToScreen(self.window, ct.byref(origin)))
+            size = (450 * dpi // 96, 656 * dpi // 96)
+            return origin.y == self.place()[1] and (client.right, client.bottom) == size
 
         wait_for(sized, "Sudoku did not take the design's size")
         wait_for(
