@@ -1,6 +1,7 @@
 """Hold the README and the guides against the program, the roadmap and each other. Nothing here needs a network."""
 
 import hashlib
+import importlib.util
 import itertools
 import json
 import os
@@ -21,67 +22,15 @@ from tools import pictures, readme
 from tools.windows_test import run_windows
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
-# Which sections deliver what a guide says under a heading. A new heading needs its line here.
-CLAIMS = {
-    "How do you enter a digit?": {14, 15},
-    "What are the tools for?": {6, 14, 16},
-    "How does a hint work?": {7, 16},
-    "What does Check tell you?": {13, 16},
-    "What is in the two menus?": {17},
-    "Which keys are there?": {15, 16, 17},
-    "What do mouse, touch and pen do?": {15, 17},
-    "Where is my puzzle?": {8},
-    "What is `puzzle.sdk.damaged`?": {8},
-    "Why does Sudoku not open?": {8},
-    "How do I remove Sudoku?": {8},
-    "Keyboard": {15},
-    "Signs beside colours": {13},
-    "Light and dark": {11},
-    "Larger words in menus and questions": {17},
-}
-# Words that promise what a section brings, wherever they stand, with the sections that they can be about
-# and a sentence that says no more than one of them. Each section that a person meets has to be here.
-PROMISES = {
-    r"\b[Hh]ints?\b": ({16}, "Ask for a hint."),
-    r"\bCheck\b": ({16}, "Check finds what is wrong."),
-    r"\b[Mm]enus?\b|\bcalendar\b": ({17}, "Fill in all notes is in a menu."),
-    r"\b[Ll]ock(ed|s)?\b": ({15}, "A digit can be locked."),
-    r"\bnew puzzles?\b": ({8, 18}, "Start a new puzzle when you like."),
-    r"\blevels?\b|\bpuzzle of the day\b": ({17, 18}, "Play the puzzle of the day at any level."),
-    r"\bnewspaper|\bown puzzles?\b|\bpuzzles? of (your|one's) own\b|\b(enter|type|paste)\b[^.]* puzzle":
-        ({19}, "You can enter a puzzle from a newspaper."),
-    r"\b[Ss]tatistics\b|\bbest times?\b": ({8, 20}, "Statistics count your games."),
-    r"\bhelp in the window\b|\bHow to play\b": ({20}, "How to play opens in the window."),
-    r"\b[Ss]ettings?\b": ({8, 21}, "Settings can hide the timer."),
-    r"\bsize and place\b|\bplace and size\b|\bcannot be (saved|read)\b": ({22}, "The window keeps its place and size."),
-    r"\b[Ss]creen readers?\b|\bNarrator\b": ({23}, "Narrator reads each square."),
-    r"\b([Ss]mall|[Ll]arge|[Nn]arrow|[Ww]ide)(er|est)? windows?\b|\bpage scrolls\b|\b[Rr]esize":
-        ({24}, "The page scrolls in a small window."),
-    r"\bcontrast\b|\b[Ll]arger (text|words)\b": ({17, 25}, "It follows a contrast theme."),
-    r"\b[Dd]ownload(s|ed)?\b|\breleases?\b": ({26}, "Take a download of it."),
-}  # fmt: skip
-# A sentence that says that something is missing promises nothing.
-MISSING = r"\b([Nn]ot|[Nn]othing|[Nn]o)\b.*\byet\b|\bcomes? next\b"
-# Headings that are no claim of their own; what stands under them is still held to what is verified.
-PLAIN = {
-    "",  # above the first heading
-    "What works?",
-    "What does not work yet?",
-    "What works today?",
-    "How do you play?",
-    "Where is my puzzle kept?",
-    "Can everyone use it?",
-    "How do you build it?",
-    "License",
-}
+# Each line of the README and the guides with the sections that deliver what it says. A section below zero is one
+# that the line says is missing. A line that is new or has other words needs its entry here, or the test fails.
+CLAIMS = ROOT / "docs/claims.json"
 OPEN = {23: "Screen readers", 24: "Small windows", 25: "Contrast themes"}
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Alt": 18, "Escape": 27, "Space": 32, "Page Up": 33,
     "Page Down": 34, "End": 35, "Home": 36, "Left": 37, "Up": 38, "Right": 39, "Down": 40,
     "Delete": 46, "Num 0": 96,
 }  # fmt: skip
-# Sections that a person meets only through another one, or that every part of the page has.
-ENGINE = {3, 4, 5, 6, 7, 13, 14}
 MODS = {"Shift": "16", "Ctrl": "17", "Alt": "18"}
 # What the program reports, in the words of the guide, by table.
 WORDS = {
@@ -273,45 +222,51 @@ def gesture_faults(text, listing):
     return faults
 
 
-def promises(text):
-    """What a text promises, each as the sections that can bring it."""
-    # A link has the name of another page.
-    text = re.sub(r"\[[^\]]*\]\([^)]*\)|<[^>]*>|^#+ .*$", "", text, flags=re.MULTILINE)
-    said = [s for s in re.split(r"(?<=[.?!:])\s|\n", text) if not re.search(MISSING, s)]
-    return [
-        (words, sections)
-        for words, (sections, _) in PROMISES.items()
-        if any(re.search(words, s) for s in said)
-    ]
+def lines_of(text):
+    """What a page says, line by line, with the heading over it; what the program or the roadmap writes is left out."""
+    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    text = re.sub(r"<!-- features -->.*?<!-- /features -->", "", text, flags=re.DOTALL)
+    text = re.sub(r"(<!-- (?:keys: .*|gestures) -->\n\n)(?:\|.*\n)+", r"\1", text)
+    heading = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("#"):
+            heading = line
+        said = re.sub(r"<(?!img)[^>]*>", "", line)
+        if re.search(r"\w", said):
+            yield (
+                heading,
+                f"{hashlib.sha256(line.encode()).hexdigest()[:12]} {line[:48]}",
+            )
 
 
-def claim_faults(text, verified):
-    """Parts of a guide without a section, with a wrong one or with an open one, and what they promise beyond it."""
-    faults = []
-    # The tables of keys belong to the heading above them, and that of the README is written from the roadmap.
-    text = re.sub(r"^### .*\n(?=<!-- keys: )", "", text, flags=re.MULTILINE)
-    text = re.sub(r"<!-- features -->.*<!-- /features -->", "", text, flags=re.DOTALL)
-    parts = ["", *re.split(r"^#{2,3} (.*)\n", text, flags=re.MULTILINE)]
-    for heading, body in zip(parts[::2], parts[1::2], strict=True):
-        named = re.match(r"<!-- D01 T01 (§\d+(?:, §\d+)*) -->\n", body)
-        sections = {int(n) for n in re.findall(r"\d+", named[1])} if named else set()
-        if heading in CLAIMS:
-            if sections != CLAIMS[heading]:
-                faults.append(f"{heading} names other sections")
-            elif not sections <= verified:
-                faults.append(f"{heading} is not verified")
-            elif any(not s & sections for _, s in promises(body)):
-                faults.append(f"{heading} promises more than its sections")
-        elif named:
-            faults.append(f"{heading} is not in the list of claims")
-        elif heading not in PLAIN:
-            faults.append(f"{heading} names no section")
-        elif heading != "What does not work yet?":
-            faults += [
-                f"{heading} promises {words}"
-                for words, s in promises(body)
-                if not s & verified
-            ]
+def claim_faults(text, claims, verified, guide=True):
+    """Lines that nobody has tied to a section, or to one that is open, and headings that name others."""
+    faults, under, found = [], {}, set()
+    for heading, line in lines_of(text):
+        found.add(line)
+        if line not in claims:
+            faults.append(f"no entry in docs/claims.json: {line}")
+            continue
+        for n in claims[line]:
+            if (abs(n) in verified) != (n > 0):
+                faults.append(f"§{abs(n)} is {'open' if n > 0 else 'done'}: {line}")
+        under.setdefault(heading, set()).update(n for n in claims[line] if n > 0)
+    faults += [f"not on the page: {line}" for line in claims if line not in found]
+    named = {}
+    for heading, comment in re.findall(
+        r"^(#+ .*)\n<!-- D01 T01 (§\d+(?:, §\d+)*) -->$", text, re.MULTILINE
+    ):
+        named[heading] = {int(n) for n in re.findall(r"\d+", comment)}
+        faults += [f"{heading} names §{n}, open" for n in named[heading] - verified]
+    if guide:  # the README names its sections in the table
+        over = ""
+        for heading, sections in under.items():
+            over = (
+                over if heading.startswith("### ") and heading not in named else heading
+            )
+            if over.startswith("##") and not sections <= named.get(over, set()):
+                faults.append(f"{heading} does not name all of its sections")
     return faults
 
 
@@ -367,53 +322,50 @@ class Readme(unittest.TestCase):
                 self.assertIn(f"| {what} | Not yet", readme.table(set(sections) - {n}))
 
     def test_claims(self):
+        """Nothing is said that somebody has not tied to a section, and nothing of a section that is open."""
         verified = readme.verified()
-        for page in ("README.md", *readme.PAGES[1:4]):
-            self.assertEqual(claim_faults(guide(page), verified), [], page)
-        text = guide("docs/playing.md")
-        for wrong in (
-            text.replace("§16", "§15", 1),
-            text.replace("<!-- D01 T01 §6, §14, §16 -->\n", ""),
-            text.replace(
-                "tools for?\n<!-- D01 T01 §6, §14, §16", "tools for?\n<!-- D01 T01 §14"
-            ),
-            text.replace(
-                "## How does a hint work?",
-                "Fill in all notes is in a menu.\n\n## How does a hint work?",
-            ),
-            text + "\n## Can I print it?\n\nYes.\n",
-            text + "\n## Can I print it?\n<!-- D01 T01 §1 -->\n\nYes.\n",
-        ):
-            self.assertEqual(len(claim_faults(wrong, verified)), 1)
-        # The tools, the hint, Check and the keys.
-        self.assertEqual(len(claim_faults(text, verified - {16})), 4)
+        every = json.loads(CLAIMS.read_text(encoding="utf-8"))
+        self.assertEqual(set(every), set(readme.PAGES))
+        for page in readme.PAGES:
+            text, claims, a_guide = guide(page), every[page], page != "README.md"
 
-    def test_promises(self):
-        """What no verified section brings can be promised nowhere, whatever the heading over it."""
-        met = set().union(*(sections for _, sections in readme.FEATURES)) - ENGINE
-        self.assertEqual(met - set().union(*(s for s, _ in PROMISES.values())), set())
-        verified = readme.verified()
-        for page in ("README.md", *readme.PAGES[1:4]):
-            text = guide(page)
-            for sections, sentence in PROMISES.values():
-                self.assertTrue(promises(sentence), sentence)
-                heads = list(
-                    re.finditer(r"^#{1,3} .*\n(<!-- D01.*\n)?", text, re.MULTILINE)
-                )
-                for head in heads:
-                    under = {int(n) for n in re.findall(r"§(\d+)", head[1] or "")}
-                    if sections & (under or verified) or "not work yet" in head[0]:
-                        continue
-                    at = head.end()
-                    if text[at:].startswith(("<!-- keys", "<!-- gestures")):
-                        at = text.index("\n", at) + 1
-                    wrong = f"{text[:at]}\n{sentence}\n{text[at:]}"
-                    with self.subTest(page=page, under=head[0], sentence=sentence):
-                        self.assertTrue(claim_faults(wrong, verified))
-                    missing = (
-                        f"{text[:at]}\n{sentence[:-1]} does not work yet.\n{text[at:]}"
+            def faults(text, claims=claims, verified=verified, a_guide=a_guide):
+                return claim_faults(text, claims, verified, a_guide)
+
+            self.assertEqual(faults(text), [], page)
+            # Any sentence at any place, also one that a section could answer for.
+            for said in (
+                "Settings can hide the timer.",
+                "Statistics count your games.",
+            ):
+                lines = text.splitlines(keepends=True)
+                for at in range(len(lines) + 1):
+                    before = "".join(lines[:at])
+                    if (
+                        before.count("```") % 2
+                        or "<!-- features -->" in before.split("<!-- /features")[-1]
+                    ):
+                        continue  # a command, and the table that the roadmap writes
+                    self.assertTrue(
+                        faults(f"{before}\n{said}\n{''.join(lines[at:])}"), (page, at)
                     )
-                    self.assertEqual(claim_faults(missing, verified), [])
+            for _, line in lines_of(text):
+                for n in claims[line]:  # what is no longer so is found too
+                    other = verified - {n} if n > 0 else verified | {-n}
+                    self.assertTrue(faults(text, verified=other), line)
+            some = next(line for _, line in lines_of(text))
+            self.assertTrue(
+                faults(text, {k: v for k, v in claims.items() if k != some})
+            )
+            self.assertTrue(faults(text, {**claims, "0 gone": []}))
+        text, claims = guide("docs/playing.md"), every["docs/playing.md"]
+        for old, new in (
+            ("<!-- D01 T01 §6, §14, §16 -->\n", ""),
+            ("<!-- D01 T01 §6, §14, §16 -->", "<!-- D01 T01 §6, §14 -->"),
+            ("Undo brings those notes back.", "Undo brings them back."),
+        ):
+            self.assertIn(old, text)
+            self.assertTrue(claim_faults(text.replace(old, new, 1), claims, verified))
 
     def test_open_sections(self):
         listed = dict(
@@ -647,10 +599,12 @@ class Pictures(unittest.TestCase):
             self.assertEqual(len(pictures.compare(a, b, {"x.png", "z.png"})), 3)
 
 
-PAGE = """<!doctype html><meta name="viewport" content="width=device-width">
+PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <article class="markdown-body"><h1 data-id="other">A</h1><h2 id="user-content-part">B</h2>
 <p><img src="/good.png" alt="words" width="20"> <a href="/">x</a></p>%s</article><a name="old"></a><input name="field">
-<template><p id="shape"></p></template><!-- <p id="note"></p> -->"""
+<template><p id="shape">x</p></template><!-- <p id="note">x</p> --><p id="hidden" style="display:none">x</p>
+<script type="application/json">{"unused": "<h2 id=unused>x</h2>", "a": "<h2 id=\\"search\\">Search</h2>"}</script>
+<h2 id="caf\u00e9">x</h2><p></p><script>document.querySelector('p:empty').outerHTML = '<p id="made">x</p>'</script>"""
 SHOWN = {
     "/": "",
     "/broken": '<img src="/none.png" alt="words">',
@@ -700,43 +654,39 @@ class Live(unittest.TestCase):
     def test_links(self):
         for path, picture, fault, unknown in (
             ("/", False, "", ""),
-            ("/#part", False, "has no part", ""),  # only GitHub leaves that word out
             ("/good.png", True, "", ""),
             ("/none", False, "answers 404", ""),
             ("/", True, "is no picture", ""),
             ("/half.png", True, "is no picture", ""),
             ("/good.svg", True, "", ""),
             ("/half.svg", True, "is no picture", ""),
-            ("/#other", False, "has no part", ""),
-            ("/#old", False, "", ""),
-            ("/#top", False, "", ""),
-            ("/#field", False, "has no part", ""),  # the name of a form's field
-            (
-                "/#shape",
-                False,
-                "has no part",
-                "",
-            ),  # what a template holds is not on the page
-            ("/#note", False, "has no part", ""),
-            ("/#user-content-part", False, "", ""),
             ("/busy", False, "", "cannot verify"),
         ):
             got = readme.look_at_link(self.at + path, picture)
             for text, want in zip(got, (fault, unknown), strict=True):
                 self.assertTrue(want in text if want else not text, (path, got))
-        page = '<script type="application/json">{"a": ["<h2 id=\\"user-content-b\\">B</h2>"]}</script>'
-        for url, text, fault in (
-            ("https://github.com/a#b", page, ""),
-            ("https://github.com/a#c", page, "has no part"),
-            ("https://example.org/a#b", page, "has no part"),
-            ("https://example.org/#search", '<input name="search">', "has no part"),
-        ):
-            got = readme.look_at_link(
-                url, False, lambda _, t=text: (200, "text/html", t.encode())
-            )
-            self.assertTrue(fault in got[0] if fault else not got[0], (url, got))
         got = readme.look_at_link("http://127.0.0.1:1/", False)
         self.assertEqual((got[0], got[1][:13]), ("", "cannot verify"))
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_parts(self):
+        """The browser says whether a link's part is there to be seen."""
+        there = ("old", "user-content-part", "made", "top", "caf%C3%A9")
+        gone = ("part", "other", "field", "shape", "note", "hidden", "unused", "search")
+        faults, unknown = readme.look_at_parts(
+            [f"{self.at}/#{n}" for n in there + gone]
+        )
+        self.assertEqual(unknown, [])
+        self.assertEqual(
+            faults, [f"{self.at}/#{n} has no part of that name" for n in gone]
+        )
+        faults, unknown = readme.look_at_parts(
+            ["http://127.0.0.1:1/#a", self.at + "/busy#a"]
+        )
+        self.assertEqual((faults, len(unknown)), ([], 2))
+        # GitHub's script goes to its own names without their first word, and no other host's does.
+        faults, _ = readme.look_at_parts([f"{self.at}/#part"], github="127.0.0.1")
+        self.assertEqual(faults, [])
 
     def test_pages(self):
         try:

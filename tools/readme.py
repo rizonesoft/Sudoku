@@ -17,9 +17,8 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urldefrag, urljoin, urlsplit
+from urllib.parse import urldefrag, urljoin
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,65 +112,50 @@ def is_picture(kind, body):
     return kind.startswith("image/")
 
 
-class Places(HTMLParser):
-    """The parts of a page that a browser goes to: any id, and the name of an old anchor."""
-
-    def __init__(self):
-        super().__init__()
-        self.names, self.inert, self.data = set(), 0, False
-
-    @classmethod
-    def of(cls, text):
-        page = cls()
-        page.feed(text)
-        page.close()
-        return page.names
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        self.inert += tag == "template"
-        self.data = tag == "script" and attrs.get("type") == "application/json"
-        if not self.inert:
-            self.names |= {attrs.get("id"), attrs.get("name") if tag == "a" else None}
-            self.names -= {None, ""}
-
-    def handle_endtag(self, tag):
-        self.inert -= tag == "template" and self.inert > 0
-        self.data = False
-
-    def handle_data(self, data):
-        """GitHub sends the text of a file as HTML within JSON, which its script puts on the page."""
-        if not self.data:
-            return
-        try:
-            left = [json.loads(data)]
-        except ValueError:
-            return
-        while left:
-            value = left.pop()
-            if isinstance(value, (dict, list)):
-                left += value.values() if isinstance(value, dict) else value
-            elif isinstance(value, str) and "<" in value:
-                self.names |= Places.of(value)
-
-
 def look_at_link(url, picture, get=fetch):
     """(fault, unknown) for one address."""
-    page, part = urldefrag(url)
-    status, kind, body = get(page)
+    status, kind, body = get(urldefrag(url)[0])
     if status is None or status == 429 or status >= 500:
         return "", f"cannot verify {url}: {status or 'no answer'}"
     if status >= 400:
         return f"{url} answers {status}", ""
     if picture and not is_picture(kind, body):
         return f"{url} is no picture", ""
-    if part:
-        names = Places.of(body.decode("utf-8", "replace"))
-        if urlsplit(page).hostname == "github.com":  # whose script goes to these too
-            names |= {n.removeprefix("user-content-") for n in names}
-        if unquote(part) not in names | {"top"}:
-            return f"{url} has no part of that name", ""
     return "", ""
+
+
+# Whether the browser went to the part that the address names, and it can be seen.
+PART = """github => {
+    const name = decodeURIComponent(location.hash.slice(1));
+    const own = location.hostname === github && document.getElementById('user-content-' + name);
+    const at = document.querySelector(':target') || own;
+    return name.toLowerCase() === 'top' || !!at && at.getClientRects().length > 0;
+}"""
+
+
+def look_at_parts(urls, github="github.com"):
+    """Faults and what could not be seen, for the addresses that name a part of a page."""
+    from playwright.sync_api import Error, sync_playwright
+
+    faults, unknown = [], []
+    with sync_playwright() as play:
+        browser = play.chromium.launch()
+        for url in urls:
+            page = browser.new_page()
+            try:
+                answer = page.goto(url, timeout=60000)
+                if answer.status >= 400:
+                    unknown.append(f"cannot verify {url}: {answer.status}")
+                    continue
+                page.wait_for_load_state("networkidle", timeout=30000)
+                if not page.evaluate(PART, github):
+                    faults.append(f"{url} has no part of that name")
+            except Error as error:
+                unknown.append(f"cannot verify {url}: {str(error).splitlines()[0]}")
+            finally:
+                page.close()
+        browser.close()
+    return faults, unknown
 
 
 LOOK = """article => {
@@ -245,6 +229,8 @@ def live():
         fault, unsure = look_at_link(url, url in pictures)
         faults += [fault] if fault else []
         unknown += [unsure] if unsure else []
+    missing, unsure = look_at_parts(sorted(u for u in links if urldefrag(u)[1]))
+    faults, unknown = faults + missing, unknown + unsure
     print(
         "\n".join(faults + unknown)
         or f"{len(PAGES)} pages and {len(links | pictures)} links"
