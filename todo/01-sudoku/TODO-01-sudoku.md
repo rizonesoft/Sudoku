@@ -590,13 +590,19 @@ Six tools, nine digits, and how many of each are left.
 
 Verify that a live appearance change preserves the typed and played state (§10).
 
-**Corrected 2026-12-22:** `src/play.c` turns a key into a command and holds no state. `src/window.c` routes keys and presses to it, `src/keys.c` says which commands are open, and `src/main.c` performs each command once, for the key and for its button alike. Two commands are new: the square to choose and the colour of the chosen square. Every edit goes through `save_edit`, so a refused, locked or failed save keeps the move pending as §12 and §14 prove. The selection is view state: it is saved with the next edit and starts no clock.
+**Corrected 2026-12-22:** `src/play.c` turns a key into a command and holds no state. `src/window.c` routes keys and presses to it, `src/keys.c` says which commands are open, and `src/main.c` performs each command once, for the key and for its button alike. Two commands are new: the square to choose and the colour of the chosen square. Every edit goes through `save_edit`, so an accepted edit whose save fails stays pending as §12 and §14 prove, while a refused move changes nothing. The selection is view state: it is saved with the next edit and starts no clock.
 
-**Corrected 2026-12-22:** Arrows go round within their row or column and may repeat; every other playing key except undo and redo acts once per press. Alt with a key, and Ctrl with any key but Z and Y, stay with Windows. Shift with a digit stays the lock of §14. While a square or button is held no key plays. A press chooses on release and only on the square it began on, for mouse, touch and pen. With a digit locked the same tap also places it when the square is empty. Clues can be chosen and refuse changes with the message of §16. In pause only P and Escape act, Escape resumes and never pauses. On a solved puzzle the arrows and C still act and nothing else edits. Own entry keeps notes, hint and colour off (§18).
+**Corrected 2026-12-22:** Arrows go round within their row or column and may repeat; every other playing key except undo and redo acts once per press. Alt with a key, and Ctrl with any key but Z and Y, stay with Windows. Shift with a digit stays the lock of §14. While a square or button is held no key plays. A press chooses on release and only on the square it began on, for mouse, touch and pen. With a digit locked the same tap also places it when the square is empty. Clues can be chosen and refuse changes with the message of §16. In pause only P and Escape act, Escape resumes and never pauses. On a solved puzzle the arrows, C, undo and redo still act and nothing else edits. Own entry keeps notes, hint and colour off (§19).
 
 **Corrected 2026-12-22:** The proofs. `tests/play_tests.c`: every key with first press and repeat, every edge of the grid, the three devices, a press that leaves its square, held input, pause and solved. `tests/live_window.c` through the production window callback on the private desktop: notes and entries by both key blocks with each erasing key, C round its four values, unchanged board, history, notes mode and lock through dark, light, contrast, inactive and opaque appearances, and the whole puzzle solved by mouse, touch, pen and keyboard with no time taken by looking and a stopped clock at the end. A removed rule must fail one of them. The walk in the build order is this live test. Real keys and pointers on a hosted runner stay with `tests/native_input.py`, which gains a digit typed into a chosen square.
 
 Every key the help names, and nothing that surprises.
+
+**Corrected 2026-12-22:** After the plan review. Undo after the last number opens the puzzle and its clock again, redo finishes it, and it is credited once. A last number without a local date is refused: board, history and save stay as they were, and the same key finishes it once the date can be read. An accepted edit during a full disk, an interrupted write, a failed replacement or the end of the process keeps the last complete save, through the storage boundary that `tests/storage/transactions.py` proves for every route.
+
+**Corrected 2026-12-22:** A press on a square is dropped by focus loss, a DPI change, minimising, the session lock, cancel, leave and a drag to another square, also when it comes back after a cancel. Another contact neither ends nor moves it. The live test asserts for each shortcut what it changed: selection, board, notes, history, hint, pause and colour, with a protected clue, notes over a number, a digit with none left, a redo branch cut by a new move, and a colour on a clue undone and redone. The words for refusals are §16's. The clock must read more than zero after a first move and time, stand still in pause, go on after it and stand still at the end, and choosing or a refusal must not start it.
+
+**Corrected 2026-12-22:** `src/play.c` joins every target of `CMakeLists.txt` and `tests/storage/CMakeLists.txt` that has `src/keys.c`, `tests/window_tests.c` calls `play_tests`, and the native input workflow must be green on the candidate.
 
 **Phase:** 2
 **Needs:** display-session
@@ -619,7 +625,7 @@ Every key the help names, and nothing that surprises.
 - [ ] Solve a whole puzzle in each way. Done when: pointer, touch and keyboard each fill the grid and stop the clock. Cheaper substitute: one way.
 - [ ] Commit: `window: playing`
 
-**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, the native input workflow is green on it, and the new tests fail when their production change is reverted.
 
 ## 16. Messages: hint, check and result
 
