@@ -626,11 +626,11 @@ Every key the help names, and nothing that surprises.
 1. Write `src/play.c`. Done when: a puzzle is solved in each way.
 2. Record the walk. Done when: it passes.
 
-- [ ] Choose by click, tap and arrows that go round the edges in `src/play.c`. Done when: the walk passes. Cheaper substitute: stopping at the edge.
-- [ ] Enter with 1 to 9 of both key blocks and erase with Delete, Backspace and 0. Done when: each passes in and out of notes. Cheaper substitute: one block.
-- [ ] Act on N, H, P, C, Ctrl+Z and Ctrl+Y, and Ctrl+Shift+Z. Done when: each equals its button. Cheaper substitute: some.
-- [ ] Start the clock with the first move. Done when: looking at a new puzzle takes no time. Cheaper substitute: at once.
-- [ ] Solve a whole puzzle in each way. Done when: pointer, touch and keyboard each fill the grid and stop the clock. Cheaper substitute: one way.
+- [x] Choose by click, tap and arrows that go round the edges in `src/play.c`. Done when: the walk passes. Cheaper substitute: stopping at the edge.
+- [x] Enter with 1 to 9 of both key blocks and erase with Delete, Backspace and 0. Done when: each passes in and out of notes. Cheaper substitute: one block.
+- [x] Act on N, H, P, C, Ctrl+Z and Ctrl+Y, and Ctrl+Shift+Z. Done when: each equals its button. Cheaper substitute: some.
+- [x] Start the clock with the first move. Done when: looking at a new puzzle takes no time. Cheaper substitute: at once.
+- [x] Solve a whole puzzle in each way. Done when: pointer, touch and keyboard each fill the grid and stop the clock. Cheaper substitute: one way.
 - [ ] Commit: `window: playing`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, the native input workflow is green on it, and the new tests fail when their production change is reverted.
@@ -1279,6 +1279,8 @@ What a person downloads, proved over time.
 The design was approved by eye, so the program is looked at too. No other section waits for this one.
 
 **Design feedback from §14:** Keep the SPEC lock ring in both themes. The approved light screenshot omits it. Consider updating that screenshot, adding a second lock cue, naming Escape in the footer, fixing the progress bar width between modes and increasing remaining counts from 11 to 12 px. Keep the approved layout, labels and type until the operator decides.
+
+**Design feedback from §15 to §25:** What the design checks found and the approved design has too, for the owner to accept or to change in a new round of the design. Grid: the clue that causes a clash has no cue of its own, the chosen square is hard to see when it clashes, notes are small, and the progress bar counts the givens. Messages: a reason names the digit one step before "Show digit", one mistake is told as "The first", an error looks like a hint, and a finished board keeps its marks. Pause: the button keeps its two bars, the tools look usable and the foot still names a square. Own puzzle: the level stays in the header, nothing says that a puzzle can be pasted, and Start is orange before 17 numbers. Dialogs: the smoke ends under the title bar, a new puzzle is not named, best and average share one column, the theme's description takes three lines, the settings have no groups, and the message for a newer file has no link. Large windows and text: captions and symbols stay small beside larger digits, and 120 px stand empty at the largest size. Contrast themes: box lines and frames are close in weight. Everything stays as approved until the owner decides, because "A change of look needs the operator".
 
 **Design feedback from §11:** The approved progress bar counts occupied squares including clues. Consider whether to count player entries instead, strengthen the unfilled track and align the two footer labels with the board edges. Keep the approved calculation, track and 2 px inset unless the operator changes the contract.
 

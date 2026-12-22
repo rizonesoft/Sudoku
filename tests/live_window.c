@@ -36,7 +36,7 @@ static bool snapshot(const im_window *win, im_appearance *out) {
 }
 
 static bool change(im_window *win, const im_event *e) {
-    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9') {
+    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9' + 1) {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
@@ -292,6 +292,204 @@ static bool actions(im_window *win) {
     return true;
 }
 
+/* One press with a mouse, a pen or a finger in the middle of a box. */
+static bool press(im_window *win, im_pointer_kind device, im_rect box, im_fixed scale) {
+    bool touch = device == IM_POINTER_KIND_TOUCH;
+    im_event e = {.kind = touch ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
+                  .pointer_kind = device,
+                  .pointer_id = device == IM_POINTER_KIND_MOUSE ? 0 : 7,
+                  .mouse_button = device == IM_POINTER_KIND_MOUSE ? IM_MOUSE_BUTTON_PRIMARY : 0,
+                  .x = (int)((int64_t)(box.left + box.right) / 2 * scale / IM_ONE / IM_ONE),
+                  .y = (int)((int64_t)(box.top + box.bottom) / 2 * scale / IM_ONE / IM_ONE)};
+    if (!native_event(win, &e))
+        return false;
+    e.kind = touch ? IM_TOUCH_UP : IM_POINTER_UP;
+    return native_event(win, &e) && !view.pressed;
+}
+static bool type(im_window *win, int key) {
+    return native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = key}) &&
+           native_event(win, &(im_event){.kind = IM_KEY_UP, .key = key});
+}
+static bool choose(im_window *win, int way, int i) {
+    if (way < 3) {
+        im_rect r = grid_focus(&view, i);
+        r = (im_rect){r.left * IM_ONE, r.top * IM_ONE, r.right * IM_ONE, r.bottom * IM_ONE};
+        return press(win, (im_pointer_kind)way, r, IM_ONE) && view.game->board.selected == i;
+    }
+    while (view.game->board.selected / 9 != i / 9)
+        if (!type(win, 40))
+            return false;
+    while (view.game->board.selected != i)
+        if (!type(win, 37))
+            return false;
+    return true;
+}
+/* What was typed stays through every appearance: the board, its history, notes on, the lock and the square.
+ */
+static bool keeps(im_window *win, im_canvas *canvas) {
+    static Game before;
+    Game *g = view.game;
+    uint8_t clues[81];
+    memcpy(clues, g->clues, sizeof clues);
+    if (game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    layout(&view);
+    int i = 0;
+    while (i < 81 && (g->clues[i] || g->board.grid[i]))
+        i++;
+    if (i == 81 || !choose(win, 3, i) || !type(win, 'N') || !view.notes)
+        return false;
+    // Notes by both key blocks, taken away by each key that erases, then an entry the same way.
+    static const int erasers[] = {'0', 0x60, 8, 46};
+    for (int entry = 0; entry < 2; entry++) {
+        for (unsigned k = 0; k < sizeof erasers / sizeof erasers[0]; k++)
+            if (!type(win, '1') || (entry ? g->board.grid[i] != 1 : g->board.notes[i] != 2) ||
+                !type(win, 0x62) || (entry ? g->board.grid[i] != 2 : g->board.notes[i] != 6) ||
+                !type(win, erasers[k]) || g->board.grid[i] || g->board.notes[i])
+                return false;
+        if (!type(win, 'N') || view.notes == !entry)
+            return false;
+    }
+    if (!type(win, '3') || !view.notes)
+        return false;
+    uint8_t colour = g->board.colour[i];
+    for (int n = 1; n <= 4; n++)
+        if (!type(win, 'C') || g->board.colour[i] != (colour + n) % 4)
+            return false;
+    native_event(win,
+                 &(im_event){.kind = IM_KEY_DOWN, .key = '5', .mods = IM_MOD_SHIFT, .physical_shift = true});
+    before = *g;
+    int kept = sample;
+    for (sample = 0; sample < 5; sample++) {
+        if (!native_event(win, &(im_event){.kind = IM_THEME_CHANGED}))
+            return false;
+        native_paint(win, canvas);
+        before.elapsed = g->elapsed; // the clock goes on
+        before.last = g->last;
+        if (failed || memcmp(&before, g, sizeof before) || !view.notes || view.lock != 5 || file.dirty)
+            return false;
+    }
+    sample = kept;
+    return type(win, 'N') && !view.notes && native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27}) &&
+           !view.lock;
+}
+static bool chord(im_window *win, int key, uint32_t mods) {
+    return native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = key, .mods = mods}) &&
+           native_event(win, &(im_event){.kind = IM_KEY_UP, .key = key, .mods = mods});
+}
+/* What each shortcut changes, and what a refusal leaves alone. */
+static bool effects(im_window *win) {
+    Game *g = view.game;
+    Position *p = &g->board;
+    uint8_t clues[81];
+    memcpy(clues, g->clues, sizeof clues);
+    if (game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    layout(&view);
+    int i = 0, clue = 0;
+    while (g->clues[i])
+        i++;
+    while (!g->clues[clue])
+        clue++;
+    // A clue keeps its number, and a refusal starts no clock.
+    if (!choose(win, 3, clue) || !type(win, '1') || view.move != FIXED_CELL || !type(win, 46) || g->cursor ||
+        g->started || p->grid[clue] != clues[clue])
+        return false;
+    // Its colour can change, and goes back and forth in the history.
+    if (!type(win, 'C') || p->colour[clue] != 1 || g->cursor != 1 || !chord(win, 'Z', IM_MOD_CTRL) ||
+        p->colour[clue] || !chord(win, 'Y', IM_MOD_CTRL) || p->colour[clue] != 1 ||
+        !chord(win, 'Z', IM_MOD_CTRL) || !chord(win, 'Z', IM_MOD_CTRL | IM_MOD_SHIFT) ||
+        p->colour[clue] != 1 || !chord(win, 'Z', IM_MOD_CTRL) || g->used != 1)
+        return false;
+    // A new move cuts what could be redone.
+    if (!choose(win, 3, i) || !type(win, '1') || p->grid[i] != 1 || g->cursor != 1 || g->used != 1 ||
+        !chord(win, 'Y', IM_MOD_CTRL) || p->grid[i] != 1 || p->colour[clue])
+        return false;
+    // No notes over a number.
+    if (!type(win, 'N') || !type(win, '2') || view.move != OCCUPIED || p->grid[i] != 1 || p->notes[i] ||
+        g->cursor != 1 || !type(win, 'N') || view.notes)
+        return false;
+    // A digit that stands nine times has no key.
+    int old = g->answer[i], digit = clues[clue];
+    Position kept = *p;
+    for (int k = 0, n = 0; k < 81 && n < 9; k++) {
+        n += p->grid[k] == digit;
+        if (!p->grid[k] && n < 9) {
+            p->grid[k] = digit;
+            n++;
+        }
+    }
+    Position full = *p;
+    if (!type(win, '0' + digit) || !type(win, 0x60 + digit) || memcmp(&full, p, sizeof full) || !old)
+        return false;
+    *p = kept;
+    // Time runs from the first move, and not in pause.
+    uint64_t start = g->elapsed;
+    im_thread_sleep_ms(30);
+    game_tick(g, now());
+    if (!g->started || g->elapsed < start + 20 || !type(win, 'P') || !g->paused)
+        return false;
+    uint64_t still = g->elapsed;
+    im_thread_sleep_ms(30);
+    game_tick(g, now());
+    if (g->elapsed != still || !type(win, '2') || p->grid[i] != 1 || !type(win, 27) || g->paused ||
+        !type(win, 27) || g->paused)
+        return false;
+    im_thread_sleep_ms(30);
+    game_tick(g, now());
+    // A hint is asked for as its button does.
+    return g->elapsed >= still + 20 && type(win, 46) && type(win, 'H') && g->hint_used &&
+           view.hint.stage == HINT_WHERE && !file.dirty;
+}
+/* The whole puzzle by mouse, touch, pen and keyboard. Looking takes no time and the end stops the clock. */
+static bool solve_all(im_window *win) {
+    Game *g = view.game;
+    uint8_t clues[81];
+    memcpy(clues, g->clues, sizeof clues);
+    view.notes = false;
+    view.lock = 0;
+    for (int way = 0; way < 4; way++) {
+        file.current.credited = false;
+        if (game_init(g, clues) != SOLVE_UNIQUE)
+            return false;
+        layout(&view);
+        int left = 0;
+        for (int i = 0; i < 81; i++) {
+            if (!choose(win, way, i) || g->started || g->cursor || next_frame(&view))
+                return false;
+            left += !clues[i];
+        }
+        for (int i = 0; i < 81; i++) {
+            if (clues[i])
+                continue;
+            int digit = g->answer[i];
+            bool done = !--left;
+            if (!choose(win, way, i))
+                return false;
+            Element *key = view.keys; // the digit's own key
+            while (key->button != (Command)(DIGIT_1 + digit - 1))
+                key++;
+            if (!(way < 3 ? press(win, (im_pointer_kind)way, key->box, view.scale)
+                          : type(win, (i % 2 ? 0x60 : '0') + digit)))
+                return false;
+            if (g->board.grid[i] != digit || !g->started || file.dirty ||
+                view.move != (done ? FINISHED : CHANGED))
+                return false;
+        }
+        // Undo goes on with the puzzle, redo ends it again and it counts once.
+        uint64_t count = file.current.stats[file.current.level].solved;
+        if (!chord(win, 'Z', IM_MOD_CTRL) || g->board.solved || !chord(win, 'Y', IM_MOD_CTRL) ||
+            view.move != FINISHED || file.current.stats[file.current.level].solved != count)
+            return false;
+        uint64_t elapsed = g->elapsed;
+        game_tick(g, now() + 5000);
+        layout(&view);
+        if (!g->board.solved || g->elapsed != elapsed || next_frame(&view) || !file.current.credited)
+            return false;
+    }
+    return true;
+}
+
 static SaveFile restored;
 static bool daily_probe(im_window *win, bool tomorrow) {
     local = (im_local_date){2024, 2, 29};
@@ -345,13 +543,15 @@ static bool daily_probe(im_window *win, bool tomorrow) {
     view.lock = g->answer[last];
     layout(&view);
     local = (im_local_date){0};
-    if (!tap_cell(win, last) || view.move != BAD_MOVE || g->board.solved || g->cursor != history ||
-        file.dirty || s->credited || !view.lock)
+    if (!(tomorrow ? tap_cell(win, last) : choose(win, 3, last) && type(win, '0' + g->answer[last])) ||
+        view.move != BAD_MOVE || g->board.solved || g->cursor != history || file.dirty || s->credited ||
+        !view.lock)
         return false;
     local = tomorrow ? (im_local_date){2024, 3, 1} : (im_local_date){2024, 2, 29};
     unsigned streak = tomorrow ? 0 : 1;
-    if (!tap_cell(win, last) || view.move != FINISHED || view.lock || file.dirty || !s->credited ||
-        s->streak.count != streak)
+    if (tomorrow ? !tap_cell(win, last) : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
+        return false;
+    if (view.move != FINISHED || view.lock || file.dirty || !s->credited || s->streak.count != streak)
         return false;
     if (!send_button(win, TOOL_UNDO, true) || view.move != CHANGED || !send_button(win, TOOL_REDO, true) ||
         view.move != FINISHED || file.dirty)
@@ -386,6 +586,14 @@ static void observe(im_window *win, im_canvas *canvas) {
             im_print(ok && !view.lock ? "idle hold ok\n" : "idle hold failed\n");
             sample = -1;
         }
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
+    if (step == 10) {
+        im_print(keeps(win, canvas) && effects(win) && solve_all(win) ? "solved in every way\n"
+                                                                      : "not solved\n");
+        sample = -1;
         win->active = active;
         win->backdrop_active = mica;
         return;

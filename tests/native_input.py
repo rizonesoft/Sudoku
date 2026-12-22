@@ -537,6 +537,13 @@ def check(program, data):
         for column in range(9):  # A row always has an empty square.
             desk.click(*desk.screen(16 + 418 * (2 * column + 1) // 18, 76 + 23))
         wait_for(lambda: save.read_bytes() != kept, "playing did not go on")
+        desk.key(27)  # The lock ends, and a digit goes into the square that is chosen.
+        locked = save.read_bytes()
+        for column in range(9):
+            desk.click(*desk.screen(16 + 418 * (2 * column + 1) // 18, 76 + 46 + 23))
+            desk.key(ord("2"))
+        wait_for(lambda: save.read_bytes() != locked, "a typed digit was not kept")
+        print("keyboard digit ok", flush=True)
         desk.key(0x12, 0x20)
         wait_for(lambda: desk.state(4), "Alt and Space opened no menu")
         desk.key(0x26)  # Up goes round to the last entry, Close.

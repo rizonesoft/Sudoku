@@ -21,7 +21,9 @@ typedef enum {
     TOOL_HINT,
     DIGIT_1,
     DIGIT_9 = DIGIT_1 + 8,
-    LOCK_CELL
+    LOCK_CELL,
+    CELL,
+    COLOUR_CELL
 } Command;
 typedef struct {
     const char *name;
@@ -100,5 +102,7 @@ void key_background(View *v, im_surface *s, const Style *style, Element *e, im_r
 uint32_t hold_delay(const View *v);
 void hold_step(View *v);
 bool lock_shortcut(View *v, const im_event *e);
+/* The command of a key that plays. For CELL the chosen square is `target`. */
+Command play_key(View *v, const im_event *e);
 Command key_release(View *v, Command c);
 void key_contact(View *v, const im_event *e, bool down);

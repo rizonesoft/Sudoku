@@ -552,6 +552,7 @@ class Transactions(unittest.TestCase):
         )
         self.assertEqual(paint(8), b"idle hold ok\n")
         self.assertEqual(paint(9), b"daily credit ok\n")
+        self.assertEqual(paint(10), b"solved in every way\n")
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 

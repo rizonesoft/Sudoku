@@ -18,6 +18,10 @@ bool key_available(const View *v, Command c) {
         return g->cursor > 0;
     if (c == TOOL_REDO)
         return g->cursor < g->used;
+    if (c == CELL)
+        return true;
+    if (c == COLOUR_CELL)
+        return !v->entering;
     if (p->solved)
         return false;
     if (c == TOOL_ERASE)

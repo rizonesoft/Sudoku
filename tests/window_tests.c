@@ -232,6 +232,7 @@ static bool traversal(void) {
 
 int grid_tests(void);
 int key_tests(void);
+int play_tests(void);
 int im_main(void) {
     if (!view_init(&v, &game))
         return 1;
@@ -547,5 +548,7 @@ int im_main(void) {
         return 58;
     view_release(&v);
     int keys = key_tests();
+    if (!keys)
+        keys = play_tests();
     return keys ? keys : grid_tests();
 }

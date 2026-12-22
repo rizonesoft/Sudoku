@@ -89,9 +89,11 @@ static void key_action(Command command) {
             view.hint_cell = view.hint.target;
         if (stage == HINT_WRONG)
             view.check = game_check(g);
-    } else if (command == LOCK_CELL) {
-        int i = view.target;
-        if (i >= 0 && i < 81 && !g->clues[i] && !p->grid[i])
+    } else if (command == COLOUR_CELL) {
+        view.move = save_edit(&file, COLOUR, 0, now(), credit_date());
+    } else if (command == CELL || command == LOCK_CELL) {
+        int i = p->selected = view.target;
+        if (command == LOCK_CELL && !g->clues[i] && !p->grid[i])
             view.move = save_edit_at(&file, i, view.notes ? NOTE : PLACE, view.lock, now(), credit_date());
     } else if (command >= DIGIT_1) {
         view.move = save_edit(&file, view.notes ? NOTE : PLACE, command - DIGIT_1 + 1, now(), credit_date());

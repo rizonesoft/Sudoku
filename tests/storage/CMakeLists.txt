@@ -5,7 +5,7 @@ include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 set(app "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 file(GLOB engine "${app}/engine/*.c")
 add_executable(storage-fixture fixture.c "${app}/src/store_file.c" ${engine})
-add_executable(close-fixture close.c "${app}/src/store_file.c" "${app}/src/window.c" "${app}/src/keys.c"
+add_executable(close-fixture close.c "${app}/src/store_file.c" "${app}/src/window.c" "${app}/src/keys.c" "${app}/src/play.c"
     "${app}/src/grid.c" "${app}/src/typeface.c" "${app}/src/colours.c" "${app}/src/surface.c" ${engine})
 foreach(target storage-fixture close-fixture)
     target_include_directories(${target} PRIVATE "${app}/engine" "${app}/src")

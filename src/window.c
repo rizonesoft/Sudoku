@@ -253,6 +253,7 @@ void cancel_press(View *v) {
     v->key = 0;
     v->contact = 0;
 }
+static bool on_grid(Command c) { return c == LOCK_CELL || c == CELL; }
 static Command hit(View *v, const im_event *e) {
     if (v->scale <= 0)
         return NONE;
@@ -263,8 +264,8 @@ static Command hit(View *v, const im_event *e) {
         if (a->button && enabled(v, a->button) && x >= b.left && x < b.right && y >= b.top && y < b.bottom)
             return a->button;
     }
-    if (v->lock && key_enabled(v, LOCK_CELL) && grid_hit(v, e->x, e->y) >= 0)
-        return LOCK_CELL;
+    if (grid_hit(v, e->x, e->y) >= 0 && key_enabled(v, CELL))
+        return v->lock && key_enabled(v, LOCK_CELL) ? LOCK_CELL : CELL;
     return NONE;
 }
 static void dismiss(View *v) {
@@ -365,10 +366,9 @@ Command handle(View *v, const im_event *e) {
         v->focus_lost = false;
         if (lock_shortcut(v, e))
             break;
-        if (e->key >= 37 && e->key <= 40 && !v->pressed) {
-            v->grid_keyboard = v->keyboard = true;
-            v->focus = NONE;
-        } else if (e->key == 9) {
+        if ((cmd = play_key(v, e)))
+            break;
+        if (e->key == 9) {
             v->grid_keyboard = false;
             cancel_press(v);
             v->keyboard = true;
@@ -402,10 +402,10 @@ Command handle(View *v, const im_event *e) {
             v->contact = e->pointer_id;
             v->device = device;
             v->hover = v->pressed = hit(v, e);
-            v->focus = v->pressed == LOCK_CELL ? NONE : v->pressed;
+            v->focus = on_grid(v->pressed) ? NONE : v->pressed;
             v->down_ms = v->now_ms;
             key_contact(v, e, true);
-            if (v->pressed == LOCK_CELL)
+            if (on_grid(v->pressed))
                 v->target = grid_hit(v, e->x, e->y);
         }
         break;
@@ -418,7 +418,7 @@ Command handle(View *v, const im_event *e) {
         if (!v->pressed || owns) {
             v->hover = hit(v, e);
             if (v->pressed >= TOOL_UNDO &&
-                (v->hover != v->pressed || (v->pressed == LOCK_CELL && v->target != grid_hit(v, e->x, e->y))))
+                (v->hover != v->pressed || (on_grid(v->pressed) && v->target != grid_hit(v, e->x, e->y))))
                 cancel_press(v);
         }
         if (!v->pressed && device != IM_POINTER_KIND_TOUCH) {
@@ -430,8 +430,7 @@ Command handle(View *v, const im_event *e) {
     case IM_TOUCH_UP:
         if (owns) {
             track_square(v, e, device);
-            if (v->pressed == hit(v, e) &&
-                (v->pressed != LOCK_CELL || v->target == grid_hit(v, e->x, e->y))) {
+            if (v->pressed == hit(v, e) && (!on_grid(v->pressed) || v->target == grid_hit(v, e->x, e->y))) {
                 key_contact(v, e, false);
                 cmd = v->pressed >= TOOL_UNDO ? key_release(v, v->pressed) : v->pressed;
             }
