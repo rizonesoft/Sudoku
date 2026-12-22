@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 47
 
 ### Phase 2: Window
 
-Sections: 18 | Checklist items: 130
+Sections: 18 | Checklist items: 131
 
 | Status | Reference   | Deliverable                                 | Needs                          | Items |
 | ------ | ----------- | ------------------------------------------- | ------------------------------ | ----- |
@@ -52,7 +52,7 @@ Sections: 18 | Checklist items: 130
 | [ ]    | D01 T01 §24 | Small windows and maximise                  | display-session                | 10    |
 | [ ]    | D01 T01 §25 | Every scale, contrast and size              | display-session                | 9     |
 | [ ]    | D01 T01 §30 | README, pictures and docs                   | display-session                | 9     |
-| [ ]    | D01 T01 §31 | Website and drift                           | none                           | 7     |
+| [ ]    | D01 T01 §31 | Website and drift                           | none                           | 8     |
 
 ### Phase 3: Endurance and release
 
@@ -74,4 +74,4 @@ Sections: 1 | Checklist items: 5
 
 Progress: 16/31 verified sections, 2 ready to run now.
 
-Checklist: 99/208 items completed (includes Commit items).
+Checklist: 99/209 items completed (includes Commit items).
