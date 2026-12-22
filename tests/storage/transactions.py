@@ -671,6 +671,10 @@ class Transactions(unittest.TestCase):
                 (0xA1, icon, at(24, 16)),
                 (0x106, 0x20, 1 << 29),  # the character of Alt+Space
             ):
+                if message == 0xA1:  # the icon opens it on release, as Windows does
+                    send(message, key, point)
+                    menu(False, False)
+                    message = 0xA2
                 self.assertTrue(ui.PostMessageW(hwnd, message, key, point))
                 menu(True, True)
                 # Windows' own keyboard route: Escape closes the menu, a second leaves menu mode.
