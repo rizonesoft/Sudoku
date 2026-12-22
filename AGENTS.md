@@ -9,7 +9,7 @@ Sudoku with a generator, a solver and hints that explain themselves, for Windows
 ## This repository
 
 - The repository lives in WSL, in `~/impossible`, and is written there only. `python3 ../SDK/tools/prove.py .` builds the committed work and lets Windows run the tests against the same programs, on WSL's disk.
-- Build and test: `python3 ../SDK/tools/app_build.py .`. It uses the SDK commit in `sdk.json`.
+- Build and test: `bosun run -- python3 ../SDK/tools/app_build.py .`. It uses the SDK commit in `sdk.json`.
 - The engine calls no system function and uses no floating point, so Impossible OS can take it.
 - The design contract is `design/SPEC.md`, and `design/sudoku.html` is the working design it describes (approved by the operator, 2026-12-17). A view is right when `design/check_design.py --candidate` passes on its frame and layout, never by eye. A limit in that file is never raised to make a frame pass, and a change of look needs the operator. The window is the SDK's Windows 11 window; nothing of it is drawn here.
 - Never depend on Impossible OS. What is needed from it is declared in `app.json` under `needs`, as `{"id": "<program>-<thing>", "what": "<one sentence>"}` (small letters, digits and dashes; 4 to 120 characters), and never waited for: committed on main, it becomes a section of the OS roadmap. A Windows function is asked for by adding it to its tier in Impossible SDK's `abi/tiers.json`. A feature a second program could use belongs in Impossible SDK. The rules are in Impossible SDK's `docs/specs/2026-11-23-interface-and-apps-design.md`.
@@ -57,6 +57,7 @@ A project with a branch workflow replaces the first rule with its own; the other
 
 - Develop on the main branch: commit there, with no feature branch, unless the operator asks for a branch in that task.
 - Push promptly, whenever it is safe: the work is committed, its targeted tests pass and nothing is half done (operator, 2026-12-23). Push at each stamp, and in between as soon as the oldest commit that GitHub lacks is 4 hours old or there are 15 of them (the watcher's numbers, which raise an alert there). A refused push is the next thing to repair, before new work.
+- Run every whole build, full test suite, site build, browser test run and proof through `bosun run -- <command>`, with at most 2 parallel workers, so that the repositories on this PC take turns (operator's global rule; asked for again 2026-12-23). A targeted test runs as it is.
 - Before staging, read `git status --short` and enough of the diff to understand every dirty file: another session or a person may be editing.
 - Commit a safe side change (small, not secret, not generated, not in conflict) with the next coherent commit; stop and say why before touching one that conflicts, holds a secret or looks unsafe or generated.
 - Never discard changes with `git reset`, `checkout`, `restore` or `clean` unless asked for that exact cleanup.
