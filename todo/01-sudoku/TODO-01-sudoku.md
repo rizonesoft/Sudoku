@@ -586,8 +586,15 @@ Six tools, nine digits, and how many of each are left.
 **Test checkpoint:** `python3 tools/check_native.py "Playing" "All notes" "Colours and lock" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
 
 ## 15. Playing by pointer, touch and keyboard
+> **Started:** 2026-12-22T01:18Z
 
 Verify that a live appearance change preserves the typed and played state (§10).
+
+**Corrected 2026-12-22:** `src/play.c` turns a key into a command and holds no state. `src/window.c` routes keys and presses to it, `src/keys.c` says which commands are open, and `src/main.c` performs each command once, for the key and for its button alike. Two commands are new: the square to choose and the colour of the chosen square. Every edit goes through `save_edit`, so a refused, locked or failed save keeps the move pending as §12 and §14 prove. The selection is view state: it is saved with the next edit and starts no clock.
+
+**Corrected 2026-12-22:** Arrows go round within their row or column and may repeat; every other playing key except undo and redo acts once per press. Alt with a key, and Ctrl with any key but Z and Y, stay with Windows. Shift with a digit stays the lock of §14. While a square or button is held no key plays. A press chooses on release and only on the square it began on, for mouse, touch and pen. With a digit locked the same tap also places it when the square is empty. Clues can be chosen and refuse changes with the message of §16. In pause only P and Escape act, Escape resumes and never pauses. On a solved puzzle the arrows and C still act and nothing else edits. Own entry keeps notes, hint and colour off (§18).
+
+**Corrected 2026-12-22:** The proofs. `tests/play_tests.c`: every key with first press and repeat, every edge of the grid, the three devices, a press that leaves its square, held input, pause and solved. `tests/live_window.c` through the production window callback on the private desktop: notes and entries by both key blocks with each erasing key, C round its four values, unchanged board, history, notes mode and lock through dark, light, contrast, inactive and opaque appearances, and the whole puzzle solved by mouse, touch, pen and keyboard with no time taken by looking and a stopped clock at the end. A removed rule must fail one of them. The walk in the build order is this live test. Real keys and pointers on a hosted runner stay with `tests/native_input.py`, which gains a digit typed into a chosen square.
 
 Every key the help names, and nothing that surprises.
 
