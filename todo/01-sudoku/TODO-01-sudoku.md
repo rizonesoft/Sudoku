@@ -57,8 +57,10 @@ title: "TODO-01 -- Sudoku"
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
 | 24 | §24 | Small windows and maximise | §23 | [ ] |
 | 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [ ] |
-| 26 | §26 | Endurance, notices and the archive | §23, §25 | [ ] |
+| 26 | §26 | Endurance, notices and the archive | §23, §25, §29 | [ ] |
 | 27 | §27 | The operator's look | §26 | [ ] |
+| 28 | §28 | Drawing only what changed | §25 | [ ] |
+| 29 | §29 | Speed and resource limits | §28 | [ ] |
 
 ## 1. Solver
 > **Started:** 2026-12-17T03:02:39Z
@@ -1338,6 +1340,64 @@ The design was approved by eye, so the program is looked at too. No other sectio
 - [ ] Commit: `docs: the operator's look`
 
 **Test checkpoint:** `python3 scripts/todo-graph.py validate` exits 0 with each remark of `docs/operator-look.md` owned by a section.
+
+## 28. Drawing only what changed
+
+A hover, a press or a tick of the clock draws its own part of the window, not all of it.
+
+**Current state, measured 2026-12-22:** The program asks for its whole window after every change (`im_window_invalidate` in `src/main.c`). At 150 percent, 675 by 984 pixels, on a computer that was 57 to 65 percent busy, a whole frame takes 23 ms, and a press or a move to its picture 26 to 28 ms at the median and at most 39 ms, but for one click of 67 ms. A press that comes after 120 quick moves takes up to 62 ms, because each frame that is drawn on the way holds it up. The operator found Calculator slow for the same reason on 2026-12-22. A hover without a button was not measured: the private desktop has no real pointer, so Windows ends it at once.
+
+**Rules:** `src/window.c` knows the box of each part that it draws. What an event changes gives the boxes of what was there and of what is there now, with ring, shadow and stroke, and only these go to `im_window_invalidate_rects`. A frame draws only inside `canvas->dirty_rects`, and its pixels are the same as those of a whole frame: the background is the window's own gradient at that place. A new size, scale, theme, contrast or text size, a page that scrolls, a menu, a calendar and a dialog that open or close, a grid that is hidden or replaced, and a surface whose old pixels are gone each ask for all of it. When in doubt it is all of it.
+
+**Phase:** 3
+**Needs:** display-session
+**Surface:** no
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order and faster than frames; several changes before one frame; a frame that fails half way; a window that was covered, minimised or moved to another screen; theme, contrast, text size, scale and focus change at any moment.
+
+**Build order:**
+
+1. Compare a part with the whole. Done when: the comparison fails for a box that is too small.
+2. Ask for parts. Done when: the comparison passes for every change.
+3. Measure. Done when: the numbers are in `docs/performance.md`.
+
+- [ ] Compare in `tests/part_tests.c` the frame drawn in parts with a whole frame after each step of a random walk of 2,000 events over page, message, menu, calendar, dialogs, pause and scrolling, at 100, 150 and 300 percent and in a contrast theme. Done when: every pixel is equal, and a box that is one pixel too small, a forgotten old box and a forgotten ring each fail. Cheaper substitute: three pictures.
+- [ ] Give the boxes of what changed from `src/window.c` and `src/grid.c` to `im_window_invalidate_rects` in `src/main.c`. Done when: a hover on a key asks for the two keys, a digit for its square and what depends on it, and a tick of the clock for the clock, as the test counts. Cheaper substitute: the whole window.
+- [ ] Draw only inside `canvas->dirty_rects` in `render` of `src/window.c`. Done when: a hover draws less than a tenth of the pixels of a whole frame, counted by the test. Cheaper substitute: a clip around whole work.
+- [ ] Ask for the whole window after the changes named in the rules and after a frame that failed. Done when: `tests/live_window.c` moves the window to the other scale, covers it, minimises it and lets a frame fail, and the next picture is that of a whole frame each time. Cheaper substitute: whatever Windows asks for.
+- [ ] Measure press, move, click and a press after 120 quick moves to their picture at 150 percent. Done when: each is under 50 ms at the 95th percentile, and `docs/performance.md` has the numbers beside those above. Cheaper substitute: the time of `render` alone.
+- [ ] Commit: `window: draw only what changed`
+
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .` and `python3 tools/check_native.py` exit 0, and `tests/part_tests.c` fails when one box is made a pixel smaller.
+
+## 29. Speed and resource limits
+
+Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests should be build into all Impossible repos." A slow or greedy program fails its tests here, in every run and not only before a release.
+
+**Whose it is:** Impossible SDK owns the shared check in `tools/app_build.py`, which reads the limits of a program from its `app.json`. This section gives Sudoku its limits and what only Sudoku knows: the inputs and where their picture appears. When the pinned SDK has no such check yet, it is added there with `tools/contribute.py`, after a look at its work list, and not written a second time here. §26 keeps the long run and the record of the archive; its measurements use the same `tools/measure.py` and the same limits.
+
+**Limits:** Hover, press and key to picture 50 ms at 150 percent. Start to the first picture 300 ms, which is the limit of §26 and stricter than the 500 ms proposed for all programs. No processor time in ten idle seconds with the clock hidden. Private memory, kernel handles, GDI and USER objects after 1,000 actions what they were after 100, or two handles more. The size of `Sudoku.exe` and its private memory as measured when this is built, plus a tenth. A limit is only made larger with a measurement and a reason in `docs/performance.md`.
+
+**A busy computer:** Work is counted where a time would blur: pixels drawn, frames and allocations for each input. A time is the lowest tenth of its runs, because another program only ever adds, and a computer that is too busy to tell gives "not measured" and an exit code of its own, never a pass.
+
+**Phase:** 3
+**Needs:** display-session
+**Surface:** no
+**Threat model:** Windows 11 on x64 through the pinned SDK; other programs that use the computer while it is measured; a missing, misspelt or absurd limit; a test build in place of the program; a private desktop without a real pointer; the kept puzzle of whoever runs the tests.
+
+**Build order:**
+
+1. Write the limits. Done when: a missing one fails the build.
+2. Measure against them. Done when: the program passes and each planted fault fails.
+
+- [ ] Put the limits in `app.json` in the form that the SDK's check reads. Done when: `python3 ../SDK/tools/app_build.py .` reads each, and a missing, a misspelt and a negative one are refused by name. Cheaper substitute: numbers in a script.
+- [ ] Name the inputs and their pictures for the check in `tools/measure.py`: a key under the pointer, a pressed digit, a digit typed into a square, a menu that opens. Done when: each picture is seen in the pixels of the released program's window at 150 percent, on a desktop whose real pointer can hover for the first. Cheaper substitute: the time of an event without its picture.
+- [ ] Count pixels, frames and allocations for each of these inputs in `tests/part_tests.c`. Done when: the counts are in `app.json` and one whole frame too many fails. Cheaper substitute: times alone.
+- [ ] Compare memory, handles and objects after 100 and after 1,000 actions in `tools/measure.py`. Done when: they are within the limits, and the leaking programs of §26 fail by the name of what grew. Cheaper substitute: one look at the end.
+- [ ] Prove the check with planted faults in `tests/test_measure.py`: a wait of 60 ms before a frame, a wait of 300 ms before the first, a timer that never rests, a program that is a fifth larger and a leak of one handle for each action. Done when: each fails with the name of its limit. Cheaper substitute: a check that only passes.
+- [ ] Run it with every test run of `python3 ../SDK/tools/app_build.py .`. Done when: the run without a private desktop or on a computer that is too busy says "not measured" with an exit code other than 0, and `docs/performance.md` explains each number. Cheaper substitute: a run by hand.
+- [ ] Commit: `tests: speed and resource limits`
+
+**Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 with every limit measured, and exits with another code for each planted fault of `tests/test_measure.py`.
 
 ## Verification
 

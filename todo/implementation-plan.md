@@ -54,10 +54,12 @@ Sections: 16 | Checklist items: 114
 
 ### Phase 3: Endurance and release
 
-Sections: 1 | Checklist items: 7
+Sections: 3 | Checklist items: 20
 
 | Status | Reference   | Deliverable                        | Needs           | Items |
 | ------ | ----------- | ---------------------------------- | --------------- | ----- |
+| [ ]    | D01 T01 §28 | Drawing only what changed          | display-session | 6     |
+| [ ]    | D01 T01 §29 | Speed and resource limits          | display-session | 7     |
 | [ ]    | D01 T01 §26 | Endurance, notices and the archive | display-session | 7     |
 
 ### Phase 99: Manual, operator only
@@ -68,6 +70,6 @@ Sections: 1 | Checklist items: 5
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 5     |
 
-Progress: 15/27 verified sections, 2 ready to run now.
+Progress: 15/29 verified sections, 2 ready to run now.
 
-Checklist: 93/179 items completed (includes Commit items).
+Checklist: 93/192 items completed (includes Commit items).
