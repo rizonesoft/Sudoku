@@ -687,6 +687,18 @@ Two menus hold all that is not the puzzle itself.
 
 **Corrected 2026-12-22:** Proofs: `tests/menu_tests.c` for the entries and their states in every kind of puzzle, every rectangle against the contract, a small window that scrolls, the days of months with 28 to 31 days, a leap year, the first and the last day that can be chosen; `tests/live_window.c` for every entry by mouse, touch, pen and keyboard with the command and value received, every way to close, Alt, and Start again with Cancel, Start, a failed save and a restart of the program; `tools/check_native.py` for both states in both themes with the whole title bar.
 
+**Corrected 2026-12-22:** After the plan review. Start again is one transaction in `src/store_file.c` (`save_restart`): the restarted session is made and written beside the old one and takes its place in the program only when the file has it. A full disk, an interrupted write, a failed replacement or an ended process leaves the whole old session, in the program and in the file; the question stays with "This could not be saved. Try again." above its buttons, and Start tries again. Restart clears entries, notes, colours, proven exclusions, history, time, hint use, the message, a hint, a locked digit and notes mode, and chooses the first empty square. It keeps clues, answer, origin, level, seed, both dates, settings, statistics and the days in a row. It is offered when the history holds a step, entries, notes or colours stand, or the puzzle is solved: a game undone to its start still has steps to redo.
+
+**Corrected 2026-12-22:** Fill and Colour are proved by what they do: the candidates of each empty square, the colour going round its three and none, one step of history, undo, redo, the saved file read back, the chosen square kept, no step when the notes are already complete, and no hint counted. An open menu does not cover the page. Colour is disabled only while the game is paused, a clue puzzle is being typed in or no square is chosen; `tests/capture.c` draws both menu states over a page that is not covered.
+
+**Corrected 2026-12-22:** The calendar opens on the month of the puzzle's own day, or of today, with that day in focus. Left and Right go by a day, Up and Down by a week, Page Up and Page Down by a month, Home and End to the ends of the week, all kept within the first and last day; Enter and Space choose; Escape or Left at the menu's entry goes back to the entry. Days that cannot be chosen are drawn disabled and take no press. Its two month buttons and each day have a name for a reader ("Tuesday 22 December 2026"). The day is read again when a day is chosen: a day after the new today is refused, midnight moves today's mark at the next drawing, and a lost date closes the calendar and disables the entry. Mouse, touch, pen and keyboard each cross a month and a year in the tests.
+
+**Corrected 2026-12-22:** Opening a menu cancels an outstanding press and lets no held key repeat into the grid. A press outside is taken whole, its release too, also over a digit or a square; a second contact does nothing. Dragging off an entry and letting go chooses nothing. After each way to close, the tests compare the focus, the chosen square, the board and the history. The clock is read behind a menu and behind the question.
+
+**Corrected 2026-12-22:** A menu or question that cannot be opened or drawn ends in the display failure path of §12, tested by a failed allocation at each step. Scrolling runs on the presenter's own tick. A small window with Windows text at 200 percent is scrolled by wheel, touch and keyboard to its last entry, which is then hit where it is drawn; panning chooses nothing; an entry reached by key is always in sight. With larger text the rows grow and nothing is cut. Larger text joins the threat model.
+
+**Corrected 2026-12-22:** The capture program sets the fixture's date, 17 December 2026, through the same function type the program uses to read the day; `src/main.c` gives it `im_clock_local_date`, and a live test with two other dates finds each on the entry and in the calendar. No date is written in production code.
+
 **Phase:** 2
 **Needs:** display-session, menus, dialog
 **Surface:** yes
@@ -694,7 +706,7 @@ Two menus hold all that is not the puzzle itself.
 **Job:** find the rest when it is wanted.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; Windows text from 100 to 225 percent; midnight and a changed clock while the calendar is open; a full disk or an ended process during a save; another program holds the clipboard or the files.
 
 **Build order:**
 
