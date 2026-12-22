@@ -1,0 +1,45 @@
+# Building and testing
+
+One command builds Sudoku and runs its tests, in Windows or in WSL.
+
+## What do you need?
+
+- Python 3.12 or later and Git.
+- [Impossible SDK](https://github.com/rizonesoft/ImpossibleSDK) in a folder named `SDK` beside this one. The build takes the commit that `sdk.json` names and fetches the compiler itself.
+- In WSL, a Python for Windows whose `python.exe` is on the `PATH` or found by `where.exe`. It runs the tests that need Windows.
+
+## How do you build it?
+
+```
+git clone https://github.com/rizonesoft/ImpossibleSDK SDK
+git clone https://github.com/rizonesoft/Sudoku
+cd Sudoku
+python ../SDK/tools/app_build.py .
+```
+
+The program is `build/linux/Sudoku.exe` after a build in WSL and `build/windows/Sudoku.exe` after one in Windows. It is a single file and needs Windows 11 on x64.
+
+The tests open their windows on a private desktop of the SDK, so nothing comes up on your screen and nothing takes the keyboard from you.
+
+## Where is what?
+
+| Folder | What is in it |
+| ------ | ------------- |
+| `engine/` | The rules, solver, generator, hints and save format, with no window and no Windows function |
+| `src/` | The window around it |
+| `tests/` | The tests of both, run by `python3 -m unittest` |
+| `tools/` | Checks and generators |
+| `design/` | The working design and [its contract](../design/SPEC.md) |
+| `identity/` | Name and icons, from Impossible Brand |
+| `todo/` | The roadmap |
+
+## How is the window held against the design?
+
+`python3 tools/check_native.py` draws each state with the program and compares it with the design's frames. `python3 design/check_design.py` compares the design's page with the same frames. They run in WSL and need Playwright with Chromium, Pillow and NumPy.
+
+## How are these pages kept true?
+
+- `python3 tools/pictures.py` draws the pictures with the program. With `--check` it fails when one is no longer what the program shows.
+- `python3 tools/readme.py` writes the table of features from the roadmap.
+- `python3 tools/readme.py --live` looks at the published pages in a browser and opens every link.
+- `python3 -m unittest tests.test_readme` holds the guides against the program, key by key.

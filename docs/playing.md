@@ -1,0 +1,188 @@
+# How to play
+
+Fill the grid so that each row, each column and each box of nine squares has the digits 1 to 9 once. Each puzzle has one solution, and you never have to guess.
+
+![The page of Sudoku: level, time and buttons above the grid, the tools and the nine digits under it.](pictures/playing-light.png)
+
+## How do you enter a digit?
+<!-- D01 T01 §15 -->
+
+Choose a square, then press a digit. The small number under each digit key says how many are left to place, and a key with none left is off. A clue that came with the puzzle cannot be changed.
+
+A digit can also be locked, so that you choose the digit once and then tap every square it belongs in. Click its key twice, hold the key down, or press Shift with the digit. The foot of the window then says "Tap squares to place 3". Do the same again, or press Escape, to unlock it.
+
+![A locked 3 with a blue ring, and squares in three colours, each with a sign in its corner.](pictures/colours-and-lock-light.png)
+
+## What are the tools for?
+<!-- D01 T01 §14 -->
+
+| Tool | What it does |
+| ---- | ------------ |
+| Undo | Takes the last step back |
+| Redo | Does it again |
+| Erase | Empties the square |
+| Notes | While it is on, a digit is a small note |
+| Check | Tells you whether something is wrong |
+| Hint | Helps in three steps |
+
+Placing a digit takes it out of the notes of its row, column and box. Undo brings those notes back.
+
+## How does a hint work?
+<!-- D01 T01 §16 -->
+
+A hint comes in three steps, and you can stop at any of them.
+
+1. **Where.** It names a square, and Why? goes on.
+2. **Why.** It gives the reason in a whole sentence, and Show digit goes on.
+3. **What.** It names the digit, and Place it puts it in.
+
+Some hints only take notes away, and end with Remove notes. If one of your digits is wrong, the hint says so first.
+
+![A hint at its second step, with the reason under the digits and the square ringed in orange.](pictures/hint-light.png)
+
+## What does Check tell you?
+<!-- D01 T01 §16 -->
+
+Check says how many digits are wrong and where the first one is, or that everything is right so far. A digit that stands twice in a row, column or box is underlined without asking.
+
+## What is in the two menus?
+<!-- D01 T01 §17 -->
+
+The level above the grid opens a menu with the five levels, the puzzle of the day and its calendar, and a puzzle of your own. More, at the right, has Fill in all notes, Colour this square, Start this puzzle again, Statistics, How to play and Settings.
+
+Fill in all notes, Colour this square and Start this puzzle again work. The others open or close their menu and do nothing more yet.
+
+## Which keys are there?
+<!-- D01 T01 §15 -->
+
+Shift changes nothing for a key unless a table names it. A tool that is off, such as Undo before the first move, does nothing by key either.
+
+### While you play
+<!-- keys: page -->
+
+| Key | What it does |
+| --- | ------------ |
+| Left | One square to the left |
+| Right | One square to the right |
+| Up | One square up |
+| Down | One square down |
+| 1 to 9 | Enters the digit |
+| Shift+1 to Shift+9 | Locks the digit |
+| 0, Num 0, Backspace, Delete | Erases |
+| N | Turns notes on or off |
+| H | Asks for a hint |
+| C | Colours the square |
+| P | Pauses |
+| Ctrl+Z | Takes a step back |
+| Ctrl+Y, Ctrl+Shift+Z | Does it again |
+| Tab | To the next button |
+| Shift+Tab | To the button before |
+| Alt | To the two menus |
+
+The arrows go round the edges of the grid. The digits of the keypad work like those of the row above the letters.
+
+### On a button
+<!-- keys: button -->
+
+| Key | What it does |
+| --- | ------------ |
+| Enter, Space | Presses the button |
+
+### While you hold a button down with the mouse
+<!-- keys: held -->
+
+| Key | What it does |
+| --- | ------------ |
+| Escape, Tab | Lets the button go, and nothing happens |
+
+### While a digit is locked
+<!-- keys: locked -->
+
+| Key | What it does |
+| --- | ------------ |
+| Escape | Unlocks it |
+
+Shift with the same digit unlocks it too.
+
+### While the puzzle is paused
+<!-- keys: paused -->
+
+| Key | What it does |
+| --- | ------------ |
+| P, Escape | Goes on |
+| Tab, Shift+Tab | To Resume |
+| Alt | To the two menus |
+
+### After Alt
+<!-- keys: alt -->
+
+| Key | What it does |
+| --- | ------------ |
+| Left, Right, Tab, Shift+Tab | To the other menu |
+| Down, Enter, Space | Opens the menu |
+| Escape, Alt | Back to the puzzle |
+
+### In a menu
+<!-- keys: menu -->
+
+| Key | What it does |
+| --- | ------------ |
+| Down | To the next entry |
+| Up | To the entry before |
+| Home | To the first entry |
+| End | To the last entry |
+| Enter, Space | Chooses the entry |
+| Left, Right | Opens the other menu |
+| Escape, Alt | Closes the menu |
+
+Right on the puzzle of the day opens its calendar instead.
+
+### In the calendar
+<!-- keys: calendar -->
+
+| Key | What it does |
+| --- | ------------ |
+| Left | The day before |
+| Right | The next day |
+| Up | The week before |
+| Down | The next week |
+| Page Up | The month before |
+| Page Down | The next month |
+| Home | Monday of that week |
+| End | Sunday of that week |
+| Enter, Space | Chooses the day |
+| Escape | Back to the menu |
+
+### In a question
+<!-- keys: question -->
+
+| Key | What it does |
+| --- | ------------ |
+| Tab, Shift+Tab, Left, Right | To the other button |
+| Enter, Space | Presses the button, which is Cancel at first |
+| Escape | Cancels |
+| Up, Page Up | Scrolls up, where the words need more room |
+| Down, Page Down | Scrolls down |
+| Home | To the start of the words |
+| End | To the end of the words |
+
+Alt+F4 closes Sudoku from anywhere. The puzzle is kept.
+
+## What do mouse, touch and pen do?
+<!-- D01 T01 §15 -->
+<!-- gestures -->
+
+| Where | Mouse, touch and pen |
+| ----- | -------------------- |
+| A square | Chooses it |
+| A square while a digit is locked | Places that digit |
+| A digit | Enters it |
+| A digit twice | Locks it |
+| A digit held for half a second | Locks it |
+| A digit pressed and left before letting go | Does nothing |
+| An entry of a menu | Chooses it |
+| The date of the puzzle of the day | Opens the calendar |
+| Beside a menu | Closes it |
+| A day in the calendar | Chooses it |
+
+The mouse wheel turns the months of the calendar.

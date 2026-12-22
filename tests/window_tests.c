@@ -237,11 +237,21 @@ static bool traversal(void) {
 }
 
 int grid_tests(void);
+int key_list(void);
 int key_tests(void);
 int play_tests(void);
 int message_tests(void);
 int menu_tests(void);
+/* With --keys, what every key and gesture does. */
 int im_main(void) {
+    int count;
+    char **args = im_args(&count);
+    if (!args)
+        return 1;
+    bool list = count == 2 && im_equal(args[1], "--keys");
+    im_args_free(args);
+    if (list)
+        return key_list();
     if (!view_init(&v, &game))
         return 1;
     if (!geometry())

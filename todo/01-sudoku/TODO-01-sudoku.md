@@ -1452,14 +1452,14 @@ Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and 
 2. Write README and docs. Done when: every link and claim is checked.
 3. Set the GitHub page. Done when: it says what the README says.
 
-- [ ] Make `docs/pictures/` with `tools/pictures.py` from the capture build, in both themes. Done when: `tools/pictures.py --check` passes, and fails for a picture that the program no longer draws. Cheaper substitute: the design's frames.
-- [ ] Ask lane `impossible/brand` for a light and a dark banner and put them in `identity/`. Done when: `README.md` shows them by theme, or the icon and name while the request is open. Cheaper substitute: a banner drawn here.
-- [ ] Write `README.md` in the order above. Done when: it has working badges, the family's links, status, two pictures, what works today, build, docs and licence, and each feature names its verified section in a comment that `tests/test_readme.py` reads. Cheaper substitute: a list of plans.
-- [ ] Write `docs/playing.md` with what Sudoku does, each key, pointer, touch and pen action, hints and checking. Done when: `tests/test_readme.py` finds each key that `src/keys.c` and `src/play.c` take in it, and none that is not there. Cheaper substitute: a list of digits.
-- [ ] Write `docs/files.md` with where the puzzle is kept, what is in it, that nothing is sent, and how to remove it. Done when: the path is the one that `src/store_file.c` uses, as the test reads it. Cheaper substitute: the folder's name.
-- [ ] Write `docs/accessibility.md` and `docs/building.md`, the first with what works and what does not yet. Done when: the commands of the second pass in a clean clone, and the first names §23 to §25 as open until they are verified. Cheaper substitute: a promise.
-- [ ] Check links, headings, alternative text and claims in `tests/test_readme.py`. Done when: a dead file link, a missing alternative text and a feature of an open section each fail. Cheaper substitute: a look.
-- [ ] Set description, topics and address of the GitHub page with `gh repo edit`. Done when: `gh repo view --json description,homepageUrl,repositoryTopics` gives those that `tools/readme.py` has, and an empty address. Cheaper substitute: the description of today.
+- [x] Make `docs/pictures/` with `tools/pictures.py` from the capture build, in both themes. Done when: `tools/pictures.py --check` passes, and fails for a picture that the program no longer draws. Cheaper substitute: the design's frames.
+- [x] Ask lane `impossible/brand` for a light and a dark banner and put them in `identity/`. Done when: `README.md` shows them by theme, or the icon and name while the request is open. Cheaper substitute: a banner drawn here.
+- [x] Write `README.md` in the order above. Done when: it has working badges, the family's links, status, two pictures, what works today, build, docs and licence, and each feature names its verified section in a comment that `tests/test_readme.py` reads. Cheaper substitute: a list of plans.
+- [x] Write `docs/playing.md` with what Sudoku does, each key, pointer, touch and pen action, hints and checking. Done when: `tests/test_readme.py` finds each key that `src/keys.c` and `src/play.c` take in it, and none that is not there. Cheaper substitute: a list of digits.
+- [x] Write `docs/files.md` with where the puzzle is kept, what is in it, that nothing is sent, and how to remove it. Done when: the path is the one that `src/store_file.c` uses, as the test reads it. Cheaper substitute: the folder's name.
+- [x] Write `docs/accessibility.md` and `docs/building.md`, the first with what works and what does not yet. Done when: the commands of the second pass in a clean clone, and the first names §23 to §25 as open until they are verified. Cheaper substitute: a promise.
+- [x] Check links, headings, alternative text and claims in `tests/test_readme.py`. Done when: a dead file link, a missing alternative text and a feature of an open section each fail. Cheaper substitute: a look.
+- [x] Set description, topics and address of the GitHub page with `gh repo edit`. Done when: `gh repo view --json description,homepageUrl,repositoryTopics` gives those that `tools/readme.py` has, and an empty address. Cheaper substitute: the description of today.
 - [ ] Commit: `docs: README, pictures and docs`
 
 **Test checkpoint:** `python3 -m unittest tests.test_readme` and `python3 tools/pictures.py --check` exit 0, and each planted fault above fails.

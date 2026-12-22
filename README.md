@@ -1,23 +1,81 @@
+<div align="center">
+
+<img alt="The icon of Sudoku" src="identity/icon-256.png" width="96">
+
 # Sudoku
 
-A program for Windows and, later, Impossible OS, built on Impossible SDK. Status: started, no release yet.
+[![Commit checks](https://github.com/rizonesoft/Sudoku/actions/workflows/pre-commit-commits.yml/badge.svg?branch=main)](https://github.com/rizonesoft/Sudoku/actions/workflows/pre-commit-commits.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-1B6FE0)](LICENSE)
+[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](docs/building.md)
+[![Built on Impossible SDK](https://img.shields.io/badge/built%20on-Impossible%20SDK-262D3A)](https://github.com/rizonesoft/ImpossibleSDK)
+[![For Impossible OS](https://img.shields.io/badge/for-Impossible%20OS-1B6FE0)](https://github.com/rizonesoft/impossible-os)
 
-## Build
+[How to play](docs/playing.md) · [Impossible SDK](https://sdk.impossibleos.co/) · [Impossible OS](https://impossibleos.co/) · [Impossible Brand](https://brand.impossibleos.co/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Roadmap](todo/implementation-plan.md)
 
-Clone Impossible SDK beside this folder at the commit in `sdk.json`, then run this in Windows or WSL:
+</div>
+
+Sudoku for Windows with hints that explain themselves. It is one small program with no installer, no account and no network, and later it will run on [Impossible OS](https://github.com/rizonesoft/impossible-os) too.
+
+> [!NOTE]
+> **Status: being built, no release yet.** You can build it and play the puzzle that it makes on its first start. New puzzles from the window come next. The table below says what works.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/playing-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/pictures/playing-light.png">
+  <img alt="A puzzle being played: the grid with one square chosen, its row, column and box tinted, and under it the tools and the nine digits, each with how many are left." src="docs/pictures/playing-light.png" width="49%">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/hint-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/pictures/hint-light.png">
+  <img alt="The second step of a hint: a square with an orange ring, and under the digits the reason why only one digit fits there." src="docs/pictures/hint-light.png" width="49%">
+</picture>
+
+## What works today?
+
+<!-- features -->
+
+| What | State |
+| ---- | ----- |
+| Play with mouse, touch, pen or keyboard | Works <!-- D01 T01 §13, §14, §15 --> |
+| Notes, three colours, a digit that stays locked, undo and redo | Works <!-- D01 T01 §6, §14, §15 --> |
+| Hints in three steps that say why | Works <!-- D01 T01 §7, §16 --> |
+| Check for wrong digits, and clashes underlined as you go | Works <!-- D01 T01 §13, §16 --> |
+| Fill in all notes, and start the puzzle again | Works <!-- D01 T01 §17 --> |
+| The puzzle, its steps and its time are kept when you close the window | Works <!-- D01 T01 §8 --> |
+| New puzzles at five levels, and a puzzle of the day | Not yet <!-- D01 T01 §3, §4, §18 --> |
+| A puzzle of your own, from a newspaper | Not yet <!-- D01 T01 §5, §19 --> |
+| Statistics, and help in the window | Not yet <!-- D01 T01 §8, §20 --> |
+| Settings | Not yet <!-- D01 T01 §21 --> |
+| Screen readers | Not yet <!-- D01 T01 §23 --> |
+| Small windows, contrast themes and larger text | Not yet <!-- D01 T01 §24, §25 --> |
+| A release to download | Not yet <!-- D01 T01 §26 --> |
+
+<!-- /features -->
+
+"Works" means that it is on `main` and its section of the [roadmap](todo/implementation-plan.md) has been reviewed and verified. The table is written from the roadmap, never by hand.
+
+## How do you play?
+
+Choose a square and press a digit. The arrow keys, a mouse, a finger and a pen all do. [How to play](docs/playing.md) has every key, how a hint works and what Check tells you.
+
+## Where is my puzzle kept?
+
+On your own PC, in one small file that Sudoku writes after each move. Nothing is sent anywhere. [Your files](docs/files.md) says where it is and how to remove it.
+
+## Can everyone use it?
+
+Every part of the page can be reached by keyboard alone. Screen readers are not supported yet. [Accessibility](docs/accessibility.md) lists what works and what does not.
+
+## How do you build it?
+
+Clone Impossible SDK beside this folder and run one command in Windows or WSL:
 
 ```
 python ../SDK/tools/app_build.py .
 ```
 
-Local Windows tests and native frame captures use the pinned SDK’s private desktop. From WSL, install Windows Python so `python.exe` is available through PATH or `where.exe`. The storage controller runs on the same invisible desktop as its child windows so it can exercise close and retry without taking keyboard focus.
-
-`engine/` has no window and calls no Windows function. `src/` is the program around it.
-
-## Design
-
-[design/SPEC.md](design/SPEC.md) is the contract and `design/sudoku.html` the working design. `python3 design/check_design.py` compares the page with its frames; it needs Playwright with Chromium, Pillow and NumPy.
+[Building and testing](docs/building.md) has the tools it needs, the tests and where things are.
 
 ## License
 
-GPL-3.0-only. See [LICENSE](LICENSE).
+GPL-3.0-only. See [LICENSE](LICENSE). The names and icons of the Impossible family are [Impossible Brand's](identity/README.md).

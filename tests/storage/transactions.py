@@ -4,7 +4,9 @@ import ctypes
 import hashlib
 import os
 import random
+import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -144,6 +146,30 @@ class Transactions(unittest.TestCase):
             self.assertEqual(backup.read_bytes(), damaged)
             self.assertEqual(self.call("open")[0][0], NEW)
         self.assertEqual(Path(str(self.path) + ".damaged").read_bytes(), b"garbage")
+
+    def test_removal(self):
+        """What docs/files.md says to delete is all that there is."""
+        guide = Path(__file__).parents[2] / "docs/files.md"
+        steps = guide.read_text(encoding="utf-8").split("How do I remove")[1]
+        folder = re.search(r"3\. Delete `%LOCALAPPDATA%\\(\w+)`", steps)[1]
+        self.path.parent.mkdir()
+        for _ in range(2):
+            self.path.write_bytes(b"garbage")
+            self.assertEqual(self.call("open")[0][0], QUARANTINED)
+        self.assertEqual(self.call("save")[1][0], WRITTEN)
+        kept = {p.name for p in self.path.parent.iterdir()}
+        self.assertLessEqual(
+            {"puzzle.sdk", "puzzle.sdk.damaged", "puzzle.sdk.damaged.1"}, kept
+        )
+        # While the program is open it writes the file again.
+        p = self.start("wait", 2)
+        self.assertEqual(self.read(p)[0], RESTORED)
+        self.path.unlink()
+        self.assertEqual(self.finish(p)[0][0], WRITTEN)
+        self.assertTrue(self.path.exists())
+        shutil.rmtree(self.root / folder)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(self.call("open")[0][:4], [NEW, 0, 1, 1])
 
     def test_future(self):
         self.call("save")
