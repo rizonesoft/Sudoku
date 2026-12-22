@@ -31,7 +31,7 @@ Sections: 8 | Checklist items: 47
 
 ### Phase 2: Window
 
-Sections: 16 | Checklist items: 112
+Sections: 16 | Checklist items: 114
 
 | Status | Reference   | Deliverable                                 | Needs                          | Items |
 | ------ | ----------- | ------------------------------------------- | ------------------------------ | ----- |
@@ -50,7 +50,7 @@ Sections: 16 | Checklist items: 112
 | [ ]    | D01 T01 §22 | The puzzle that waits                       | display-session                | 9     |
 | [ ]    | D01 T01 §23 | Screen reader                               | display-session, uia           | 10    |
 | [ ]    | D01 T01 §24 | Small windows and maximise                  | display-session                | 10    |
-| [ ]    | D01 T01 §25 | Every scale, contrast and size              | display-session                | 7     |
+| [ ]    | D01 T01 §25 | Every scale, contrast and size              | display-session                | 9     |
 
 ### Phase 3: Endurance and release
 
@@ -70,4 +70,4 @@ Sections: 1 | Checklist items: 4
 
 Progress: 13/27 verified sections, 1 ready to run now.
 
-Checklist: 81/176 items completed (includes Commit items).
+Checklist: 81/178 items completed (includes Commit items).

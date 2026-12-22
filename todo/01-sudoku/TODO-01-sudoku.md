@@ -1135,6 +1135,24 @@ From a narrow strip to a whole screen.
 
 The frames are proved at 96 DPI, some of them without the title bar. This proves the rest, whole.
 
+**Corrected 2026-12-22:** What stands already: all 14 states pass with their title bar at 96 DPI in both themes; menus, calendar and dialogs grow with Windows' text and are proved from 100 to 300 percent; reduced animation stops tips, dialogs, switches and a page that runs on; the live window has been moved to other scales. What does not: the page itself keeps its text at 100 percent while Windows asks for up to 225, no state has been drawn in a contrast theme as a whole, and nothing compares a whole frame at another scale.
+
+**Corrected 2026-12-22:** Right-to-left order goes. Windows has no such setting for a program: a window is mirrored by a program that speaks a language written so, and Sudoku speaks English alone, on every Windows. The board, its rows and columns are not mirrored in such languages either. Going back means a translation first, and with it the mirrored row, tools, foot and dialogs.
+
+**Corrected 2026-12-22:** Larger text. The texts of the page, that is level, time, buttons, tools, "n left", message, foot and the two lines over a hidden grid, have their size times the percentage that Windows gives, from 100 to 225. The digits of the grid and of the keys and the notes follow the width of the grid alone, because a square is what it is: a larger window makes them larger. Symbols, lines, radii and distances stay. What holds a text is as high as before or as its lines need, whichever is more: title bar 32, row 40, tools 52, message buttons 32, foot 40, and a key is higher by what "n left" has grown. At 100 percent every box is that of today.
+
+**Corrected 2026-12-22:** Larger text in the width. Row and message go through their steps for a narrow window as §24 has them, by the real widths. When the words under the tools no longer fit in a sixth of the width, the six tools stand in two lines of three. When place and count in the foot leave less than 32 for the bar, the bar goes, and when they do not fit in one line they stand in two. The window of the page's own size stays 450 wide and is as high as its page. The 302 in the width of the grid becomes what these parts really take, 302 at 100 percent.
+
+**Corrected 2026-12-22:** Where row and foot would leave less than 160 between them, which at 320 x 320 happens only with larger text, they scroll with the page, first the foot and then the row, so that the grid can always be reached and played.
+
+**Corrected 2026-12-22:** Scales. `tests/states.c`, taken out of `tests/capture.c`, sets the program to each of the 14 states, for the capture and for the tests. `tests/scale_tests.c` draws them all at 100, 125, 150, 200, 250 and 300 percent in both themes and holds: the same elements with the same boxes in units of 96 DPI, save for what is laid out in whole device pixels; each filled box has its edges where `device_box` puts them, without a half pixel beside them; lines are at least one pixel and never blurred along; the ink of each text lies within its element and is as wide as its measured width at that scale, so that none is cut or stretched.
+
+**Corrected 2026-12-22:** Contrast. The colours of the four themes are read from the files that Windows keeps for them (`hc1`, `hc2`, `hcblack` and `hcwhite` in `Resources\Ease of Access Themes`), and a test on Windows compares the table in `tests/states.c` with them. For every state and theme the drawn frame has: no colour but the eight and their smoothing; each text and symbol in a pair that Windows means for each other (window with window text, highlight with highlight text, button face with button text, and grey text only for what cannot be used); a ratio of at least 4.5 between them, and of 3 for grey text and for lines that carry a meaning. Without colour, that is from the frame in grey, these differ in shape or in lightness by at least 3 to 1: chosen square, square of a hint, clash, the three colours, given and own digits, locked digit, notes on, the chosen entry of a menu, the chosen day, a switch that is on, and the focus wherever it can be.
+
+**Corrected 2026-12-22:** The walk. `tests/live_window.c` reaches each of the 14 states in the real window with input alone, from a new game, and compares its elements with `design/layout.json` by name and kind, without the numbers of the fixtures. A table names every entry of the menus and every button and switch of the dialogs with what it does, and the test goes through it by mouse, touch and keyboard; an entry that the program shows and the table lacks fails.
+
+**Corrected 2026-12-22:** Two screens. The live window goes from 100 to 150 percent and back, by the message that Windows sends, with a digit held, with notes on and a hint open, with a menu, with a dialog and half through an own puzzle: the first frame at the new scale equals one that a new view draws at that scale from the same game, so nothing is stretched, and board, notes, history, lock, message and draft are as before.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes
@@ -1142,20 +1160,22 @@ The frames are proved at 96 DPI, some of them without the title bar. This proves
 **Job:** see it well on any screen.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; Windows text from 100 to 225 percent; the four contrast themes and one made by the person; pointer, pen, touch and keyboard events in any order; theme, contrast, text size, animation, scale, work area and focus change at any moment, also during a press, a scroll and a making; another program holds the clipboard or the files.
 
 **Build order:**
 
-1. Run every state whole. Done when: `python3 tools/check_native.py` passes for all of them.
-2. Run every state at six scales. Done when: nothing is cut or blurred.
-3. Run high contrast. Done when: every state can be read.
+1. Let the page grow with Windows' text. Done when: the net of sizes passes at five percentages.
+2. Run every state whole, at six scales and in four contrast themes. Done when: `python3 tools/check_native.py`, `tests/scale_tests.c` and `tests/contrast_tests.c` pass.
+3. Walk the live window. Done when: every state is reached and kept from one scale to another.
 
+- [ ] Lay the page out with Windows' text size in `src/window.c`, `src/keys.c`, `src/message.c` and `src/scroll.c`. Done when: at 100, 125, 150, 200 and 225 percent the net of sizes in `tests/size_tests.c` has no text cut or touching another and every control reached, at 100 percent every box is that of today, and at 225 percent the title bar has the height of its text and the page begins under it, where §12 stopped at 200. Cheaper substitute: ignoring it.
+- [ ] Take the states out of `tests/capture.c` into `tests/states.c`. Done when: all 14 frames are the same bytes as before. Cheaper substitute: a second copy.
 - [ ] Compare every state of the design with nothing left out. Done when: `python3 tools/check_native.py` without a state or an option passes. Cheaper substitute: the states that are new.
-- [ ] Walk every entry of every menu and pane. Done when: each opens its place or does its work, and every state can be reached without `--design-state`. Cheaper substitute: the entries that are new.
-- [ ] Draw every state at 100, 125, 150, 200, 250 and 300 percent. Done when: each element's box is the 96 DPI box times the scale, rounded once, and no text is cut. Cheaper substitute: stretching the picture.
-- [ ] Move the window between two monitors of unlike scale. Done when: the next frame is sharp and nothing typed or played is lost. Cheaper substitute: a restart.
-- [ ] Draw every state in the four Windows contrast themes with system colours. Done when: each state can be read without colour, and focus is always visible. Cheaper substitute: the dark theme.
-- [ ] Honour reduced animation, larger text and right-to-left order. Done when: each setting has a test that reads it back from the frame, and at 225 percent the title bar and the page under it grow with the title, which §12 stops at 200 percent where it fills the 32 DIP bar. Cheaper substitute: ignoring it.
+- [ ] Draw every state at 100, 125, 150, 200, 250 and 300 percent in `tests/scale_tests.c`. Done when: the rules above hold for each, a frame that is stretched from another scale fails, and so does a text that is one pixel too wide for its element. Cheaper substitute: stretching the picture.
+- [ ] Draw every state in the four Windows contrast themes with system colours in `tests/contrast_tests.c` and `src/colours.c`. Done when: the rules above hold for each state and theme, each pair is told apart in grey, the focus is seen on each control, and a role with a colour of its own fails. Cheaper substitute: the dark theme.
+- [ ] Honour reduced animation in the frame. Done when: with it two frames 50 ms apart are equal in each state, after a tip, a switch, a scrolled page and a dialog that opens, and without it the ones that move differ. Cheaper substitute: ignoring it.
+- [ ] Walk every state, entry, button and switch in `tests/live_window.c`. Done when: each of the 14 states is reached by input alone, each entry opens its place or does its work by three devices, and an entry left out of the table fails. Cheaper substitute: the entries that are new.
+- [ ] Move the live window between two scales in `tests/live_window.c`. Done when: in each of the five situations the first frame equals a new one at that scale and nothing typed or played is lost. Cheaper substitute: a restart.
 - [ ] Commit: `window: every scale and contrast`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
