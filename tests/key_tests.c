@@ -122,11 +122,11 @@ int key_tests(void) {
             v.grid_keyboard = false;
         }
     }
-    v.covered = true;
+    game.paused = true;
     layout(&v);
     if (v.lock != 9 || key_enabled(&v, LOCK_CELL))
         return 117;
-    v.covered = false;
+    game.paused = false;
     for (int i = 0; i < 9; i++) {
         game.board.selected = i;
         if (game_edit(&game, PLACE, 9, 100) != CHANGED)

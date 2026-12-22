@@ -8,6 +8,11 @@ static View view;
 static uint32_t pixels[450 * 800];
 static const char *scene;
 
+/* The day of the design's page. */
+static bool design_day(Date *day) {
+    *day = (Date){2026, 12, 17};
+    return true;
+}
 static bool prepare(void) {
     bool medium = im_equal(scene, "all-notes") || im_equal(scene, "hint"), clash = im_equal(scene, "clash");
     const char *board =
@@ -93,7 +98,10 @@ static bool prepare(void) {
     }
     game.started = 0;
     layout(&view);
-    return true;
+    view.menus.today = design_day;
+    bool more = im_equal(scene, "more-menu");
+    return (!more && !im_equal(scene, "difficulty-menu")) ||
+           menu_open(&view, more ? MORE : DIFFICULTY, false, false);
 }
 
 // A flat dark window lets the probe distinguish the button fill from the
@@ -129,11 +137,10 @@ static bool tool_states(void) {
     Style style;
     appearance(&style, &system, USE_DARK);
     im_surface dest = {.pixels = pixels, .width = 450, .stride = 450, .scale = IM_ONE};
-    for (unsigned i = 0; i < sizeof states / sizeof states[0]; i++) {
+    for (unsigned i = 0; i < 8; i++) { // a menu or a dialog stands over the tools in the others
         scene = states[i];
         if (!prepare())
             return false;
-        view.covered = i >= 8;
         game.paused = im_equal(scene, "paused");
         dest.height = view.height;
         if (!render(&view, &dest, &style, false, false))
@@ -286,6 +293,38 @@ static void grid_item(im_text *j, const Style *s, int index, int note) {
     background(j, s, fill, tint);
     im_add(j, "}");
 }
+static void item(im_text *json, const Style *style, const Element *e) {
+    im_add(json, "{\"name\":\"");
+    im_add(json, e->name);
+    bounds(json, e->box);
+    im_add(json, "],\"radius\":");
+    im_add_number(json, e->radius, 1);
+    if (e->size || e->digit_size) {
+        im_add(json, ",\"text\":\"");
+        im_add(json, e->name);
+        im_add(json, "\",\"type\":[");
+        if (e->digit_size) {
+            unsigned size = ((int64_t)e->digit_size * 1000 + IM_ONE / 2) / IM_ONE;
+            im_add_number(json, size / 1000, 1);
+            im_add(json, ".");
+            im_add_number(json, size % 1000, 3);
+        } else
+            im_add_number(json, e->size, 1);
+        im_add(json, e->face == SEMIBOLD ? ",600]" : ",400]");
+    }
+    im_add(json, ",\"ink\":");
+    colour(json, style, e->ink);
+    im_add(json, ",\"fill\":");
+    if (e->fill == ACTION_TOP) {
+        im_add(json, "\"linear-gradient(");
+        rgba(json, style->colour[ACTION_TOP]);
+        im_add(json, ", ");
+        rgba(json, style->colour[ACTION_BOTTOM]);
+        im_add(json, ")\"");
+    } else
+        colour(json, style, e->fill);
+    im_add(json, "}");
+}
 static void record(im_text *json, const Style *style) {
     im_add(json, "{\"");
     im_add(json, scene);
@@ -312,40 +351,9 @@ static void record(im_text *json, const Style *style) {
     colour(json, style, PRIMARY);
     im_add(json, ",\"fill\":\"\"},");
     for (int i = 0; i < view.count + view.key_count; i++) {
-        Element *e = element(&view, i);
-        im_rect r = e->box;
         if (i)
             im_add(json, ",");
-        im_add(json, "{\"name\":\"");
-        im_add(json, e->name);
-        bounds(json, r);
-        im_add(json, "],\"radius\":");
-        im_add_number(json, e->radius, 1);
-        if (e->size || e->digit_size) {
-            im_add(json, ",\"text\":\"");
-            im_add(json, e->name);
-            im_add(json, "\",\"type\":[");
-            if (e->digit_size) {
-                unsigned size = ((int64_t)e->digit_size * 1000 + IM_ONE / 2) / IM_ONE;
-                im_add_number(json, size / 1000, 1);
-                im_add(json, ".");
-                im_add_number(json, size % 1000, 3);
-            } else
-                im_add_number(json, e->size, 1);
-            im_add(json, e->face == SEMIBOLD ? ",600]" : ",400]");
-        }
-        im_add(json, ",\"ink\":");
-        colour(json, style, e->ink);
-        im_add(json, ",\"fill\":");
-        if (e->fill == ACTION_TOP) {
-            im_add(json, "\"linear-gradient(");
-            rgba(json, style->colour[ACTION_TOP]);
-            im_add(json, ", ");
-            rgba(json, style->colour[ACTION_BOTTOM]);
-            im_add(json, ")\"");
-        } else
-            colour(json, style, e->fill);
-        im_add(json, "}");
+        item(json, style, element(&view, i));
     }
     grid_item(json, style, -1, 0);
     for (int i = 0; i < 81; i++) {
@@ -353,6 +361,12 @@ static void record(im_text *json, const Style *style) {
         for (int d = 1; d <= 9; d++)
             if (view.board.cells[i].notes & (1u << d))
                 grid_item(json, style, i, d);
+    }
+    Element over[MENU_NODES + 1];
+    int n = menu_elements(&view, over);
+    for (int i = 0; i < n; i++) {
+        im_add(json, ",");
+        item(json, style, &over[i]);
     }
     im_add(json, "]}}");
 }
@@ -467,7 +481,8 @@ int im_main(void) {
     scene = state;
     if (count == (monitor ? 9 : 7) && state && theme && folder && *folder &&
         (im_equal(state, "playing") || im_equal(state, "clash") || im_equal(state, "colours-and-lock") ||
-         im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved")) &&
+         im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved") ||
+         im_equal(state, "difficulty-menu") || im_equal(state, "more-menu")) &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
         status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
                  : capture(folder, im_equal(theme, "dark"), NULL) ? 0

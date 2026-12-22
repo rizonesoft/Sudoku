@@ -46,7 +46,7 @@ static bool snapshot(const im_window *win, im_appearance *out) {
 }
 
 static bool change(im_window *win, const im_event *e) {
-    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9' + 4) {
+    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9' + 12) {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
@@ -804,6 +804,161 @@ static bool messages(im_window *win) {
 }
 
 static SaveFile restored;
+// Open a menu as a person does and choose the entry that sends `c`, its date for the calendar.
+static bool pick(im_window *win, int way, Command owner, int c, int level, bool date) {
+    if (way < 3) {
+        im_rect at = {0};
+        for (int i = 0; i < view.count; i++)
+            if (view.nodes[i].button == owner)
+                at = view.nodes[i].box;
+        if (!press(win, (im_pointer_kind)way, at, view.scale) || !menu_shown(&view))
+            return false;
+    } else {
+        native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 0x12, .mods = IM_MOD_ALT});
+        if (!native_event(win, &(im_event){.kind = IM_KEY_UP, .key = 0x12}) || view.focus != DIFFICULTY ||
+            (owner == MORE && !type(win, 39)) || !type(win, 40) || !menu_shown(&view))
+            return false;
+    }
+    Menus *m = &view.menus;
+    size_t i = 0;
+    while (i < m->menu.count && (m->sends[i] != c || m->items[i].kind == IM_MENU_SEPARATOR ||
+                                 (c == PICK_LEVEL && m->levels[i] != level)))
+        i++;
+    if (i == m->menu.count || m->owner != (int)owner)
+        return false;
+    if (way == 3) {
+        while (m->menu.focus != i)
+            if (!type(win, 40))
+                return false;
+        return type(win, date ? 39 : 13);
+    }
+    im_rect r = date ? m->rows[i].hint : m->rows[i].label;
+    im_fixed x = m->box.left, y = m->box.top;
+    return press(win, (im_pointer_kind)way, (im_rect){r.left + x, r.top + y, r.right + x, r.bottom + y},
+                 view.scale);
+}
+static bool reply(im_window *win, int way, im_dialog_button b) {
+    if (way == 3) {
+        while (view.question.dialog.focus != b)
+            if (!type(win, 9))
+                return false;
+        return type(win, 13);
+    }
+    im_rect r = view.question.dialog.layout.buttons[b];
+    r.top += TITLE_HEIGHT * IM_ONE;
+    r.bottom += TITLE_HEIGHT * IM_ONE;
+    return press(win, (im_pointer_kind)way, r, view.scale);
+}
+static bool on_disk(void) {
+    memset(&restored, 0, sizeof restored);
+    return save_open(&restored, 0) == SAVE_RESTORED && !file.dirty &&
+           same(&restored.current.game.board, &view.game->board) &&
+           restored.current.game.cursor == view.game->cursor && restored.current.game.used == view.game->used;
+}
+// One way each paint, so that a question has its place before it is answered.
+static bool menus(im_window *win, im_canvas *canvas, int way) {
+    Game *g = view.game;
+    Position *p = &g->board;
+    static uint8_t clues[81];
+    if (!way)
+        memcpy(clues, g->clues, sizeof clues);
+    if (game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    view.focus = NONE; // on the grid, where Alt takes it from
+    settle(win);
+    const Date days[] = {{2024, 2, 29}, {2025, 1, 1}};
+    const char *names[] = {"29 Feb", "1 Jan"};
+    for (int k = 0; k < 2; k++) { // the day comes from Windows' clock
+        local = (im_local_date){days[k].year, days[k].month, days[k].day};
+        if (!pick(win, way, DIFFICULTY, PICK_DAY, 0, false) || view.feedback != PICK_DAY ||
+            ordinal(view.picked_day) != ordinal(days[k]) || !im_equal(view.menus.day, names[k]) ||
+            !pick(win, way, DIFFICULTY, PICK_DAY, 0, true) || !view.calendar.open ||
+            ordinal(view.calendar.today) != ordinal(days[k]))
+            return false;
+        view.feedback = NONE;
+        Date first = {days[k].year, days[k].month, 1};
+        int part = 2 + (int)((ordinal(first) - 1) % 7);
+        if (way < 3 ? !press(win, (im_pointer_kind)way, calendar_box(&view.calendar, part), view.scale)
+                    : (view.calendar.focus = first, !type(win, 13)))
+            return false;
+        if (view.feedback != PICK_DAY || ordinal(view.picked_day) != ordinal(first) || view.calendar.open)
+            return false;
+    }
+    for (int i = 0; i < LEVELS; i++)
+        if (!pick(win, way, DIFFICULTY, PICK_LEVEL, i, false) || view.feedback != PICK_LEVEL ||
+            view.picked_level != i)
+            return false;
+    static const Command others[] = {PICK_OWN, PICK_STATISTICS, PICK_HELP, PICK_SETTINGS};
+    for (int i = 0; i < 4; i++)
+        if (!pick(win, way, i ? MORE : DIFFICULTY, others[i], 0, false) || view.feedback != others[i])
+            return false;
+    if (g->cursor || menu_shown(&view) || view.focus != (way < 3 ? MORE : NONE) ||
+        view.keyboard != (way == 3))
+        return false;
+    int a = 0;
+    while (clues[a])
+        a++;
+    // Every candidate of every empty square, in one step, and none again.
+    if (!choose(win, 3, a) || !pick(win, way, MORE, FILL_CELLS, 0, false) || g->cursor != 1 || g->hint_used ||
+        p->selected != a)
+        return false;
+    for (int i = 0; i < 81; i++) {
+        unsigned want = clues[i] ? 0 : 0x3fe;
+        for (int k = 0; k < 81; k++)
+            if (k != i && clues[k] && want &&
+                (k / 9 == i / 9 || k % 9 == i % 9 || (k / 27 == i / 27 && k % 9 / 3 == i % 9 / 3)))
+                want &= ~(1u << clues[k]);
+        if (p->notes[i] != want)
+            return false;
+    }
+    if (!on_disk() || !pick(win, way, MORE, FILL_CELLS, 0, false) || g->cursor != 1 ||
+        !chord(win, 'Z', IM_MOD_CTRL) || p->notes[a] || !chord(win, 'Y', IM_MOD_CTRL) || !p->notes[a])
+        return false;
+    for (int i = 1; i <= 4; i++)
+        if (!pick(win, way, MORE, COLOUR_CELL, 0, false) || p->colour[a] != i % 4 ||
+            g->cursor != 1 + (unsigned)i || p->selected != a || g->hint_used || !on_disk())
+            return false;
+    if (!chord(win, 'Z', IM_MOD_CTRL) || p->colour[a] != 3 || !type(win, '0' + g->answer[a]) || !g->started)
+        return false;
+    // Start again: the clock stands still, and nothing changes until Start and a written file.
+    static Position before;
+    before = *p;
+    unsigned cursor = g->cursor;
+    for (int no = 0; no < 2; no++) {
+        if (!pick(win, way, MORE, START_AGAIN, 0, false) || !question_shown(&view) || g->started)
+            return false;
+        native_paint(win, canvas);
+        type(win, '5');
+        type(win, 'P');
+        if (no)
+            break;
+        if (!reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || !g->started || !same(&before, p) ||
+            g->cursor != cursor || !on_disk())
+            return false;
+    }
+    im_file_lock *lock = hold();
+    bool kept = lock && reply(win, way, IM_DIALOG_PRIMARY) && question_shown(&view) &&
+                view.question.warning && same(&before, p) && g->cursor == cursor && !g->started;
+    im_file_lock_release(lock);
+    if (!kept || !on_disk())
+        return false;
+    native_paint(win, canvas);
+    view.lock = 5;
+    view.notes = true;
+    file.current.credited = false;
+    Save *s = &file.current;
+    uint32_t streak = s->streak.count;
+    uint64_t solved = s->stats[s->level].solved;
+    if (!reply(win, way, IM_DIALOG_PRIMARY) || question_shown(&view) || g->cursor || g->used || g->elapsed ||
+        g->started || view.lock || view.notes || memcmp(p->grid, clues, 81) || memcmp(g->clues, clues, 81) ||
+        p->selected != a || s->streak.count != streak || s->stats[s->level].solved != solved || !on_disk())
+        return false;
+    for (int i = 0; i < 81; i++)
+        if (p->notes[i] || p->colour[i] || p->excluded[i])
+            return false;
+    return !failed && restored.current.origin == s->origin && restored.current.level == s->level &&
+           restored.current.seed == s->seed;
+}
 static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     local = (im_local_date){2024, 2, 29};
     Date day = {2024, 2, 29};
@@ -1034,6 +1189,16 @@ static void observe(im_window *win, im_canvas *canvas) {
         native_paint(win, canvas);
         im_print((turn < 4 ? hinted(win, turn) : messages(win)) ? "messages ok\n" : "messages failed\n");
         turn++;
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
+    if (step == 21) { // the menus, one device at a time
+        static int way;
+        native_paint(win, canvas);
+        im_print(menus(win, canvas, way) ? "menus ok\n" : "menus failed\n");
+        way++;
         sample = -1;
         win->active = active;
         win->backdrop_active = mica;

@@ -25,6 +25,8 @@ SaveResult save_open(SaveFile *file, uint32_t fresh_seed);
 /* Retry a transient startup read without ever publishing over it. */
 SaveResult save_startup(SaveFile *file, uint32_t fresh_seed);
 SaveResult save_publish(SaveFile *file);
+/* Begin the puzzle again. The old session stays, here and in the file, unless the new one was written. */
+SaveResult save_restart(SaveFile *file);
 bool save_take_notice(SaveFile *file);
 
 /* Mutating actions save immediately. The caller reads dirty/error and retries on failure. */

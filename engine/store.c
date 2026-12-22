@@ -60,6 +60,8 @@ int store_restart(Save *s, int confirmed) {
     if (game_init(&s->game, s->game.clues) != SOLVE_UNIQUE)
         return 0;
     s->game.auto_check = auto_check;
+    while (s->game.board.selected < 80 && s->game.clues[s->game.board.selected])
+        s->game.board.selected++;
     s->credited = 0;
     return 1;
 }

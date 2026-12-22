@@ -422,6 +422,8 @@ class Storage(unittest.TestCase):
         self.assertFalse(self.lib.store_restart(c.byref(self.s), 0))
         self.assertEqual(bytes(self.s), before)
         self.assertTrue(self.lib.store_restart(c.byref(self.s), 1))
+        first = next(i for i in range(81) if not self.s.game.clues[i])
+        self.assertEqual(self.s.game.board.selected, first)
         self.assertFalse(self.s.game.hint_used)
         self.assertFalse(self.s.credited)
         self.finish(500)

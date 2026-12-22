@@ -4,8 +4,6 @@
 
 #define DIP(x) ((x) * IM_ONE)
 
-static im_fixed scaled(im_fixed x, im_fixed scale) { return (int64_t)x * scale / IM_ONE; }
-
 static char *put(char *s, const char *text) {
     while (*text)
         *s++ = *text++;

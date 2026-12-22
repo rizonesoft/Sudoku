@@ -726,6 +726,18 @@ Two menus hold all that is not the puzzle itself.
 
 **Corrected 2026-12-22:** The capture program sets the fixture's date, 17 December 2026, through the same function type the program uses to read the day; `src/main.c` gives it `im_clock_local_date`, and a live test with two other dates finds each on the entry and in the calendar. No date is written in production code.
 
+**Corrected 2026-12-22:** After the second plan review, gaps 1 and 3. The replacement of the file is the moment of a restart. Ended before it, the program finds the whole old session at the next start; ended after it, the whole new one, whatever the memory of the ended program held. `tests/storage/transactions.py` ends the program before the write, before and after the replacement and after the change in memory, and compares the file with each. It compares memory and disk one by one after a failed save, after Cancel and after a retry and a new start: clues, answer, seed, level, dates, settings, unknown fields, statistics and days in a row stay, a move that was not yet saved is still there after Cancel, and the puzzle can be credited again only as `store_restart` allows.
+
+**Corrected 2026-12-22:** After the second plan review, gap 2. A question that throws something away begins with its focus on Cancel, here and in §18, §19 and §21. Tab and Shift+Tab go round its two buttons, and only a key or press that begins on the question answers it: a repeat of a held Enter or Space, the release of the press that opened it and the second press of a double click answer nothing. The accent stays on Start, as the contract draws it.
+
+**Corrected 2026-12-22:** After the second plan review, gap 4. A hint that was asked for counts as begun, so Start again is offered after a hint alone. Cancel keeps that it was used, and a restart clears it.
+
+**Corrected 2026-12-22:** After the second plan review, gap 5. The day is read again at each drawing of an open menu or calendar and before a choice. A new date changes the entry and the last day that can be chosen; a choice made on the old one sends nothing and shows the new one. A clock that was set back moves the focus to the new today and takes the ring from a day after it. Without a date the entry is disabled and the calendar closes, and the entry works again when the date is back. `tests/menu_tests.c` changes the date within one open menu and one open calendar.
+
+**Corrected 2026-12-22:** After the second plan review, gap 6. After closing, the focus is back where it was, as design/SPEC.md "Controls" says, also after an entry is chosen and after Cancel. A menu opened by press or by its button's key gives it back to that button; one reached by Alt gives it to what had it before. After Alt the first Escape closes the menu and stays on the button, the second Escape or Alt leaves. A press outside gives it back the same way. The ring returns only when the keyboard closed the menu or the question.
+
+**Corrected 2026-12-22:** After the second plan review, gap 7. `tests/menu_tests.c` walks both menus with arrows, Home, End, first letters, Enter and Space, over disabled entries too, which send nothing; each choice sends one command. It switches menus with an entry lit, and compares the pixels of rows at rest, under the pointer, pressed, disabled and with the keyboard's ring.
+
 **Phase:** 2
 **Needs:** display-session, menus, dialog
 **Surface:** yes
@@ -740,11 +752,11 @@ Two menus hold all that is not the puzzle itself.
 1. Write `src/menus.c`. Done when: both states pass.
 2. Walk them by keyboard. Done when: the walk passes.
 
-- [ ] Build with an SDK that has flyouts and menus and the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned menus` and `python3 tools/sdk_ready.py --pinned dialog` exit 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Open the level menu with the reasoning of each, the day's puzzle and one's own in `src/menus.c`. Done when: the state Difficulty menu passes and pointer and keyboard can select an older date through the day's action. Cheaper substitute: a list of names.
-- [ ] Open More with all notes, colour, start again, statistics, help and settings. Done when: the state More menu passes and a test receives the name of each entry; what it opens is proved where that is built. Cheaper substitute: buttons in the row.
-- [ ] Start this puzzle again after a question. Done when: clues stay, all else is cleared and Cancel keeps it. Cheaper substitute: clearing at once.
-- [ ] Reach and close both by keyboard. Done when: Alt, arrows, Enter and Escape act as in Windows' own menus. Cheaper substitute: pointer only.
+- [x] Build with an SDK that has flyouts and menus and the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned menus` and `python3 tools/sdk_ready.py --pinned dialog` exit 0 and the build passes. Cheaper substitute: an unpinned copy.
+- [x] Open the level menu with the reasoning of each, the day's puzzle and one's own in `src/menus.c`. Done when: the state Difficulty menu passes and pointer and keyboard can select an older date through the day's action. Cheaper substitute: a list of names.
+- [x] Open More with all notes, colour, start again, statistics, help and settings. Done when: the state More menu passes and a test receives the name of each entry; what it opens is proved where that is built. Cheaper substitute: buttons in the row.
+- [x] Start this puzzle again after a question. Done when: clues stay, all else is cleared and Cancel keeps it. Cheaper substitute: clearing at once.
+- [x] Reach and close both by keyboard. Done when: Alt, arrows, Enter and Escape act as in Windows' own menus. Cheaper substitute: pointer only.
 - [ ] Commit: `window: level and More menus`
 
 **Test checkpoint:** `python3 tools/check_native.py "Difficulty menu" "More menu"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel. `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the new tests fail when their production change is reverted.

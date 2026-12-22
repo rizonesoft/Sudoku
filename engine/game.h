@@ -43,6 +43,8 @@ SolveStatus game_resume(Game *g, const uint8_t clues[81], unsigned hint_used);
 Move game_edit(Game *g, Action action, unsigned value, uint64_t now);
 void game_tick(Game *g, uint64_t now);
 void game_pause(Game *g, int pause, uint64_t now);
+/* Something has been entered, can be redone or was shown by a hint. */
+int game_begun(const Game *g);
 int game_clash(const Game *g, unsigned i);
 Check game_errors(const Game *g);
 Check game_check(Game *g);

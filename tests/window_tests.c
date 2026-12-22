@@ -240,6 +240,7 @@ int grid_tests(void);
 int key_tests(void);
 int play_tests(void);
 int message_tests(void);
+int menu_tests(void);
 int im_main(void) {
     if (!view_init(&v, &game))
         return 1;
@@ -559,5 +560,7 @@ int im_main(void) {
         keys = play_tests();
     if (!keys)
         keys = message_tests();
+    if (!keys)
+        keys = menu_tests();
     return keys ? keys : grid_tests();
 }

@@ -35,7 +35,7 @@ bool key_available(const View *v, Command c) {
     return !v->entering;
 }
 
-bool key_enabled(const View *v, Command c) { return !v->covered && !v->game->paused && key_available(v, c); }
+bool key_enabled(const View *v, Command c) { return !v->game->paused && key_available(v, c); }
 
 Element *element(View *v, int index) {
     return index < v->count ? &v->nodes[index] : &v->keys[index - v->count];

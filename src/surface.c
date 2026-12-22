@@ -57,3 +57,43 @@ bool surface_foreground(im_surface *dest, const Style *style, im_allocator alloc
     im_layer_destroy(&layers);
     return ok;
 }
+
+/* The share of a normal distribution below `x`, which counts in standard deviations. */
+static int64_t below(int64_t x) {
+    static const int32_t at[] = {32768, 36028, 39237, 42347, 45316, 48104, 50684, 53033, 55138, 56997, 58612,
+                                 59994, 61158, 62123, 62911, 63544, 64045, 64435, 64735, 64961, 65129, 65252,
+                                 65341, 65404, 65448, 65478, 65498, 65512, 65521, 65527, 65530, 65533, 65536};
+    int64_t a = x < 0 ? -x : x, i = a * 8 / IM_ONE, part = a * 8 % IM_ONE;
+    int64_t p = i > 31 ? IM_ONE : at[i] + (at[i + 1] - at[i]) * part / IM_ONE;
+    return x < 0 ? IM_ONE - p : p;
+}
+/* Its density over one pixel. */
+static int64_t near(int64_t x, im_fixed sigma) {
+    int64_t half = (int64_t)IM_ONE * IM_ONE / 2 / sigma;
+    return below(x + half) - below(x - half);
+}
+void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_fixed sigma, uint32_t argb) {
+    if (!s->layers || sigma < IM_ONE)
+        return;
+    box.top += drop;
+    box.bottom += drop;
+    int reach = 3 * sigma / IM_ONE + 1;
+    // A round corner lacks 0.2146 of its square, whose middle lies 0.2234 of the radius from both sides.
+    int64_t lack = (int64_t)radius * radius / IM_ONE * 14064 / IM_ONE;
+    im_fixed in = (im_fixed)((int64_t)radius * 14641 / IM_ONE);
+    for (int y = box.top / IM_ONE - reach; y < box.bottom / IM_ONE + reach; y++)
+        for (int x = box.left / IM_ONE - reach; x < box.right / IM_ONE + reach; x++) {
+            if (x < 0 || y < 0 || x >= s->width || y >= s->height)
+                continue;
+            int64_t cx = (int64_t)x * IM_ONE + IM_ONE / 2, cy = (int64_t)y * IM_ONE + IM_ONE / 2;
+#define FROM(c, edge) (((c) - (edge)) * IM_ONE / sigma)
+            int64_t across = below(FROM(cx, box.left)) - below(FROM(cx, box.right));
+            int64_t down = below(FROM(cy, box.top)) - below(FROM(cy, box.bottom));
+            int64_t sides = near(FROM(cx, box.left + in), sigma) + near(FROM(cx, box.right - in), sigma);
+            int64_t ends = near(FROM(cy, box.top + in), sigma) + near(FROM(cy, box.bottom - in), sigma);
+#undef FROM
+            int64_t cover = across * down / IM_ONE - sides * ends / IM_ONE * lack / IM_ONE;
+            if (cover > 0)
+                im_layer_blend_pixel(s->layers, x, y, argb, (uint32_t)cover);
+        }
+}

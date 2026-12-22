@@ -185,6 +185,54 @@ class Transactions(unittest.TestCase):
             self.assertEqual(self.call("open")[0][8], 1)
             self.assertEqual(self.call("undo")[1][8], 0)
 
+    def test_restart(self):
+        """The new file is the moment of a restart: all of the old session before it, all of the new one after it."""
+        self.call("save", 3)
+        self.finish(self.start("play"))
+        extra = b"XY" + bytes([3, 0]) + b"abc"
+        data = bytearray(self.path.read_bytes() + extra)
+        data[5] = 7
+        data[8:12] = len(data).to_bytes(4, "little")
+        data[12:16] = zlib.crc32(data[:12] + data[16:]).to_bytes(4, "little")
+        original = bytes(data)
+        restarted = set()
+        for fault in (3, 4, 5, 6, 9):  # flush, close, replace, cleanup, a full disk
+            for mode in ("restart", "restart-cancel"):
+                self.path.write_bytes(original)
+                p = self.start(mode, 1, fault)
+                self.assertEqual(self.read(p)[7:9], [1, 1])
+                failed = self.read(p)
+                # The program has a move that the file has not, and neither loses anything.
+                self.assertEqual(
+                    (failed[0], failed[3], failed[7:9]), (RETRY, 1, [1, 2]), fault
+                )
+                self.assertEqual(self.path.read_bytes(), original)
+                saved = self.finish(p)[0]
+                self.assertEqual(saved[:4], [WRITTEN, 0, 1, 0])
+                opened = self.call("open")[0]
+                left = [0, 0] if mode == "restart" else [1, 2]
+                self.assertEqual(
+                    (opened[0], opened[6:10]), (RESTORED, [3, *left, 3]), mode
+                )
+                kept = self.path.read_bytes()
+                self.assertTrue(kept.endswith(extra))
+                if mode == "restart":
+                    restarted.add(kept)
+        self.assertEqual(len(restarted), 1)
+        for stage in (1, 2, 3, 4):  # the program ends inside the save
+            self.path.write_bytes(original)
+            p = self.start("restart-crash", 1, stage)
+            self.read(p)
+            self.assertEqual(self.read(p)[17], stage)
+            self.stop(p)
+            self.assertEqual(
+                self.path.read_bytes(), max(restarted) if stage == 4 else original
+            )
+            opened = self.call("open")[0]
+            self.assertEqual(
+                (opened[0], opened[7:9]), (RESTORED, [0, 0] if stage == 4 else [1, 1])
+            )
+
     def test_play(self):
         p = self.start("play")
         self.assertEqual(self.read(p)[0], NEW)
@@ -492,7 +540,9 @@ class Transactions(unittest.TestCase):
 
         def paint(step, limit=15):
             self.assertTrue(
-                ui.SendMessageTimeoutW(hwnd, 0x100, ord("0") + step, 0, 2, 15000, None)
+                ui.SendMessageTimeoutW(
+                    hwnd, 0x100, ord("0") + step, 0, 2, limit * 1000, None
+                )
             )
             return self.line(app, limit)
 
@@ -562,6 +612,8 @@ class Transactions(unittest.TestCase):
         self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
         for _ in ("mouse", "touch", "pen", "keyboard", "everything else"):
             self.assertEqual(paint(11), b"messages ok\n")
+        for _ in range(4):  # mouse, touch, pen and keyboard
+            self.assertEqual(paint(21, 60), b"menus ok\n")
 
         def size():
             rect = w.RECT()

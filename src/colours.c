@@ -23,10 +23,14 @@ static const enum im_brush_id resources[] = {
     IM_BRUSH_DividerStrokeColorDefault,      IM_BRUSH_SurfaceStrokeColorFlyout,
     IM_BRUSH_SurfaceStrokeColorDefault,      IM_BRUSH_SmokeFillColorDefault};
 
+const uint32_t menu_shadow = 0x4d000000, dialog_shadow = 0x55000000;
+uint32_t opaque(uint32_t argb) { return argb | 0xff000000; }
+
 static enum im_color_slot contrast(Role role) {
     switch (role) {
     case CLASH_TEXT:
     case SELECTED_TEXT:
+    case SWITCH_KNOB:
         return IM_SLOT_COLOR_HIGHLIGHT_TEXT;
     case DISABLED:
         return IM_SLOT_COLOR_GRAY_TEXT;
@@ -81,12 +85,15 @@ void appearance(Style *s, const im_appearance *system, Preference preference) {
         s->colour[i] = light ? fixed[i].light : fixed[i].dark;
     for (int i = PRIMARY; i <= SMOKE; ++i)
         s->colour[i] = im_brush_over(&s->palette, resources[i - PRIMARY], 0, IM_ONE, IM_ONE);
+    if (!s->transparency) // nothing shows through where Windows is asked to show nothing through
+        s->colour[FLYOUT] |= 0xff000000;
     s->colour[ACTION_TOP] = 0xffffb267;
     s->colour[ACTION_BOTTOM] = 0xffff9a3d;
     s->colour[ACTION_TEXT] = 0xff231504;
     s->colour[ACTION_LIGHT] = 0x40ffffff;
     s->colour[ACTION_SHADE] = 0x2e000000;
     s->colour[SELECTED_TEXT] = light ? 0xffffffff : 0xff0d2636;
+    s->colour[SWITCH_KNOB] = light ? 0xffffffff : 0xff0b2733;
     s->colour[CLASH_FILL] = 0xffffb4b0;
     s->colour[CLASH_TEXT] = 0xff621110;
     s->colour[TINT_ORANGE] = 0x66ffa95c;

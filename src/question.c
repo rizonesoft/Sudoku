@@ -1,0 +1,282 @@
+/* A question over the page, with two answers. It is asked before something is lost, so the focus begins on
+   the answer that changes nothing. The SDK's content dialog owns the keys, the presses and
+   the focus. The rectangles and the drawing are those of the design. */
+#include "window.h"
+#include <paragraph.h>
+#include <impossible/text.h>
+#include <impossible/win_host.h>
+
+#define DIP(x) ((x) * IM_ONE)
+enum { WIDE = 360, PAD = 24 };
+
+bool question_shown(const View *v) { return v->question.open; }
+
+static im_dialog_response answer(im_content_dialog *d, im_dialog_event event, im_dialog_result result,
+                                 uint64_t token, void *ctx) {
+    (void)d;
+    (void)token;
+    Question *q = ctx;
+    if (event == IM_DIALOG_CLICK && result == IM_DIALOG_RESULT_PRIMARY) {
+        q->yes = true; // the program closes the question once it has done what was asked
+        return IM_DIALOG_CANCEL;
+    }
+    if (event == IM_DIALOG_CLOSED)
+        q->open = false;
+    return IM_DIALOG_ALLOW;
+}
+
+static im_fixed grown(const View *v, int size) {
+    return (im_fixed)((int64_t)DIP(size) * v->text_scale / 100);
+}
+/* Lay out or, with a surface, draw wrapped text. The height is in device pixels, or -1. */
+static im_fixed wrapped(const View *v, im_surface *s, const char *text, Face face, const TextStyle *style,
+                        im_rect b, uint32_t ink) {
+    size_t n = im_length(text);
+    im_para_run run = {.byte_end = (uint32_t)n,
+                       .font = &v->fonts.face[face],
+                       .font_size = scaled(grown(v, style->size), v->scale),
+                       .color = ink,
+                       .kerning = true};
+    im_para_style para = {.max_width = b.right - b.left,
+                          .line_height = scaled(grown(v, style->line_height), v->scale),
+                          .trim = IM_PARA_TRIM_NONE,
+                          .wrap = IM_PARA_WRAP};
+    im_paragraph p;
+    if (!im_paragraph_build(&p, v->allocator, text, n, &run, 1, &para))
+        return -1;
+    im_fixed height = p.height;
+    if (s && !im_paragraph_draw(s, v->allocator, &p, b.left, b.top))
+        height = -1;
+    im_paragraph_destroy(&p);
+    return height;
+}
+static bool place(View *v) {
+    Question *q = &v->question;
+    im_dialog_layout *l = &q->dialog.layout;
+    im_fixed width = DIP(WIDE), room = v->client_width - DIP(24), high = v->client_height - DIP(TITLE_HEIGHT);
+    if (width > room)
+        width = room;
+    im_rect line = {0, 0, scaled(width - DIP(2 * PAD), v->scale), 0};
+    im_fixed heights[3] = {0};
+    const char *texts[] = {q->title, q->text, q->warning};
+    for (int i = 0; i < 3; i++) {
+        im_fixed h = !texts[i] ? 0
+                               : wrapped(v, NULL, texts[i], i ? REGULAR : SEMIBOLD,
+                                         i ? &body : &dialog_heading, line, 0);
+        if (h < 0)
+            return false;
+        heights[i] = (im_fixed)((int64_t)h * IM_ONE / v->scale);
+    }
+    im_fixed button = grown(v, 20) + DIP(12);
+    im_fixed top =
+        DIP(PAD + 12 + PAD) + heights[0] + heights[1] + DIP(10) + (q->warning ? heights[2] + DIP(10) : 0);
+    im_fixed height = top + DIP(1 + 2 * PAD) + button;
+    im_dialog_measure measure = {.palette = v->palette,
+                                 .scale = v->scale,
+                                 .width = v->client_width,
+                                 .height = high,
+                                 .desired_width = width,
+                                 .button_height = DIP(32)};
+    if (!q->arranged || q->dialog.measured.scale != v->scale) {
+        if (!im_content_dialog_arrange(&q->dialog, &measure))
+            return false;
+        q->arranged = true;
+    }
+    im_fixed x = (v->client_width - width) / 2, y = (high - height) / 2;
+    if (y < 0)
+        y = 0;
+    l->bounds = (im_rect){x, y, x + width, y + height};
+    l->title = (im_rect){x + DIP(PAD), y + DIP(PAD), x + width - DIP(PAD), y + DIP(PAD) + heights[0]};
+    l->content = (im_rect){l->title.left, l->title.bottom + DIP(12), l->title.right, y + top - DIP(PAD)};
+    l->commands = (im_rect){x, y + top, x + width, y + height};
+    im_fixed half = (width - DIP(2 * PAD + 8)) / 2, by = y + top + DIP(1 + PAD);
+    l->buttons[IM_DIALOG_PRIMARY] = (im_rect){x + DIP(PAD), by, x + DIP(PAD) + half, by + button};
+    l->buttons[IM_DIALOG_CLOSE] =
+        (im_rect){x + width - DIP(PAD) - half, by, x + width - DIP(PAD), by + button};
+    q->text_height = heights[1];
+    return true;
+}
+
+bool question_open(View *v, Command sends, const char *title, const char *text) {
+    Question *q = &v->question;
+    if (q->open)
+        return true;
+    cancel_press(v);
+    v->hover = NONE;
+    v->hovered_cell = -1;
+    q->sends = sends;
+    q->title = title;
+    q->text = text;
+    q->warning = NULL;
+    q->yes = q->arranged = q->touched = false;
+    q->keyboard = v->keyboard;
+    im_content_dialog_init(&q->dialog);
+    im_dialog_options options = {.title = title,
+                                 .content = text,
+                                 .accessible_name = title,
+                                 .buttons = {{.label = "Start"}, {0}, {.label = "Cancel"}},
+                                 .reduced_motion = true,
+                                 .default_button = IM_DIALOG_DEFAULT_CLOSE,
+                                 .notify = answer,
+                                 .ctx = q};
+    if (im_content_dialog_show(&q->dialog, &q->window, &options) != IM_DIALOG_OK)
+        return false;
+    q->open = true;
+    return true;
+}
+void question_warn(View *v, const char *warning) { v->question.warning = warning; }
+/* The focus was never taken from where it was. Its ring is there for the keyboard only. */
+static void closed(View *v) {
+    v->keyboard = v->question.keyboard;
+    v->grid_keyboard = v->keyboard && !v->focus;
+}
+void question_close(View *v) {
+    if (!v->question.open)
+        return;
+    im_content_dialog_hide(&v->question.dialog);
+    closed(v);
+}
+/* An open question takes every key and press. */
+bool question_event(View *v, const im_event *e, Command *out) {
+    Question *q = &v->question;
+    *out = NONE;
+    if (!q->open)
+        return false;
+    im_input_event in;
+    if (!im_win_event_to_menu_input(e, &in))
+        return e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP;
+    bool key = in.kind == IM_INPUT_KEY_DOWN || in.kind == IM_INPUT_KEY_UP || in.kind == IM_INPUT_TEXT;
+    if (key && (e->mods & IM_MOD_ALT))
+        return false;
+    if (in.kind == IM_INPUT_KEY_DOWN)
+        q->keyboard = true;
+    if (in.kind == IM_INPUT_POINTER_DOWN) {
+        if (e->is_double_click && !q->touched) // the first click was for what opened the question
+            return true;
+        q->touched = true;
+        q->keyboard = false;
+    }
+    in.dev_y -= scaled(DIP(TITLE_HEIGHT), v->scale);
+    // A key that is held since before the question, or since a start that failed, answers nothing.
+    if (!(in.kind == IM_INPUT_KEY_DOWN && (in.key == 13 || in.key == 32) && e->key_repeat))
+        im_content_dialog_input(&q->dialog, &in, false);
+    if (q->yes) {
+        q->yes = false;
+        *out = q->sends;
+    }
+    if (!q->open) {
+        *out = QUESTION_CLOSED;
+        closed(v);
+    }
+    return key || in.kind <= IM_INPUT_POINTER_WHEEL || in.kind == IM_INPUT_POINTER_LEAVE ||
+           in.kind == IM_INPUT_SECONDARY_DOWN || in.kind == IM_INPUT_SECONDARY_UP;
+}
+
+/* The parts of the question as the design names them. */
+int question_elements(const View *v, Element *out) {
+    const Question *q = &v->question;
+    if (!q->open)
+        return 0;
+    const im_dialog_layout *l = &q->dialog.layout;
+    im_fixed down = DIP(TITLE_HEIGHT);
+#define AT(r)                                                                                                \
+    {                                                                                                        \
+        (r).left, (r).top + down, (r).right, (r).bottom + down                                               \
+    }
+    int n = 0;
+    out[n++] = (Element){
+        .name = "smoke", .ink = PRIMARY, .box = {0, down, v->client_width, v->client_height}, .fill = SMOKE};
+    out[n++] = (Element){.name = "dlg", .ink = PRIMARY, .box = AT(l->bounds), .radius = 8, .fill = BASE};
+    im_rect top = AT(l->bounds);
+    top.bottom = l->commands.top + down;
+    out[n++] = (Element){.name = "top", .ink = PRIMARY, .box = top, .fill = DIALOG_TOP};
+    out[n++] = (Element){.name = q->title,
+                         .ink = PRIMARY,
+                         .box = AT(l->title),
+                         .size = 20,
+                         .face = SEMIBOLD,
+                         .fill = ROLE_COUNT};
+    im_rect text = AT(l->content);
+    im_rect warning = text;
+    text.bottom = text.top + q->text_height;
+    warning.top = text.bottom + DIP(10);
+    out[n++] = (Element){
+        .name = q->text, .ink = PRIMARY, .box = text, .size = 14, .fill = ROLE_COUNT, .face = REGULAR};
+    if (q->warning)
+        out[n++] = (Element){
+            .name = q->warning, .ink = WARN, .box = warning, .size = 14, .fill = ROLE_COUNT, .face = REGULAR};
+    out[n++] = (Element){.name = "Start",
+                         .box = AT(l->buttons[IM_DIALOG_PRIMARY]),
+                         .size = 14,
+                         .radius = 4,
+                         .face = SEMIBOLD,
+                         .ink = ACTION_TEXT,
+                         .fill = ACTION_TOP,
+                         .button = SAY_NEXT};
+    out[n++] = (Element){.name = "Cancel",
+                         .ink = PRIMARY,
+                         .box = AT(l->buttons[IM_DIALOG_CLOSE]),
+                         .size = 14,
+                         .radius = 4,
+                         .face = REGULAR,
+                         .fill = CONTROL,
+                         .button = SAY_CLOSE};
+#undef AT
+    return n;
+}
+bool question_draw(View *v, im_surface *s, const Style *style) {
+    Question *q = &v->question;
+    if (!q->open)
+        return true;
+    if (!place(v))
+        return false;
+    Element parts[QUESTION_NODES];
+    int n = question_elements(v, parts);
+    im_rect box = device_box(parts[1].box, s->scale);
+    im_fixed r = 8 * s->scale, edge = rounded(s->scale) < IM_ONE ? IM_ONE : rounded(s->scale);
+    im_radii all = {r, r, r, r}, upper = {r, r, 0, 0}, outer = {r + edge, r + edge, r + edge, r + edge};
+    im_fill_argb(s, device_box(parts[0].box, s->scale), (im_radii){0}, style->colour[SMOKE]);
+    if (style->palette.theme != IM_CONTRAST)
+        shadow_draw(s, box, r, 32 * s->scale, 32 * s->scale, dialog_shadow);
+    im_fill_argb(s, (im_rect){box.left - edge, box.top - edge, box.right + edge, box.bottom + edge}, outer,
+                 style->colour[SURFACE_STROKE]);
+    im_fill_argb(s, box, all, style->colour[BASE]);
+    im_fill_argb(s, device_box(parts[2].box, s->scale), upper, style->colour[DIALOG_TOP]);
+    im_rect line = device_box(parts[2].box, s->scale);
+    line.top = line.bottom;
+    line.bottom += edge;
+    im_fill_argb(s, line, (im_radii){0}, style->colour[CARD_STROKE]);
+    for (int i = 3; i < n; i++) {
+        const Element *e = &parts[i];
+        im_rect b = device_box(e->box, s->scale);
+        if (!e->button) {
+            if (wrapped(v, s, e->name, e->face, e->size == 20 ? &dialog_heading : &body, b,
+                        style->colour[e->ink]) < 0)
+                return false;
+            continue;
+        }
+        im_dialog_button which = e->button == SAY_NEXT ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE;
+        const im_content_dialog *d = &q->dialog;
+        bool held = (d->captured && d->pressed == which && d->hover == which) ||
+                    (d->space_pressed && d->focus == which);
+        message_button(s, style, e, b, held ? IM_PRESSED : d->hover == which ? IM_HOVER : IM_REST);
+        im_fixed w = 0;
+        for (const char *p = e->name; *p; p += utf8_length(p))
+            w += text_step(&v->fonts.face[e->face], p, grown(v, e->size), false);
+        Element word = *e;
+        word.box.left = (e->box.left + e->box.right - w) / 2;
+        if (!element_text(v, s, &word, grown(v, e->size), style->colour[e->ink]))
+            return false;
+        if (q->keyboard && v->active && d->focus == which) {
+            im_node focus = {.kind = IM_ELEM_BUTTON,
+                             .absolute_rect = e->box,
+                             .use_system_focus_visuals = true,
+                             .focus_state = IM_FOCUS_KEYBOARD,
+                             .focus_visual_margin = {-DIP(3), -DIP(3), -DIP(3), -DIP(3)},
+                             .focus_visual_primary_thickness = {DIP(2), DIP(2), DIP(2), DIP(2)}};
+            if (!im_input_draw_focus_visual(s, &focus))
+                return false;
+        }
+    }
+    return true;
+}

@@ -46,6 +46,7 @@ typedef enum {
     ACTION_LIGHT,
     ACTION_SHADE,
     SELECTED_TEXT,
+    SWITCH_KNOB, /* on a switch that is on, and on today in the calendar */
     CLASH_FILL,
     CLASH_TEXT,
     TINT_ORANGE,
@@ -78,6 +79,12 @@ typedef struct {
 extern const TextStyle body, small, heading, dialog_heading;
 bool typeface_init(Typeface *fonts);
 im_fixed advance(const im_font *font, uint32_t codepoint, im_fixed size, bool tabular);
+
+extern const uint32_t menu_shadow, dialog_shadow;
+uint32_t opaque(uint32_t argb);
+
+/* The CSS shadow of a rounded box in device pixels: moved down by `drop` and blurred to `sigma`. */
+void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_fixed sigma, uint32_t argb);
 
 /* Draw SDK controls in a premultiplied layer above the surface. */
 bool surface_foreground(im_surface *dest, const Style *style, im_allocator alloc,

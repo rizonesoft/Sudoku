@@ -156,6 +156,55 @@ int im_main(void) {
         report(SAVE_WRITTEN);
         return 0;
     }
+    if (im_equal(mode, "restart") || im_equal(mode, "restart-cancel") || im_equal(mode, "restart-crash")) {
+        static Save before;
+        Game *live = &file.current.game;
+        file.current.credited = true;           // as after a puzzle that was solved and opened again by Undo
+        if (!im_equal(mode, "restart-crash")) { // a move that the file does not have
+            im_file_test_fail_next(fault, 0);
+            if (save_edit_at(&file, live->board.selected, COLOUR, 0, 20, (Date){0}) != CHANGED || !file.dirty)
+                return 20;
+        }
+        before = file.current;
+        im_file_tx_stage boundary = (im_file_tx_stage)fault;
+        if (im_equal(mode, "restart-crash"))
+            im_file_test_set_observer(interrupt_at, &boundary);
+        else
+            im_file_test_fail_next(fault, 0);
+        report(save_restart(&file));
+        if (memcmp(&before, &file.current, sizeof before))
+            return 17; // the old session stands until the file has the new one
+        if (!resume())
+            return 18;
+        if (im_equal(mode, "restart-cancel")) { // Cancel, and then the program saves as it always does
+            if (!file.dirty)
+                return 21;
+            report(save_publish(&file));
+            return memcmp(&before.game, &file.current.game, sizeof before.game) ? 22 : 0;
+        }
+        SaveResult result = save_restart(&file);
+        const Game *g = &file.current.game;
+        unsigned first = 0;
+        while (g->clues[first])
+            first++;
+        if (g->board.selected != first || memcmp(g->board.grid, before.game.clues, 81) ||
+            memcmp(g->clues, before.game.clues, 81) || memcmp(g->answer, before.game.answer, 81) || g->used ||
+            g->elapsed || file.current.level != before.level || file.current.origin != before.origin ||
+            memcmp(&file.current.prefs, &before.prefs, sizeof before.prefs) ||
+            memcmp(file.current.stats, before.stats, sizeof before.stats) ||
+            memcmp(&file.current.streak, &before.streak, sizeof before.streak) ||
+            memcmp(&file.current.opened, &before.opened, sizeof before.opened) ||
+            memcmp(&file.current.selected, &before.selected, sizeof before.selected) ||
+            file.current.seed != before.seed || file.current.credited || g->hint_used || g->board.solved ||
+            g->auto_check != before.game.auto_check || file.current.extra_size != before.extra_size ||
+            memcmp(file.current.extra, before.extra, before.extra_size))
+            return 19;
+        for (int i = 0; i < 81; i++)
+            if (g->board.notes[i] || g->board.colour[i] || g->board.excluded[i])
+                return 23;
+        report(result);
+        return 0;
+    }
     if (im_equal(mode, "undo")) {
         if (save_edit(&file, UNDO, 0, 20, (Date){0}) != CHANGED)
             return 7;

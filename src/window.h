@@ -1,6 +1,7 @@
 #pragma once
 #include "hint.h"
 #include "grid.h"
+#include "menus.h"
 #include <button.h>
 #include <controls/title_bar.h>
 #include <controls/tooltip.h>
@@ -29,7 +30,16 @@ typedef enum {
     SAY_NEXT,
     SAY_STATISTICS,
     SAY_NEW,
-    PICK_STATISTICS
+    PICK_LEVEL, /* what a menu sends, some with a value in the view */
+    PICK_DAY,
+    PICK_OWN,
+    FILL_CELLS,
+    START_AGAIN,
+    PICK_STATISTICS,
+    PICK_HELP,
+    PICK_SETTINGS,
+    MENU_FAILED,
+    QUESTION_CLOSED
 } Command;
 typedef struct {
     const char *name;
@@ -65,7 +75,7 @@ typedef struct View {
     Element nodes[19], keys[39];
     int key_count;
     char digits_text[9][2], remaining[9][7];
-    bool hide_counts, double_click, held, covered;
+    bool hide_counts, double_click, held;
     uint32_t down_ms;
     im_gesture_recognizer taps;
     Command last_tap;
@@ -90,6 +100,13 @@ typedef struct View {
     im_tooltip_service tips;
     im_tooltip tip;
     Command tip_owner;
+    im_palette palette;
+    im_fixed client_width, client_height; /* of the window as last drawn, in 16.16 DIPs */
+    Menus menus;
+    Calendar calendar;
+    Question question;
+    int picked_level;
+    Date day, picked_day; /* the day of the puzzle shown, if it is one of the day */
 } View;
 enum { ICON_SIZE = 64, TITLE_HEIGHT = 32 };
 #define NO_BEST UINT64_MAX
@@ -140,4 +157,40 @@ im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right);
 bool message_draw(View *v, im_surface *s, const Style *style);
 void message_button(im_surface *s, const Style *style, const Element *e, im_rect b, im_button_state state);
 void key_contact(View *v, const im_event *e, bool down);
+
+/* The bytes of the letter at `p`, and a length or box in device pixels. */
+size_t utf8_length(const char *p);
+im_fixed scaled(im_fixed x, im_fixed scale);
+im_fixed rounded(im_fixed n);
 im_fixed text_foot(const im_font *font, im_fixed size, im_fixed top, im_fixed bottom);
+im_rect device_box(im_rect r, im_fixed scale);
+bool element_text(const View *v, im_surface *s, const Element *e, im_fixed size, uint32_t ink);
+
+/* False when the menu cannot be opened, which leaves the page as it was. */
+bool menu_open(View *v, Command owner, bool touch, bool keyboard);
+void menu_close(View *v);
+void menu_leave(View *v, bool keyboard);
+void menu_refresh(View *v);
+bool menu_shown(const View *v);
+bool menu_event(View *v, const im_event *e, Command *out);
+uint32_t menu_frame(const View *v);
+int menu_elements(const View *v, Element *out);
+bool menu_draw(View *v, im_surface *s, const Style *style);
+void flyout_draw(im_surface *s, const Style *style, im_rect box);
+/* Every event of the window. False leaves it to Windows. The command is for the program. */
+bool window_event(View *v, const im_event *e, Command *out);
+bool calendar_open(View *v);
+void calendar_close(View *v);
+void calendar_refresh(View *v);
+Command calendar_pointer(View *v, const im_event *e, const im_input_event *in);
+Command calendar_keys(View *v, const im_input_event *in);
+bool calendar_draw(View *v, im_surface *s, const Style *style);
+/* A question with Start, which sends its command and leaves it open, and Cancel, which sends QUESTION_CLOSED.
+ */
+bool question_open(View *v, Command sends, const char *title, const char *text);
+void question_warn(View *v, const char *warning);
+void question_close(View *v);
+bool question_shown(const View *v);
+bool question_event(View *v, const im_event *e, Command *out);
+int question_elements(const View *v, Element *out);
+bool question_draw(View *v, im_surface *s, const Style *style);

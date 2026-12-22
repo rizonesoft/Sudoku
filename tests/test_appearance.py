@@ -70,6 +70,7 @@ class Appearance(unittest.TestCase):
                 [
                     *expected,
                     selected,
+                    argb(("0b2733", "ffffff")[i]),
                     *grid,
                     argb(("2d3948", "cfdce8")[i]),
                     argb(("ffffff17", "0b25400d")[i]),

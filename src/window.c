@@ -49,12 +49,19 @@ static int labels(View *v) {
     return full;
 }
 
+size_t utf8_length(const char *p) {
+    uint32_t c;
+    return im_utf8_decode(p, im_length(p), &c);
+}
 im_fixed text_step(const im_font *font, const char *p, im_fixed size, bool tabular) {
-    im_fixed dx = advance(font, *p, size, tabular);
-    if (p[1])
+    uint32_t c, next;
+    p += im_utf8_decode(p, im_length(p), &c);
+    im_fixed dx = advance(font, c, size, tabular);
+    if (*p) {
+        im_utf8_decode(p, im_length(p), &next);
         dx += im_font_scale_units(
-            font, im_font_kerning(font, im_font_glyph_index(font, p[0]), im_font_glyph_index(font, p[1])),
-            size);
+            font, im_font_kerning(font, im_font_glyph_index(font, c), im_font_glyph_index(font, next)), size);
+    }
     return dx;
 }
 im_fixed text_width(View *v, const char *s, Face face, int size) {
@@ -169,6 +176,8 @@ bool view_init(View *v, Game *game) {
                 .clashes = true,
                 .same = true,
                 .text_scale = 100,
+                .client_width = PX(450),
+                .client_height = PX(656),
                 .peers = true};
     if (!typeface_init(&v->fonts))
         return false;
@@ -324,6 +333,9 @@ uint32_t next_frame(const View *v) {
         tip = 16;
     if (v->native_unknown && (!tip || tip > 100))
         tip = 100;
+    uint32_t menu = menu_frame(v);
+    if (menu && (!tip || menu < tip))
+        tip = menu;
     return tip && (!delay || tip < delay) ? tip : delay;
 }
 
@@ -505,8 +517,20 @@ uint32_t *window_icon(void) {
     return (uint32_t *)image.pixels;
 }
 
-static im_fixed scaled(im_fixed x, im_fixed scale) { return (int64_t)x * scale / IM_ONE; }
-static im_fixed snap(im_fixed n) { return (n + IM_ONE / 2) / IM_ONE * IM_ONE; }
+im_fixed scaled(im_fixed x, im_fixed scale) { return (int64_t)x * scale / IM_ONE; }
+im_fixed rounded(im_fixed n) { return (n + IM_ONE / 2) / IM_ONE * IM_ONE; }
+im_rect device_box(im_rect r, im_fixed scale) {
+    return (im_rect){rounded(scaled(r.left, scale)), rounded(scaled(r.top, scale)),
+                     rounded(scaled(r.right, scale)), rounded(scaled(r.bottom, scale))};
+}
+/* The foot of a line of text in the middle of a box, on a whole pixel, with the letters' height and depth in
+   whole pixels as in the design. */
+im_fixed text_foot(const im_font *font, im_fixed size, im_fixed top, im_fixed bottom) {
+    im_font_metrics metrics = im_font_get_metrics(font);
+    im_fixed up = rounded(im_font_scale_units(font, metrics.ascent, size));
+    im_fixed low = rounded(im_font_scale_units(font, -metrics.descent, size));
+    return rounded(top) + ((bottom - top + up - low) / (2 * IM_ONE)) * IM_ONE;
+}
 static bool label(View *v, im_surface *surface, Element *e, im_rect b, uint32_t ink) {
     const im_font *font = &v->fonts.face[e->face];
     im_fixed size = e->digit_size ? scaled(e->digit_size, v->scale) : e->size * v->scale;
@@ -554,12 +578,13 @@ void plain_button(im_surface *s, const Style *style, im_rect b, im_button_state 
                                    .argb = inset_brush(style->colour[CONTROL], style->colour[STROKE])};
     im_node button = {.kind = IM_ELEM_BUTTON, .res_overrides = &border, .res_override_count = 1};
     im_draw_button_for_node(s, &button, &s->palette, b, IM_BUTTON, state);
-    im_fixed r = 4 * s->scale, unit = s->scale < IM_ONE ? IM_ONE : snap(s->scale);
+    im_fixed r = 4 * s->scale, unit = s->scale < IM_ONE ? IM_ONE : rounded(s->scale);
     im_stroke_edges_argb(s, b, (im_radii){r, r, r, r}, 0, 0, 0, unit, style->colour[STROKE_SECONDARY]);
 }
 
 static bool draw(im_surface *s, const Style *style, void *context) {
     View *v = context;
+    bool covered = menu_shown(v) || v->calendar.open || question_shown(v); // the focus is in there
     if (!im_title_bar_draw(&v->caption, s))
         return false;
     for (int i = 0; i < v->count + v->key_count; i++) {
@@ -579,7 +604,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                 ink = style->colour[ACTION_TEXT];
         }
         if (e->icon || e->fill != ROLE_COUNT)
-            b = (im_rect){snap(b.left), snap(b.top), snap(b.right), snap(b.bottom)};
+            b = (im_rect){rounded(b.left), rounded(b.top), rounded(b.right), rounded(b.bottom)};
         if (e->button) {
             Command c = e->button;
             im_button_state state = !enabled(v, c)  ? IM_DISABLED
@@ -594,7 +619,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                 plain_button(s, style, b, state);
             else
                 im_draw_button(s, b, IM_BUTTON_SUBTLE, state);
-            if (v->active && !v->focus_lost && v->focus == c && v->keyboard) {
+            if (v->active && !v->focus_lost && v->focus == c && v->keyboard && !covered) {
                 im_node focus = {.kind = IM_ELEM_BUTTON,
                                  .absolute_rect = r,
                                  .use_system_focus_visuals = true,
@@ -625,7 +650,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
         if ((e->size || e->digit_size) && !e->wrapped && !label(v, s, e, text_box, ink))
             return false;
     }
-    if (!message_draw(v, s, style))
+    if (!message_draw(v, s, style) || !menu_draw(v, s, style) || !question_draw(v, s, style))
         return false;
     if (v->tip.is_open) {
         im_tooltip_set_allocator(&v->tip, alloc);
@@ -638,8 +663,12 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
     if (v->pressed >= TOOL_UNDO && (!active || v->scale != dest->scale))
         cancel_press(v);
     hold_step(v);
+    menu_refresh(v);
     layout(v);
     v->scale = dest->scale;
+    v->palette = style->palette;
+    v->client_width = (im_fixed)((int64_t)dest->width * IM_ONE * IM_ONE / dest->scale);
+    v->client_height = (im_fixed)((int64_t)dest->height * IM_ONE * IM_ONE / dest->scale);
     v->active = active;
     if (!active || !enabled(v, v->tip_owner))
         dismiss(v);
@@ -653,12 +682,4 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
             return false;
     }
     return surface_foreground(dest, style, alloc, draw, v);
-}
-/* The foot of a line of text in the middle of a box, on a whole pixel, with the letters' height and depth in
-   whole pixels as in the design. */
-im_fixed text_foot(const im_font *font, im_fixed size, im_fixed top, im_fixed bottom) {
-    im_font_metrics metrics = im_font_get_metrics(font);
-    im_fixed up = snap(im_font_scale_units(font, metrics.ascent, size));
-    im_fixed low = snap(im_font_scale_units(font, -metrics.descent, size));
-    return snap(top) + ((bottom - top + up - low) / (2 * IM_ONE)) * IM_ONE;
 }

@@ -181,6 +181,25 @@ SaveResult save_publish(SaveFile *f) {
     }
     return run(f, 0);
 }
+SaveResult save_restart(SaveFile *f) {
+    if (!f || !f->ready)
+        return SAVE_BAD_STATE;
+    SaveFile *next = im_alloc(sizeof *next);
+    if (!next) {
+        f->error = IM_NO_MEMORY;
+        return SAVE_RETRY;
+    }
+    *next = *f;
+    SaveResult result = store_restart(&next->current, 1) ? save_publish(next) : SAVE_BAD_STATE;
+    if (result == SAVE_WRITTEN || result == SAVE_QUARANTINED)
+        *f = *next;
+    else {
+        f->error = next->error;
+        f->notices = next->notices; // a damaged file was set aside all the same
+    }
+    im_free(next);
+    return result;
+}
 bool save_take_notice(SaveFile *f) {
     if (!f || !f->notices)
         return false;

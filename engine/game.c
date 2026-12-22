@@ -269,3 +269,13 @@ int game_transition(const Game *g, const Position *a, const Position *b) {
             return 0;
     return 1;
 }
+
+int game_begun(const Game *g) {
+    const Position *p = &g->board;
+    if (g->used || g->hint_used || p->solved)
+        return 1;
+    for (int i = 0; i < 81; i++)
+        if (p->notes[i] || p->colour[i] || p->excluded[i] || p->grid[i] != g->clues[i])
+            return 1;
+    return 0;
+}

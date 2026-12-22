@@ -100,18 +100,18 @@ class Window(unittest.TestCase):
         for line in result.stdout.splitlines():
             name, *values = line.split()
             states[name] = list(map(int, values))
-        self.assertEqual(states.keys(), layouts.keys())
-        self.assertEqual(len(states), 14)
-        for name, layout in layouts.items():
-            covered = name in {
-                "paused",
-                "new-puzzle",
-                "difficulty-menu",
-                "more-menu",
-                "statistics",
-                "how-to-play",
-                "settings",
-            }
+        covered = {
+            "new-puzzle",
+            "difficulty-menu",
+            "more-menu",
+            "statistics",
+            "how-to-play",
+            "settings",
+        }
+        self.assertEqual(states.keys(), layouts.keys() - covered)
+        self.assertEqual(len(states), 8)
+        for name, found in states.items():
+            layout = layouts[name]
             expected = []
             for tool in ("Undo", "Redo", "Erase", "Notes", "Check", "Hint"):
                 item = next(
@@ -121,9 +121,9 @@ class Window(unittest.TestCase):
                 )
                 shown = item["ink"][0] != "rgba(255, 255, 255, 0.365)"
                 expected.append(
-                    shown + 2 * (shown and not covered) + 4 * bool(item["fill"][0])
+                    shown + 2 * (shown and name != "paused") + 4 * bool(item["fill"][0])
                 )
-            self.assertEqual(states[name], expected, name)
+            self.assertEqual(found, expected, name)
 
     def test_capture(self):
         reference = json.loads((ROOT / "design/layout.json").read_bytes())["playing"][

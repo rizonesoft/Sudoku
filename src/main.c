@@ -71,12 +71,17 @@ static void tick(im_window *win) {
         display_failure(win);
     }
 }
-static Date credit_date(void) {
+static bool today(Date *day) {
     im_local_date local;
-    if (file.current.origin == DAILY_PUZZLE && !file.current.credited &&
-        im_clock_local_date(&local) == IM_STATUS_OK)
-        return (Date){local.year, local.month, local.day};
-    return (Date){0};
+    if (im_clock_local_date(&local) != IM_STATUS_OK)
+        return false;
+    *day = (Date){local.year, local.month, local.day};
+    return true;
+}
+static Date credit_date(void) {
+    Date day;
+    bool due = file.current.origin == DAILY_PUZZLE && !file.current.credited;
+    return due && today(&day) ? day : (Date){0};
 }
 
 static uint64_t best(void) {
@@ -174,6 +179,43 @@ static void key_action(Command command) {
     layout(&view);
 }
 
+/* What the menus send. The levels, the day and the dialogs are received and do nothing yet. */
+static void menu_action(im_window *win, Command command) {
+    static bool running; // the clock went on before the question
+    Game *g = view.game;
+    view.feedback = command;
+    if (command == MENU_FAILED)
+        display_failure(win);
+    else if (command == FILL_CELLS) {
+        view.move = save_edit(&file, FILL, 0, now(), credit_date());
+        if (view.move != UNCHANGED)
+            message_clear(&view);
+        message_move(&view);
+    } else if (command == START_AGAIN && !question_shown(&view)) {
+        game_tick(g, now());
+        running = g->started;
+        g->started = 0;
+        if (!question_open(&view, START_AGAIN, "Start this puzzle again?",
+                           "This clears your entries, notes and time."))
+            display_failure(win);
+    } else if (command == START_AGAIN) {
+        SaveResult result = save_restart(&file);
+        if (result != SAVE_WRITTEN && result != SAVE_QUARANTINED)
+            question_warn(&view, "This could not be saved. Try again.");
+        else {
+            running = false;
+            question_close(&view);
+            message_clear(&view);
+            view.lock = 0;
+            view.notes = false;
+        }
+    } else if (command == QUESTION_CLOSED) {
+        g->started = running;
+        g->last = now();
+    }
+    layout(&view);
+}
+
 static void follow(im_window *win) {
     if (view.height == fitted)
         too_tall = 0; // the next message may come on another screen
@@ -191,24 +233,30 @@ static void follow(im_window *win) {
         display_failure(win);
 }
 
+/* What the pointer is over in a menu, the calendar or a question. */
+static int shown_hover(void) {
+    return question_shown(&view) ? view.question.dialog.hover * 2 + view.question.dialog.captured
+           : menu_shown(&view)   ? (int)view.menus.menu.hover * 1024 + view.menus.menu.offset / IM_ONE
+           : view.calendar.open  ? view.calendar.hover
+                                 : -2;
+}
 static bool event(im_window *win, const im_event *e) {
     if (e->kind == IM_KEY_DOWN && (e->mods & IM_MOD_ALT) && e->key == 0x73) { // Alt+F4
         if (!e->key_repeat && request_close(win) && !im_window_close(win))
             failed = true;
         return true;
     }
-    if ((e->kind == IM_KEY_DOWN || (e->kind == IM_KEY_UP && e->key != view.key)) && (e->mods & IM_MOD_ALT))
-        return false;
-    if (e->kind == IM_TEXT_INPUT)
-        return false; // no text is typed here, and Windows opens its menu for the one of Alt+Space
     int old_cell = view.hovered_cell;
     Command old_hover = view.hover, old_press = view.pressed;
     bool pending = view.tip.is_pending, open = view.tip.is_open;
     view.now_ms = (uint32_t)now();
-    Command command = handle(&view, e);
+    int open_hover = shown_hover();
+    Command command;
+    if (!window_event(&view, e, &command))
+        return false;
     if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE)
-        return old_press != view.pressed || old_cell != view.hovered_cell || old_hover != view.hover ||
-               pending != view.tip.is_pending || open != view.tip.is_open;
+        return open_hover != shown_hover() || old_press != view.pressed || old_cell != view.hovered_cell ||
+               old_hover != view.hover || pending != view.tip.is_pending || open != view.tip.is_open;
     // Where the window stands now there may be room for the message.
     if (e->kind == IM_WINDOW_MOVED || e->kind == IM_DPI_CHANGED || e->kind == IM_DISPLAYS_CHANGED)
         too_tall = 0;
@@ -217,10 +265,10 @@ static bool event(im_window *win, const im_event *e) {
         command = NEW_GAME;
     if (command == SAY_STATISTICS)
         command = PICK_STATISTICS;
-    if (command == NEW_GAME || command == PICK_STATISTICS)
-        view.feedback = command; // what they open is not built yet
-    else if (command == PAUSE)
+    if (command == PAUSE)
         game_pause(view.game, !view.game->paused, now());
+    else if (command >= PICK_LEVEL || command == NEW_GAME)
+        menu_action(win, command);
     else if (command >= TOOL_UNDO)
         key_action(command);
     follow(win);
@@ -266,6 +314,9 @@ int im_main(void) {
     view.title = file.current.origin == DAILY_PUZZLE ? LEVELS
                  : file.current.origin == OWN_PUZZLE ? LEVELS + 1
                                                      : file.current.level;
+    view.menus.today = today;
+    if (file.current.origin == DAILY_PUZZLE)
+        view.day = file.current.selected;
     begin();
     view.peers = file.current.prefs.peers;
     view.same = file.current.prefs.same;
