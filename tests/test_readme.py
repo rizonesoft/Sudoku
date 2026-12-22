@@ -1,5 +1,6 @@
 """Hold the README and the guides against the program, the roadmap and each other. Nothing here needs a network."""
 
+import hashlib
 import itertools
 import json
 import os
@@ -482,6 +483,23 @@ class Pictures(unittest.TestCase):
         )
         without = re.sub(r"<picture>.*?</picture>", "", text, flags=re.DOTALL)
         self.assertEqual(theme_faults(without, SHOWS["README.md"]), ["hint", "playing"])
+        self.assertEqual(theme_faults(text, {"banner"}), [])
+        self.assertEqual(
+            theme_faults(text.replace("banner-dark", "banner-light"), {"banner"}),
+            ["banner"],
+        )
+        sums = re.findall(
+            r"^\| `([\w-]+\.png)` \| `(\w{64})` \|$",
+            guide("identity/README.md"),
+            re.MULTILINE,
+        )
+        self.assertEqual(
+            {name for name, _ in sums},
+            {"banner-light.png", "banner-dark.png", "social-preview.png"},
+        )
+        for name, wanted in sums:
+            data = (ROOT / "identity" / name).read_bytes()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), wanted, name)
         # The words for the hint are those that the picture shows.
         layout = json.loads(guide("design/layout.json"))["hint"]
         reason = next(i["name"] for i in layout["items"] if "rules out" in i["name"])

@@ -1,6 +1,10 @@
 <div align="center">
 
-<img alt="The icon of Sudoku" src="identity/icon-256.png" width="96">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="identity/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="identity/banner-light.png">
+  <img alt="Impossible Sudoku: Sudoku with a generator, a solver and hints that explain themselves. Beside the name, one row of a puzzle and the icon." src="identity/banner-light.png" width="100%">
+</picture>
 
 # Sudoku
 
