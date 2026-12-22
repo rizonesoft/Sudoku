@@ -366,6 +366,10 @@ Command handle(View *v, const im_event *e) {
         break;
     case IM_KEY_DOWN:
         v->focus_lost = false;
+        if (e->mods & IM_MOD_CTRL) { // undo and redo; every other one is for Windows
+            cmd = play_key(v, e);
+            break;
+        }
         if (lock_shortcut(v, e))
             break;
         if ((cmd = play_key(v, e)))
@@ -382,8 +386,8 @@ Command handle(View *v, const im_event *e) {
             while (!enabled(v, v->focus));
         } else if (e->key == 27)
             cancel_press(v);
-        else if (!e->key_repeat && !(e->mods & IM_MOD_CTRL) && (e->key == 13 || e->key == 32) &&
-                 !v->pressed && v->focus && enabled(v, v->focus)) {
+        else if (!e->key_repeat && (e->key == 13 || e->key == 32) && !v->pressed && v->focus &&
+                 enabled(v, v->focus)) {
             v->pressed = v->focus;
             v->key = e->key;
             v->keyboard = true;

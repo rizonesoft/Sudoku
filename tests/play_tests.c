@@ -97,7 +97,8 @@ static bool squares(im_pointer_kind device) {
         return false;
     // Escape lets go of the press and leaves the lock for the next one.
     v.lock = 3;
-    if (down(27, 0, false) || v.pressed || v.lock != 3 || handle(&v, &up) || down(27, 0, false) || v.lock)
+    if (down(27, 0, false) || v.pressed || v.lock != 3 || down(27, 0, true) || v.lock != 3 ||
+        handle(&v, &up) || down(27, 0, false) || v.lock)
         return false;
     handle(&v, &e);
     // Another contact neither moves nor ends it, and every way to lose the press drops it for good.
@@ -146,6 +147,29 @@ static bool focused(void) {
         }
     return true;
 }
+/* Ctrl with any key but Z and Y is for Windows: neither the square, the focus, the lock nor a press changes.
+ */
+static bool reserved(void) {
+    for (int held = 0; held < 2; held++)
+        for (int key = 1; key < 256; key++)
+            for (int more = 0; more < 4; more++) {
+                if (key == 'Y' || key == 'Z')
+                    continue;
+                v.focus = DIGIT_1 + 1;
+                v.lock = 3;
+                v.pressed = held ? CELL : NONE;
+                v.target = 7;
+                v.grid_keyboard = false;
+                uint32_t mods = IM_MOD_CTRL | (more & 1 ? IM_MOD_SHIFT : 0);
+                if (down(key, mods, more & 2) || v.focus != DIGIT_1 + 1 || v.lock != 3 || v.key ||
+                    v.pressed != (held ? CELL : NONE) || v.target != 7 || v.grid_keyboard)
+                    return false;
+            }
+    v.pressed = NONE;
+    v.focus = NONE;
+    v.lock = 0;
+    return true;
+}
 /* In a pause Tab stays on the one button that goes on, and no other takes a press. */
 static bool stands(void) {
     for (int n = 0; n < 20; n++)
@@ -185,6 +209,8 @@ int play_tests(void) {
             return 133;
     if (!focused())
         return 137;
+    if (!reserved())
+        return 139;
     // In pause only P and Escape do anything, and Escape does nothing to a running game.
     game.paused = true;
     static const int silent[] = {37, 39, '5', '0', 'N', 'H', 'C', 8};
@@ -193,8 +219,13 @@ int play_tests(void) {
             return 134;
     v.lock = 3;
     if (down('Z', IM_MOD_CTRL, false) || down('P', 0, false) != PAUSE || down(27, 0, false) != PAUSE ||
-        v.lock != 3)
+        down(27, 0, true) || v.lock != 3)
         return 135;
+    // The Escape that ended the pause is still held.
+    game.paused = false;
+    if (down(27, 0, true) || v.lock != 3)
+        return 140;
+    game.paused = true;
     v.lock = 0;
     if (!stands())
         return 138;
