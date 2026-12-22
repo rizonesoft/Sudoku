@@ -726,6 +726,20 @@ Two menus hold all that is not the puzzle itself.
 
 Nothing that was worked for is lost without a question.
 
+**Corrected 2026-12-22:** `src/flow.c` owns what replaces a puzzle and what stops the clock. It receives what §17 sends: a level, a day, New puzzle and the pause. New puzzle asks for the level of this puzzle, or Easy after the day's or one's own; so does New puzzle in the message at the end. Enter your own asks the same question here and is received by one handler; §19 builds what it opens.
+
+**Corrected 2026-12-22:** Making a puzzle takes up to three seconds, so none is made on the window's thread. One worker of the SDK's pool (`impossible/worker.h`) makes them and posts each result to the window. It keeps the stock of §3, two for each level, the level played last first, and begins after the first frame. A puzzle asked for while the stock has none of its level goes before the stock. The day's puzzle is always made then. Each request has a number and a result with an old number is dropped, so a cancelled or changed request never replaces anything. Closing the window does not wait for the worker.
+
+**Corrected 2026-12-22:** Every save makes its puzzle anew today, once to read the file and once to write it, which costs from 0.1 to 3 seconds a move above Easy (measured with twelve puzzles of each level). The fix belongs to the store: `engine/store.c` takes the session whose puzzle this program has already proved, and does not make the same puzzle again; every other field is checked as before, and a file with any other puzzle is proved in full. `src/store_file.c` keeps that proof from the read at the start and from the worker, which made the puzzle itself. The credit at the end uses the same proof. Reading the saved puzzle at the start is §22's.
+
+**Corrected 2026-12-22:** Replacing is one transaction, `save_replace` in `src/store_file.c`, as `save_restart` is: the new session is written beside the old one and takes its place only when the file has it. Statistics, the days in a row and settings stay. A refused date, a failed or exhausted making, a failed save and an ended process leave the whole old session, in the program and in the file.
+
+**Corrected 2026-12-22:** The question of the contract, "Start a new puzzle?" with "This replaces your current puzzle and its time.", is asked when an entry, a note, a colour or a step stands and the puzzle is not solved. The clock stands still behind it; Cancel and Escape give everything back. With Start, and at once for an untouched or solved puzzle, the stock's puzzle comes. When none is ready the same dialog says "Making a Hard puzzle…", or "Making the puzzle of the day…", with a moving bar and Cancel, and nothing else can be pressed or typed; when the making or the save fails it says "This puzzle could not be made. Try again." or "This could not be saved. Try again." with Try again and Cancel. The contract drew neither; this section adds both to design/SPEC.md "Dialogs". The new puzzle has its first empty square chosen, no lock, no notes mode, no message and the clock at 00:00.
+
+**Corrected 2026-12-22:** Pause covers the grid: the cells are not drawn, the text says "Your puzzle is hidden." and "Time stopped at 02:38.", and Resume has the focus. Resume, P and Escape go on; the menus, New puzzle, tools, digits, squares and every other key do nothing, while the caption buttons, Alt with F4 and Alt with Space stay with Windows. Going on gives the grid, its square, notes, steps, lock and message back as they were. Minimising the window, a lock of the session and a sleep of the computer pause a running clock and cancel an outstanding press; coming back does not resume by itself. They change nothing while the clock has not started, the puzzle is solved or a question is open, where the clock already stands still.
+
+**Corrected 2026-12-22:** Proofs: `tests/flow_tests.c` for the requests, their numbers and every answer of the worker with a making that the test controls: delayed, exhausted, late, cancelled, changed to another level; `tests/engine_tests.c` for the proof in the store, that a changed clue, seed, level, date or answer is refused with it, and that no puzzle is made again; `tests/storage/transactions.py` for a replacement with each fault and an ended process; `tests/live_window.c` for a new puzzle at each level from a stock within 50 ms from the command to the painted frame, an empty stock, Cancel, the day, an older day that leaves the days in a row, pause by button, P, minimising and lock, ten minutes away with a clock the test moves, and the digits typed behind the cover; `tools/check_native.py` for both states with the whole title bar. No digit in the cover is proved by painting two different puzzles to the same pixels.
+
 **Phase:** 2
 **Needs:** display-session, dialog
 **Surface:** yes
@@ -733,7 +747,7 @@ Nothing that was worked for is lost without a question.
 **Job:** stop, or start afresh, on purpose.
 **Treatment:** Impossible UI controls from the SDK; own drawing only where the contract shows it.
 **Chrome:** the SDK's Windows 11 window; nothing of it is drawn here.
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files; the worker is late, fails or answers after the window is closing; midnight between the choice of a day and its puzzle; a full disk or an ended process during a save.
 
 **Build order:**
 
@@ -742,6 +756,7 @@ Nothing that was worked for is lost without a question.
 
 - [ ] Build with an SDK that has the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned dialog` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
 - [ ] Load daily puzzles through `src/flow.c`. Done when: keyboard and pointer tests cover date refusal, cancellation, exhausted generation and retry without losing the old game, and playing an older date leaves the streak unchanged. Cheaper substitute: loading only today.
+- [ ] Prove a puzzle once in `engine/store.c` and `src/store_file.c`. Done when: a move, a hint and the last number at Master are saved without making the puzzle again, and a file with another puzzle is still proved in full. Cheaper substitute: trusting the file.
 - [ ] Schedule §3 stock during idle in `src/flow.c`. Done when: stocked New paints within 50 ms at every level, empty stock shows progress while generation runs, and forced delay, cancellation, level change or exhaustion preserves the game until successful replacement at the requested level, with retry on failure. Cheaper substitute: timing only the engine.
 - [ ] Ask before a puzzle with entries is replaced, by level, day, own or New puzzle. Done when: the state New puzzle passes, Cancel restores level, grid and clock, and an untouched puzzle is replaced at once. Cheaper substitute: asking always.
 - [ ] Hide the grid and stop the clock with the button and P in `src/flow.c`. Done when: the state Paused passes and no digit can be read from the frame or by a screen reader. Cheaper substitute: a dimmed grid.
@@ -749,7 +764,7 @@ Nothing that was worked for is lost without a question.
 - [ ] Pause when the window is minimised or the session locks. Done when: the time is the same after ten minutes away. Cheaper substitute: running on.
 - [ ] Commit: `window: new puzzle and pause`
 
-**Test checkpoint:** `python3 tools/check_native.py "New puzzle" "Paused" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+**Test checkpoint:** `python3 tools/check_native.py "New puzzle" "Paused"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
 
 ## 19. One's own puzzle in the window
 
