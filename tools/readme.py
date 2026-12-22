@@ -10,6 +10,7 @@
 """
 
 import argparse
+import io
 import json
 import re
 import subprocess
@@ -18,6 +19,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import unquote, urldefrag, urljoin
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
@@ -93,6 +95,23 @@ def fetch(url):
         return None, "", b""
 
 
+def is_picture(kind, body):
+    """Whether the bytes are a whole picture, whatever the server calls them."""
+    if kind == "image/svg+xml":
+        try:
+            return ElementTree.fromstring(body).tag.endswith("}svg")
+        except ElementTree.ParseError:
+            return False
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(body)) as image:
+            image.load()
+    except (OSError, SyntaxError, ValueError):
+        return False
+    return kind.startswith("image/")
+
+
 def look_at_link(url, picture, get=fetch):
     """(fault, unknown) for one address."""
     page, part = urldefrag(url)
@@ -101,12 +120,12 @@ def look_at_link(url, picture, get=fetch):
         return "", f"cannot verify {url}: {status or 'no answer'}"
     if status >= 400:
         return f"{url} answers {status}", ""
-    if picture and not kind.startswith("image/"):
+    if picture and not is_picture(kind, body):
         return f"{url} is no picture", ""
     if part:
         name = unquote(part)
         names = re.findall(
-            r"""(?:id|name)=\\?["'](?:user-content-)?([^"'\\]+)""",
+            r"""(?<![\w-])(?:id|name)=\\?["'](?:user-content-)?([^"'\\]+)""",
             body.decode("utf-8", "replace"),
         )
         if name not in names:

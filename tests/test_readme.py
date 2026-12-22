@@ -20,22 +20,30 @@ from tools import pictures, readme
 from tools.windows_test import run_windows
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
-# Which section delivers what a guide says under a heading. A new heading needs its line here.
+# Which sections deliver what a guide says under a heading. A new heading needs its line here.
 CLAIMS = {
-    "How do you enter a digit?": 15,
-    "What are the tools for?": 14,
-    "How does a hint work?": 16,
-    "What does Check tell you?": 16,
-    "What is in the two menus?": 17,
-    "Which keys are there?": 15,
-    "What do mouse, touch and pen do?": 15,
-    "Where is my puzzle?": 8,
-    "What is `puzzle.sdk.damaged`?": 8,
-    "How do I remove Sudoku?": 8,
-    "Keyboard": 15,
-    "Signs beside colours": 13,
-    "Light and dark": 11,
-    "Larger words in menus and questions": 17,
+    "How do you enter a digit?": {14, 15},
+    "What are the tools for?": {6, 14, 16},
+    "How does a hint work?": {7, 16},
+    "What does Check tell you?": {13, 16},
+    "What is in the two menus?": {17},
+    "Which keys are there?": {15, 16, 17},
+    "What do mouse, touch and pen do?": {15, 17},
+    "Where is my puzzle?": {8},
+    "What is `puzzle.sdk.damaged`?": {8},
+    "Why does Sudoku not open?": {8},
+    "How do I remove Sudoku?": {8},
+    "Keyboard": {15},
+    "Signs beside colours": {13},
+    "Light and dark": {11},
+    "Larger words in menus and questions": {17},
+}
+# Words that promise the work of a section, wherever they stand.
+PROMISES = {
+    r"\b[Hh]ints?\b": 16,
+    r"\bCheck\b": 16,
+    r"\b[Mm]enus?\b|\bcalendar\b": 17,
+    r"\b[Ll]ock(ed|s)?\b": 15,
 }
 OPEN = {23: "Screen readers", 24: "Small windows", 25: "Contrast themes"}
 KEYS = {
@@ -63,6 +71,11 @@ WORDS = {
     "menu": {
         "next": "To the next entry", "before": "To the entry before", "first": "To the first entry",
         "last": "To the last entry", "pick": "Chooses the entry", "other menu": "Opens the other menu",
+        "close": "Closes the menu",
+    },
+    "more menu": {
+        "next": "To the next entry", "before": "To the entry before", "first": "To the first entry",
+        "last": "To the last entry", "start": "Chooses the entry", "other menu": "Opens the other menu",
         "close": "Closes the menu",
     },
     "calendar": {
@@ -93,6 +106,17 @@ GESTURES = {
     "date": ("The date of the puzzle of the day", "Opens the calendar", "calendar"),
     "beside menu": ("Beside a menu", "Closes it", "close"),
     "day in calendar": ("A day in the calendar", "Chooses it", "pick day"),
+    "entry in more": ("An entry of a menu", "Chooses it", "colour"),
+    "beside more": ("Beside a menu", "Closes it", "close"),
+    "start in question": ("A button of a question", "Presses it", "start"),
+    "cancel in question": ("A button of a question", "Presses it", "cancel"),
+    "beside question": ("Beside a question", "Does nothing", "nothing"),
+}
+# What only one device does, told in the sentences under the table.
+ALONE = {
+    "wheel in calendar": ("mouse", "month before", "turns the months of the calendar"),
+    "wheel in question": ("mouse", "words down", "scrolls the words of a question"),
+    "drag in question": ("touch", "words down", "A finger can drag those words"),
 }
 
 
@@ -155,6 +179,8 @@ def key_faults(text, listing):
     """Each key that the guide leaves out, invents or tells wrongly."""
     real, _ = done(listing)
     tables, faults = told(text), []
+    if "menu" in tables:  # one table for both
+        tables["more menu"] = tables["menu"]
     if set(tables) != set(WORDS) or set(real) != set(WORDS):
         return ["the guide and the program have other places"]
     for place, table in tables.items():
@@ -163,7 +189,7 @@ def key_faults(text, listing):
             same = {
                 real[place].get(key.replace("16 ", ""))
             }  # Shift makes no difference
-            if place in ("menu", "calendar", "question"):  # nor does Ctrl
+            if place in ("menu", "more menu", "calendar", "question"):  # nor Ctrl
                 same.add(real[place].get(key.split()[-1]))
             if place in ("button", "held", "locked", "alt") and effect == real[
                 "page"
@@ -180,7 +206,8 @@ def key_faults(text, listing):
                     faults.append("locked: Shift with the same digit")
         if place == "question":  # they press Cancel, as Escape does
             effects = {
-                k: "press" if k in ("13", "32") else e for k, e in effects.items()
+                k: "press" if k in ("13", "32") and e == "cancel" else e
+                for k, e in effects.items()
             }
         want = {
             key: WORDS[place].get(effect, effect) for key, effect in effects.items()
@@ -199,8 +226,10 @@ def gesture_faults(text, listing):
     _, real = done(listing)
     table = dict(rows(text.split("<!-- gestures -->")[1]))
     faults = []
-    if real.pop("wheel in calendar", None) != {"mouse": "month before"}:
-        faults.append("the wheel in the calendar")
+    for name, (device, effect, words) in ALONE.items():
+        does = {d: e for d, e in real.pop(name, {}).items() if e != "nothing"}
+        if does != {device: effect} or words not in text:
+            faults.append(name)
     if set(real) != set(GESTURES) or set(table) != {
         where for where, _, _ in GESTURES.values()
     }:
@@ -216,17 +245,23 @@ def gesture_faults(text, listing):
 def claim_faults(text, verified):
     """Parts of a guide without a section, with a wrong one or with an open one."""
     faults = []
+    # The tables of keys belong to the heading above them.
+    text = re.sub(r"^### .*\n(?=<!-- keys: )", "", text, flags=re.MULTILINE)
     parts = re.split(r"^#{2,3} (.*)\n", text, flags=re.MULTILINE)[1:]
     for heading, body in zip(parts[::2], parts[1::2], strict=True):
-        named = re.match(r"<!-- D01 T01 §(\d+) -->\n", body)
+        named = re.match(r"<!-- D01 T01 (§\d+(?:, §\d+)*) -->\n", body)
+        sections = {int(n) for n in re.findall(r"\d+", named[1])} if named else set()
         if heading in CLAIMS:
-            if not named or int(named[1]) != CLAIMS[heading]:
-                faults.append(f"{heading} names another section")
-            elif int(named[1]) not in verified:
+            promised = {n for words, n in PROMISES.items() if re.search(words, body)}
+            if sections != CLAIMS[heading]:
+                faults.append(f"{heading} names other sections")
+            elif not promised <= sections:
+                faults.append(f"{heading} promises more than its sections")
+            elif not sections <= verified:
                 faults.append(f"{heading} is not verified")
         elif named:
             faults.append(f"{heading} is not in the list of claims")
-        elif not body.startswith("<!-- keys: ") and heading not in (
+        elif heading not in (
             "What works?",
             "What does not work yet?",
         ):
@@ -292,12 +327,20 @@ class Readme(unittest.TestCase):
         text = guide("docs/playing.md")
         for wrong in (
             text.replace("§16", "§15", 1),
-            text.replace("<!-- D01 T01 §14 -->\n", ""),
+            text.replace("<!-- D01 T01 §6, §14, §16 -->\n", ""),
+            text.replace(
+                "tools for?\n<!-- D01 T01 §6, §14, §16", "tools for?\n<!-- D01 T01 §14"
+            ),
+            text.replace(
+                "## How does a hint work?",
+                "Fill in all notes is in a menu.\n\n## How does a hint work?",
+            ),
             text + "\n## Can I print it?\n\nYes.\n",
             text + "\n## Can I print it?\n<!-- D01 T01 §1 -->\n\nYes.\n",
         ):
             self.assertEqual(len(claim_faults(wrong, verified)), 1)
-        self.assertEqual(len(claim_faults(text, verified - {16})), 2)
+        # The tools, the hint, Check and the keys.
+        self.assertEqual(len(claim_faults(text, verified - {16})), 4)
 
     def test_open_sections(self):
         listed = dict(
@@ -330,6 +373,21 @@ class Readme(unittest.TestCase):
             self.assertIn(old, text)
             self.assertTrue(key_faults(text.replace(old, new), listing), old)
         self.assertTrue(key_faults(text, listing + "page\t74\thint\n"))
+        for old, new in (
+            ("question\t13\tcancel", "question\t13\tstart"),  # Enter begins on Cancel
+            ("question\t32\tcancel", "question\t32\tstart"),
+            ("more menu\t40\tnext", "more menu\t40\tlast"),
+        ):
+            self.assertIn(old, listing)
+            self.assertTrue(key_faults(text, listing.replace(old, new)), new)
+        for old, new in (
+            ("beside question\tnothing", "beside question\tcancel"),
+            ("mouse start in question\tstart", "mouse start in question\tnothing"),
+            ("pen entry in more\tcolour", "pen entry in more\tnothing"),
+            ("pen drag in question\tnothing", "pen drag in question\twords down"),
+        ):
+            self.assertIn(old, listing)
+            self.assertTrue(gesture_faults(text, listing.replace(old, new)), new)
         self.assertTrue(
             gesture_faults(text.replace("| A digit twice | Locks it |\n", ""), listing)
         )
@@ -353,7 +411,13 @@ class Readme(unittest.TestCase):
         self.assertIn(f"%LOCALAPPDATA%\\{folder}\\{name}`", text)
         self.assertIn(f"Delete `%LOCALAPPDATA%\\{folder}`", text)
         self.assertIn(f"`{name}{aside}.1`", text)
-        self.assertLess(text.index("Close Sudoku"), text.index("Delete the folder"))
+        # Only what is Sudoku's own goes, whatever lies beside it.
+        steps = text.split("## How do I remove Sudoku?")[1]
+        self.assertEqual(
+            re.findall(r"^\d\. Delete (.*?)\.(?: |$)", steps, re.MULTILINE),
+            ["`Sudoku.exe`", f"`%LOCALAPPDATA%\\{folder}`"],
+        )
+        self.assertLess(steps.index("Close Sudoku"), steps.index("Delete"))
         program = (BUILD / "Sudoku.exe").read_bytes().lower()
         for library in (b"ws2_32", b"winhttp", b"wininet", b"urlmon", b"dnsapi"):
             self.assertNotIn(library, program)
@@ -381,6 +445,23 @@ class Readme(unittest.TestCase):
             self.assertNotRegex(text, r"\b[0-9a-f]{40}\b|\b\d+\.\d+\.\d+\b", page)
 
 
+SHOWS = {
+    "README.md": {"playing", "hint"},
+    "docs/playing.md": {"playing", "hint", "colours-and-lock"},
+}
+
+
+def theme_faults(text, scenes):
+    """The scenes that a page does not show in both themes."""
+    found = set()
+    for block in re.findall(r"<picture>(.*?)</picture>", text, re.DOTALL):
+        files = dict(re.findall(r"scheme: (\w+)\)\" srcset=\"\S*/([\w-]+)\.png", block))
+        last = re.search(r'<img [^>]*src="\S*/([\w-]+)-light\.png"', block)
+        if last and files == {t: f"{last[1]}-{t}" for t in pictures.THEMES}:
+            found.add(last[1])
+    return sorted(scenes - found)
+
+
 class Pictures(unittest.TestCase):
     def test_shown(self):
         shown = {
@@ -390,7 +471,21 @@ class Pictures(unittest.TestCase):
         }
         made = {f"{s}-{t}.png" for s in pictures.SCENES for t in pictures.THEMES}
         self.assertEqual({p.name for p in pictures.PICTURES.iterdir()}, made)
-        self.assertLessEqual(shown, made)
+        self.assertEqual(shown, made)
+        for page, scenes in SHOWS.items():
+            self.assertEqual(theme_faults(guide(page), scenes), [], page)
+        text = guide("README.md")
+        dark = '  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/hint-dark.png">\n'
+        self.assertIn(dark, text)
+        self.assertEqual(
+            theme_faults(text.replace(dark, ""), SHOWS["README.md"]), ["hint"]
+        )
+        without = re.sub(r"<picture>.*?</picture>", "", text, flags=re.DOTALL)
+        self.assertEqual(theme_faults(without, SHOWS["README.md"]), ["hint", "playing"])
+        # The words for the hint are those that the picture shows.
+        layout = json.loads(guide("design/layout.json"))["hint"]
+        reason = next(i["name"] for i in layout["items"] if "rules out" in i["name"])
+        self.assertIn(reason, text)
         self.assertLessEqual(set(pictures.SCENES.values()), readme.verified())
         self.assertNotIn("design/frames", "".join(map(guide, readme.PAGES)))
 
@@ -429,7 +524,11 @@ class Pictures(unittest.TestCase):
             left = kept.parent / ".pictures-ended"  # by a run that was killed
             left.mkdir()
             (left / "a.png").write_bytes(b"half")
+            os.utime(left, (0, 0))
+            other = kept.parent / ".pictures-another"  # of a run that is at work now
+            other.mkdir()
             pictures.make(kept, ["a", "c"], drawing(blue))
+            other.rmdir()
             self.assertEqual(colours(), {"a.png": blue, "c.png": blue})
 
     def test_comparing(self):
@@ -458,7 +557,7 @@ class Pictures(unittest.TestCase):
 
 
 PAGE = """<!doctype html><meta name="viewport" content="width=device-width">
-<article class="markdown-body"><h1>A</h1><h2 id="user-content-part">B</h2>
+<article class="markdown-body"><h1 data-id="other">A</h1><h2 id="user-content-part">B</h2>
 <p><img src="/good.png" alt="words" width="20"> <a href="/">x</a></p>%s</article>"""
 SHOWN = {
     "/": "",
@@ -476,6 +575,12 @@ class Site(BaseHTTPRequestHandler):
             body = (PAGE % SHOWN[self.path]).encode()
         elif self.path == "/good.png":
             body, kind = (ROOT / "identity/icon-64.png").read_bytes(), "image/png"
+        elif self.path == "/half.png":
+            body = (ROOT / "identity/icon-64.png").read_bytes()[:300]
+            kind = "image/png"
+        elif self.path in ("/good.svg", "/half.svg"):
+            body = b'<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>'
+            body, kind = body[: 45 if "half" in self.path else None], "image/svg+xml"
         else:
             status = 503 if self.path == "/busy" else 404
         self.send_response(status)
@@ -507,6 +612,9 @@ class Live(unittest.TestCase):
             ("/good.png", True, "", ""),
             ("/none", False, "answers 404", ""),
             ("/", True, "is no picture", ""),
+            ("/half.png", True, "is no picture", ""),
+            ("/good.svg", True, "", ""),
+            ("/half.svg", True, "is no picture", ""),
             ("/#other", False, "has no part", ""),
             ("/busy", False, "", "cannot verify"),
         ):

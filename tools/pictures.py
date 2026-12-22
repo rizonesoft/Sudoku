@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -88,8 +89,11 @@ def publish(made, kept):
 def make(kept, scenes, drawing=draw):
     """Draw all pictures beside `kept`. Whatever fails before the end leaves `kept` as it was."""
     kept.parent.mkdir(parents=True, exist_ok=True)
-    for old in kept.parent.glob(".pictures-*"):  # of a run that was ended
-        shutil.rmtree(old)
+    for old in kept.parent.glob(
+        ".pictures-*"
+    ):  # of a run that was ended, not one at work
+        if time.time() - old.stat().st_mtime > 3600:
+            shutil.rmtree(old)
     made = Path(tempfile.mkdtemp(prefix=".pictures-", dir=kept.parent))
     try:
         names = drawing(made, scenes)

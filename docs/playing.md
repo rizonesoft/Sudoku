@@ -2,19 +2,27 @@
 
 Fill the grid so that each row, each column and each box of nine squares has the digits 1 to 9 once. Each puzzle has one solution, and you never have to guess.
 
-![The page of Sudoku: level, time and buttons above the grid, the tools and the nine digits under it.](pictures/playing-light.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="pictures/playing-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="pictures/playing-light.png">
+  <img alt="The page of Sudoku: level, time and buttons above the grid, the tools and the nine digits under it." src="pictures/playing-light.png" width="450">
+</picture>
 
 ## How do you enter a digit?
-<!-- D01 T01 §15 -->
+<!-- D01 T01 §14, §15 -->
 
 Choose a square, then press a digit. The small number under each digit key says how many are left to place, and a key with none left is off. A clue that came with the puzzle cannot be changed.
 
 A digit can also be locked, so that you choose the digit once and then tap every square it belongs in. Click its key twice, hold the key down, or press Shift with the digit. The foot of the window then says "Tap squares to place 3". Do the same again, or press Escape, to unlock it.
 
-![A locked 3 with a blue ring, and squares in three colours, each with a sign in its corner.](pictures/colours-and-lock-light.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="pictures/colours-and-lock-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="pictures/colours-and-lock-light.png">
+  <img alt="A locked 3 with a blue ring, and squares in three colours, each with a sign in its corner." src="pictures/colours-and-lock-light.png" width="450">
+</picture>
 
 ## What are the tools for?
-<!-- D01 T01 §14 -->
+<!-- D01 T01 §6, §14, §16 -->
 
 | Tool | What it does |
 | ---- | ------------ |
@@ -28,7 +36,7 @@ A digit can also be locked, so that you choose the digit once and then tap every
 Placing a digit takes it out of the notes of its row, column and box. Undo brings those notes back.
 
 ## How does a hint work?
-<!-- D01 T01 §16 -->
+<!-- D01 T01 §7, §16 -->
 
 A hint comes in three steps, and you can stop at any of them.
 
@@ -38,10 +46,14 @@ A hint comes in three steps, and you can stop at any of them.
 
 Some hints only take notes away, and end with Remove notes. If one of your digits is wrong, the hint says so first.
 
-![A hint at its second step, with the reason under the digits and the square ringed in orange.](pictures/hint-light.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="pictures/hint-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="pictures/hint-light.png">
+  <img alt="A hint at its second step, with the reason under the digits and the square ringed in orange." src="pictures/hint-light.png" width="450">
+</picture>
 
 ## What does Check tell you?
-<!-- D01 T01 §16 -->
+<!-- D01 T01 §13, §16 -->
 
 Check says how many digits are wrong and where the first one is, or that everything is right so far. A digit that stands twice in a row, column or box is underlined without asking.
 
@@ -53,7 +65,7 @@ The level above the grid opens a menu with the five levels, the puzzle of the da
 Fill in all notes, Colour this square and Start this puzzle again work. The others open or close their menu and do nothing more yet.
 
 ## Which keys are there?
-<!-- D01 T01 §15 -->
+<!-- D01 T01 §15, §16, §17 -->
 
 Shift changes nothing for a key unless a table names it. A tool that is off, such as Undo before the first move, does nothing by key either.
 
@@ -169,7 +181,7 @@ Right on the puzzle of the day opens its calendar instead.
 Alt+F4 closes Sudoku from anywhere. The puzzle is kept.
 
 ## What do mouse, touch and pen do?
-<!-- D01 T01 §15 -->
+<!-- D01 T01 §15, §17 -->
 <!-- gestures -->
 
 | Where | Mouse, touch and pen |
@@ -184,5 +196,7 @@ Alt+F4 closes Sudoku from anywhere. The puzzle is kept.
 | The date of the puzzle of the day | Opens the calendar |
 | Beside a menu | Closes it |
 | A day in the calendar | Chooses it |
+| A button of a question | Presses it |
+| Beside a question | Does nothing |
 
-The mouse wheel turns the months of the calendar.
+The mouse wheel turns the months of the calendar and scrolls the words of a question. A finger can drag those words too.

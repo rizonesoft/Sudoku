@@ -27,7 +27,7 @@ Sudoku for Windows with hints that explain themselves. It is one small program w
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/hint-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/pictures/hint-light.png">
-  <img alt="The second step of a hint: a square with an orange ring, and under the digits the reason why only one digit fits there." src="docs/pictures/hint-light.png" width="49%">
+  <img alt="The second step of a hint: a square with an orange ring, and under the digits the reason. In row 6 every other empty square rules out 4." src="docs/pictures/hint-light.png" width="49%">
 </picture>
 
 ## What works today?

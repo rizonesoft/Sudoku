@@ -6,9 +6,9 @@
 
 #define DIP(x) ((x) * IM_ONE)
 enum { SHIFT = 0x10, CTRL, ALT };
-typedef enum { PAGE, BUTTON, HELD, LOCKED, PAUSED, BAR, MENU, CALENDAR, QUESTION, PLACES } Place;
-static const char *const names[] = {"page", "button", "held",     "locked",  "paused",
-                                    "alt",  "menu",   "calendar", "question"};
+typedef enum { PAGE, BUTTON, HELD, LOCKED, PAUSED, BAR, MENU, MORE_MENU, CALENDAR, QUESTION, PLACES } Place;
+static const char *const names[] = {"page", "button", "held",      "locked",   "paused",
+                                    "alt",  "menu",   "more menu", "calendar", "question"};
 static View v, was;
 static Game game, start;
 
@@ -91,11 +91,13 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
         v.lock = 3;
     else if (at == BAR)
         v.menus.bar = v.keyboard = true, v.focus = DIFFICULTY, v.menus.back = NONE;
-    else if (at == MENU || at == CALENDAR)
-        ok = menu_open(&v, DIFFICULTY, false, true);
+    else if (at == MENU || at == MORE_MENU || at == CALENDAR)
+        ok = menu_open(&v, at == MORE_MENU ? MORE : DIFFICULTY, false, true);
     else if (at == QUESTION)
         ok = question_open(&v, START_AGAIN, "Start this puzzle again?",
                            "This clears your entries, notes and time.");
+    if (ok && at == MORE_MENU)
+        menu_focus(&v, 2); // the third, so that the first, the last and both beside it are others
     if (ok && (at == MENU || at == CALENDAR)) {
         size_t day = 0;
         while (v.menus.sends[day] != PICK_DAY)
@@ -127,6 +129,15 @@ static const char *command(Command c) {
         return digit;
     }
     return (size_t)c < sizeof words / sizeof *words && words[c] ? words[c] : "?";
+}
+/* Whether one entry comes right after the other, with at most a line between them. */
+static bool after(const im_menu *m, size_t first, size_t second) {
+    if (second <= first)
+        return false;
+    for (size_t i = first + 1; i < second; i++)
+        if (m->items[i].kind != IM_MENU_SEPARATOR)
+            return false;
+    return true;
 }
 static const char *step(int from, int to, int down) {
     return to == from + 1 ? "right" : to == from - 1 ? "left" : to == from + down ? "down" : "up";
@@ -172,11 +183,12 @@ static const char *effect(Command c, bool key) {
             return "close";
         if (v.menus.owner != was.menus.owner)
             return "other menu";
-        return m->focus == n->focus       ? NULL
-               : m->focus == n->focus + 1 ? "next"
-               : m->focus + 1 == m->count ? "last"
-               : !m->focus                ? "first"
-                                          : "before";
+        return m->focus == n->focus           ? NULL
+               : after(m, n->focus, m->focus) ? "next"
+               : after(m, m->focus, n->focus) ? "before"
+               : m->focus + 1 == m->count     ? "last"
+               : !m->focus                    ? "first"
+                                              : "?";
     }
     if (was.question.open) {
         const im_content_dialog *a = &was.question.dialog, *b = &v.question.dialog;
@@ -249,22 +261,67 @@ static bool keys(Place at, im_surface *dest, const Style *style) {
 
 static bool gestures(im_surface *dest, const Style *style) {
     static const char *const device[] = {"mouse", "touch", "pen"};
-    enum { SQUARE, DIGIT, TWICE, HOLD, AWAY, INTO, ROW, DATE, BESIDE, DAY, WHEEL, WAYS };
-    static const char *const way[] = {
-        "square", "digit", "digit twice", "digit held",      "digit away",       "square locked",
-        "entry",  "date",  "beside menu", "day in calendar", "wheel in calendar"};
+    enum {
+        SQUARE,
+        DIGIT,
+        TWICE,
+        HOLD,
+        AWAY,
+        INTO,
+        ROW,
+        DATE,
+        BESIDE,
+        MORE_ROW,
+        MORE_BESIDE,
+        DAY,
+        WHEEL,
+        YES,
+        NO,
+        OUTSIDE,
+        WORDS,
+        DRAG,
+        WAYS
+    };
+    static const char *const way[] = {"square",
+                                      "digit",
+                                      "digit twice",
+                                      "digit held",
+                                      "digit away",
+                                      "square locked",
+                                      "entry",
+                                      "date",
+                                      "beside menu",
+                                      "entry in more",
+                                      "beside more",
+                                      "day in calendar",
+                                      "wheel in calendar",
+                                      "start in question",
+                                      "cancel in question",
+                                      "beside question",
+                                      "wheel in question",
+                                      "drag in question"};
     for (int d = 0; d < 3; d++)
         for (int i = 0; i < WAYS; i++) {
             im_pointer_kind kind = d == 0   ? IM_POINTER_KIND_MOUSE
                                    : d == 1 ? IM_POINTER_KIND_TOUCH
                                             : IM_POINTER_KIND_PEN;
-            Place at = i == INTO ? LOCKED : i < ROW ? PAGE : i < DAY ? MENU : CALENDAR;
+            Place at = i == INTO      ? LOCKED
+                       : i < ROW      ? PAGE
+                       : i < MORE_ROW ? MENU
+                       : i < DAY      ? MORE_MENU
+                       : i < YES      ? CALENDAR
+                                      : QUESTION;
+            dest->height = at == QUESTION ? 240 : 656;
+            v.client_height = DIP(dest->height);
             if (!stand(at, dest, style))
                 return false;
-            im_rect b = i == SQUARE || i == INTO || i == BESIDE ? square(i == BESIDE ? 80 : FREE)
-                                                                : button(DIGIT_1 + 2);
+            bool beside = i == BESIDE || i == MORE_BESIDE;
+            im_rect b = i == SQUARE || i == INTO || beside ? square(i == BESIDE                ? 80
+                                                                    : i == INTO || i == SQUARE ? FREE
+                                                                                               : 72)
+                                                           : button(DIGIT_1 + 2);
             const Menus *m = &v.menus;
-            if (i == ROW || i == DATE) {
+            if (i == ROW || i == DATE || i == MORE_ROW) {
                 size_t row = 0;
                 while (i == DATE && m->sends[row] != PICK_DAY)
                     row++;
@@ -274,6 +331,15 @@ static bool gestures(im_surface *dest, const Style *style) {
             }
             if (i == DAY)
                 b = calendar_box(&v.calendar, 12);
+            const im_dialog_layout *l = &v.question.dialog.layout;
+            if (i >= YES) {
+                b = i == YES       ? l->buttons[IM_DIALOG_PRIMARY]
+                    : i == NO      ? l->buttons[IM_DIALOG_CLOSE]
+                    : i == OUTSIDE ? (im_rect){DIP(2), DIP(20), DIP(6), DIP(24)}
+                                   : l->content;
+                b.top += DIP(TITLE_HEIGHT);
+                b.bottom += DIP(TITLE_HEIGHT);
+            }
             if (i == TWICE) {
                 contact(kind, b, true, false);
                 contact(kind, b, false, false);
@@ -281,12 +347,13 @@ static bool gestures(im_surface *dest, const Style *style) {
             }
             memcpy(&was, &v, sizeof v);
             Command c;
-            if (i == WHEEL) {
+            if (i == WHEEL || i == WORDS) {
                 if (d)
                     continue;
-                b = v.calendar.box;
+                if (i == WHEEL)
+                    b = v.calendar.box;
                 c = send((im_event){.kind = IM_POINTER_WHEEL,
-                                    .dy = 120,
+                                    .dy = i == WHEEL ? 120 : -120,
                                     .x = (b.left + b.right) / 2 / IM_ONE,
                                     .y = (b.top + b.bottom) / 2 / IM_ONE});
             } else {
@@ -294,6 +361,15 @@ static bool gestures(im_surface *dest, const Style *style) {
                 if (i == HOLD) {
                     v.now_ms += 500;
                     hold_step(&v);
+                }
+                if (i == DRAG) {
+                    b.top -= DIP(60);
+                    b.bottom -= DIP(60);
+                    send((im_event){.kind = d ? IM_TOUCH_MOVE : IM_POINTER_MOVE,
+                                    .pointer_kind = kind,
+                                    .pointer_id = d ? 7 : 0,
+                                    .x = (b.left + b.right) / 2 / IM_ONE,
+                                    .y = (b.top + b.bottom) / 2 / IM_ONE});
                 }
                 c = contact(kind, i == AWAY ? square(FREE) : b, false, false);
             }

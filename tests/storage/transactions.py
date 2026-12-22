@@ -151,7 +151,12 @@ class Transactions(unittest.TestCase):
         """What docs/files.md says to delete is all that there is."""
         guide = Path(__file__).parents[2] / "docs/files.md"
         steps = guide.read_text(encoding="utf-8").split("How do I remove")[1]
+        program = re.search(r"2\. Delete `([\w.]+)`", steps)[1]
         folder = re.search(r"3\. Delete `%LOCALAPPDATA%\\(\w+)`", steps)[1]
+        downloads = self.root / "Downloads"  # the program stands among other files
+        downloads.mkdir()
+        shutil.copy(APP, downloads)
+        (downloads / "letter.txt").write_text("mine")
         self.path.parent.mkdir()
         for _ in range(2):
             self.path.write_bytes(b"garbage")
@@ -167,8 +172,10 @@ class Transactions(unittest.TestCase):
         self.path.unlink()
         self.assertEqual(self.finish(p)[0][0], WRITTEN)
         self.assertTrue(self.path.exists())
+        (downloads / program).unlink()
         shutil.rmtree(self.root / folder)
-        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual([p.name for p in downloads.iterdir()], ["letter.txt"])
+        self.assertEqual(list(self.root.iterdir()), [downloads])
         self.assertEqual(self.call("open")[0][:4], [NEW, 0, 1, 1])
 
     def test_future(self):
