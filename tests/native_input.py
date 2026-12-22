@@ -143,6 +143,7 @@ class Desk:
             "GetAncestor",
             "GetForegroundWindow",
             "CreateSyntheticPointerDevice",
+            "SendMessageW",
         ):
             getattr(user, name).restype = w.HANDLE
         user.WindowFromPoint.argtypes = [w.POINT]
@@ -325,15 +326,104 @@ def buttons(desk, press):
     desk.back(before)
 
 
-def snap(desk):
-    """Windows offers its snap choices over the maximise button and snaps the window by keyboard."""
+def system_menu(desk, press):
+    """The icon opens the system menu, and its entries maximise and restore, all with one device."""
     user, window = desk.user, desk.window
     before = desk.place()
-    x, y = desk.screen(381, 16)
-    desk.mouse(x, y)
-    # Windows 11 shows the choices over a button that answers "maximise" here.
-    assert user.SendMessageW(window, 0x84, 0, (y & 0xFFFF) << 16 | (x & 0xFFFF)) == 9
-    desk.mouse(*desk.screen(200, 300))
+
+    def choose(command):
+        press(*desk.screen(18, 16))
+        wait_for(lambda: desk.state(4), "the icon opened no menu")
+        popup = w.HWND(user.FindWindowW("#32768", None))
+        menu = w.HMENU(user.SendMessageW(popup, 0x1E1, 0, 0))  # MN_GETHMENU
+        entry = next(
+            i
+            for i in range(user.GetMenuItemCount(menu))
+            if user.GetMenuItemID(menu, i) == command
+        )
+        rect = w.RECT()
+        desk.sure(user.GetMenuItemRect(None, menu, entry, ct.byref(rect)))
+        press((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+        wait_for(lambda: not desk.state(4), "the menu stayed open")
+
+    choose(0xF030)
+    wait_for(lambda: user.IsZoomed(window), "the menu entry did not maximise")
+    choose(0xF120)
+    wait_for(
+        lambda: not user.IsZoomed(window) and desk.place() == before,
+        "the menu entry did not restore",
+    )
+
+
+def close(desk, press):
+    press(*desk.screen(427, 16))
+    assert desk.app.wait(10) == 0
+
+
+def flyouts(desk):
+    """The visible windows of the shell, by handle."""
+    found = {}
+
+    @ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def each(window, _):
+        name, rect, cloaked = ct.create_unicode_buffer(200), w.RECT(), w.DWORD()
+        desk.user.GetClassNameW(w.HWND(window), name, 200)
+        desk.user.GetWindowRect(w.HWND(window), ct.byref(rect))
+        ct.windll.dwmapi.DwmGetWindowAttribute(w.HWND(window), 14, ct.byref(cloaked), 4)
+        if (
+            desk.user.IsWindowVisible(w.HWND(window))
+            and not cloaked.value
+            and window != desk.window.value
+        ):
+            found[window] = (
+                name.value,
+                (rect.left, rect.top, rect.right, rect.bottom),
+            )
+        return True
+
+    desk.user.EnumWindows(each, 0)
+    return found
+
+
+def look(name):
+    """A picture of the screen for the run's artifact."""
+    if folder := os.environ.get("NATIVE_INPUT_PICTURES"):
+        from PIL import ImageGrab
+
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        ImageGrab.grab(all_screens=True).save(Path(folder, name + ".png"))
+
+
+def snap(desk):
+    """Windows offers its snap choices to the mouse, a finger and the keyboard, and each takes one."""
+    user, window = desk.user, desk.window
+    before = desk.place()
+    failures = []
+    for name in ("mouse", "touch", "keyboard"):
+        known = flyouts(desk)
+        x, y = desk.screen(381, 16)
+        if name == "mouse":
+            desk.mouse(x, y)
+            time.sleep(0.2)
+            desk.mouse(x + 1, y)
+        elif name == "touch":
+            desk.contact(TOUCH, x, y, DOWN)
+            for _ in range(40):
+                desk.contact(TOUCH, x, y, MOVE)
+        else:
+            desk.key(0x5B, ord("Z"))
+        time.sleep(2)
+        look("snap-" + name)
+        new = {k: v for k, v in flyouts(desk).items() if known.get(k) != v}
+        print(name, "snap choices", list(new.values()), flush=True)
+        if name == "touch":
+            desk.contact(TOUCH, x, y, UP)
+        if not new:
+            failures.append(name)
+        desk.key(27)
+        desk.mouse(*desk.screen(200, 300))
+        time.sleep(1)
+    assert not failures, failures
     desk.key(0x5B, 0x25)  # Windows and Left
     wait_for(lambda: user.IsWindowArranged(window), "Windows and Left did not snap")
     desk.key(27)  # The offer to fill the other half.
@@ -381,13 +471,23 @@ def menu(desk):
 
 
 def check(program, data):
-    desk = Desk(program, data)
     save = data / "Sudoku" / "puzzle.sdk"
-    try:
-        wait_for(save.exists, "the first puzzle was not kept")
-        kept = save.read_bytes()
-        for name, kind in (("mouse", None), ("touch", TOUCH), ("pen", PEN)):
+    kept = None
 
+    def session(walk):
+        nonlocal kept
+        desk = Desk(program, data)
+        try:
+            wait_for(save.exists, "the first puzzle was not kept")
+            kept = kept or save.read_bytes()
+            walk(desk)
+        finally:
+            if desk.app.poll() is None:
+                desk.app.kill()
+                desk.app.wait(10)
+
+    def device(name, kind):
+        def walk(desk):
             def press(x, y):
                 if kind is None:
                     desk.click(x, y)
@@ -395,12 +495,19 @@ def check(program, data):
                     desk.contact(kind, x, y, DOWN)
                     desk.contact(kind, x, y, UP)
 
-            drag(desk, kind)
-            print(name, "drag and cancel ok", flush=True)
-            buttons(desk, press)
-            print(name, "buttons ok", flush=True)
-        snap(desk)
-        print("snap ok", flush=True)
+            for part, act in (
+                ("drag and cancel", lambda: drag(desk, kind)),
+                ("buttons", lambda: buttons(desk, press)),
+                ("system menu", lambda: system_menu(desk, press)),
+                ("close", lambda: close(desk, press)),
+            ):
+                act()
+                print(name, part, "ok", flush=True)
+            assert save.read_bytes() == kept, "the title bar changed the game"
+
+        session(walk)
+
+    def keyboard(desk):
         menu(desk)
         print("keyboard menu ok", flush=True)
         assert save.read_bytes() == kept, "the title bar changed the game"
@@ -413,11 +520,15 @@ def check(program, data):
         desk.key(0x26)  # Up goes round to the last entry, Close.
         desk.key(13)
         assert desk.app.wait(10) == 0
-        print("NATIVE INPUT OK", flush=True)
-    finally:
-        if desk.app.poll() is None:
-            desk.app.kill()
-            desk.app.wait(10)
+        print("keyboard close ok", flush=True)
+
+    device("mouse", None)
+    device("touch", TOUCH)
+    device("pen", PEN)
+    session(snap)
+    print("snap ok", flush=True)
+    session(keyboard)
+    print("NATIVE INPUT OK", flush=True)
 
 
 if __name__ == "__main__":

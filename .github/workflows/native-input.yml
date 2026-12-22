@@ -55,4 +55,14 @@ jobs:
           python SDK/tools/bootstrap.py
           python SDK/tools/app_build.py Sudoku --no-test
       - name: Operate the title bar
+        env:
+          NATIVE_INPUT_PICTURES: ${{ runner.temp }}\pictures
         run: python Sudoku/tests/native_input.py Sudoku\build\windows\Sudoku.exe
+      - name: Keep what the screen showed
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures
+          path: ${{ runner.temp }}\pictures
+          if-no-files-found: ignore
+          retention-days: 7
