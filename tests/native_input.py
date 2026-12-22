@@ -125,6 +125,21 @@ class GuiThreadInfo(ct.Structure):
     ]
 
 
+LEVELS = 5
+
+
+def position(save):
+    """The number of steps and the 81 digits of a kept puzzle, as `payload` in engine/store.c writes them."""
+    data = save.read_bytes()
+    at = (
+        16 + 45 + LEVELS * 32 + 10 + 81
+    )  # header, puzzle and settings, statistics, time, clues
+    board = at + 4 + 2
+    return int.from_bytes(data[at : at + 2], "little"), [
+        data[board + 6 * i] for i in range(81)
+    ]
+
+
 def wait_for(condition, label, seconds=5):
     end = time.monotonic() + seconds
     while not condition():
@@ -537,12 +552,16 @@ def check(program, data):
         for column in range(9):  # A row always has an empty square.
             desk.click(*desk.screen(16 + 418 * (2 * column + 1) // 18, 76 + 23))
         wait_for(lambda: save.read_bytes() != kept, "playing did not go on")
-        desk.key(27)  # The lock ends, and a digit goes into the square that is chosen.
-        locked = save.read_bytes()
-        for column in range(9):
-            desk.click(*desk.screen(16 + 418 * (2 * column + 1) // 18, 76 + 46 + 23))
-            desk.key(ord("2"))
-        wait_for(lambda: save.read_bytes() != locked, "a typed digit was not kept")
+        # The lock ends, and one step puts a typed digit into the square that is chosen.
+        desk.key(27)
+        steps, digits = position(save)
+        square = 9 + digits[9:18].index(0)
+        desk.click(*desk.screen(16 + 418 * (2 * (square - 9) + 1) // 18, 76 + 46 + 23))
+        desk.key(ord("2"))
+        typed = digits[:square] + [2] + digits[square + 1 :]
+        wait_for(
+            lambda: position(save) == (steps + 1, typed), "a typed digit was not kept"
+        )
         print("keyboard digit ok", flush=True)
         desk.key(0x12, 0x20)
         wait_for(lambda: desk.state(4), "Alt and Space opened no menu")

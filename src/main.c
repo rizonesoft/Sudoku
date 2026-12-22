@@ -92,9 +92,12 @@ static void key_action(Command command) {
     } else if (command == COLOUR_CELL) {
         view.move = save_edit(&file, COLOUR, 0, now(), credit_date());
     } else if (command == CELL || command == LOCK_CELL) {
-        int i = p->selected = view.target;
+        int i = view.target, before = p->selected;
+        p->selected = i;
         if (command == LOCK_CELL && !g->clues[i] && !p->grid[i])
             view.move = save_edit_at(&file, i, view.notes ? NOTE : PLACE, view.lock, now(), credit_date());
+        if (view.move == BAD_MOVE) // refused, so nothing has changed
+            p->selected = before;
     } else if (command >= DIGIT_1) {
         view.move = save_edit(&file, view.notes ? NOTE : PLACE, command - DIGIT_1 + 1, now(), credit_date());
     } else {

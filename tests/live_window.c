@@ -316,13 +316,13 @@ static bool choose(im_window *win, int way, int i) {
         r = (im_rect){r.left * IM_ONE, r.top * IM_ONE, r.right * IM_ONE, r.bottom * IM_ONE};
         return press(win, (im_pointer_kind)way, r, IM_ONE) && view.game->board.selected == i;
     }
-    while (view.game->board.selected / 9 != i / 9)
+    for (int n = 0; n < 8 && view.game->board.selected / 9 != i / 9; n++)
         if (!type(win, 40))
             return false;
-    while (view.game->board.selected != i)
+    for (int n = 0; n < 8 && view.game->board.selected != i; n++)
         if (!type(win, 37))
             return false;
-    return true;
+    return view.game->board.selected == i;
 }
 /* What was typed stays through every appearance: the board, its history, notes on, the lock and the square.
  */
@@ -409,18 +409,18 @@ static bool effects(im_window *win) {
     if (!type(win, 'N') || !type(win, '2') || view.move != OCCUPIED || p->grid[i] != 1 || p->notes[i] ||
         g->cursor != 1 || !type(win, 'N') || view.notes)
         return false;
-    // A digit that stands nine times has no key.
-    int old = g->answer[i], digit = clues[clue];
+    // A digit that stands nine times has no key. The chosen square holds a 1, which a 2 would replace.
     Position kept = *p;
-    for (int k = 0, n = 0; k < 81 && n < 9; k++) {
-        n += p->grid[k] == digit;
-        if (!p->grid[k] && n < 9) {
-            p->grid[k] = digit;
-            n++;
+    int twos = 0;
+    for (int k = 0; k < 81; k++)
+        twos += p->grid[k] == 2;
+    for (int k = 0; k < 81 && twos < 9; k++)
+        if (!p->grid[k]) {
+            p->grid[k] = 2;
+            twos++;
         }
-    }
     Position full = *p;
-    if (!type(win, '0' + digit) || !type(win, 0x60 + digit) || memcmp(&full, p, sizeof full) || !old)
+    if (twos != 9 || !type(win, '2') || !type(win, 0x62) || memcmp(&full, p, sizeof full))
         return false;
     *p = kept;
     // Time runs from the first move, and not in pause.
@@ -543,9 +543,11 @@ static bool daily_probe(im_window *win, bool tomorrow) {
     view.lock = g->answer[last];
     layout(&view);
     local = (im_local_date){0};
+    if (tomorrow)
+        g->board.selected = earlier; // a refused tap does not even choose the square
     if (!(tomorrow ? tap_cell(win, last) : choose(win, 3, last) && type(win, '0' + g->answer[last])) ||
         view.move != BAD_MOVE || g->board.solved || g->cursor != history || file.dirty || s->credited ||
-        !view.lock)
+        !view.lock || g->board.selected != (tomorrow ? earlier : last))
         return false;
     local = tomorrow ? (im_local_date){2024, 3, 1} : (im_local_date){2024, 2, 29};
     unsigned streak = tomorrow ? 0 : 1;

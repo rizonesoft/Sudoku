@@ -33,7 +33,8 @@ static Command meaning(const im_event *e) {
 Command play_key(View *v, const im_event *e) {
     if (v->pressed)
         return NONE;
-    if (!e->mods && !e->key_repeat && (e->key == 'P' || (e->key == 27 && v->game->paused)))
+    bool plain = !(e->mods & ~(uint32_t)IM_MOD_SHIFT) && !e->key_repeat;
+    if (plain && (e->key == 'P' || (e->key == 27 && v->game->paused)))
         return v->game->board.solved || v->entering ? NONE : PAUSE;
     Command c = meaning(e);
     if (c == NONE || !key_enabled(v, c))

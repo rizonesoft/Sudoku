@@ -182,8 +182,9 @@ void hold_step(View *v) {
 }
 
 bool lock_shortcut(View *v, const im_event *e) {
-    if (e->key == 27) {
-        v->lock = 0;
+    if (e->key == 27) { // it ends one thing at a time: a press or a pause comes before the lock
+        if (!v->pressed && !v->game->paused)
+            v->lock = 0;
         return false;
     }
     // Num Lock turns Shift and a keypad digit into navigation without Shift. The SDK says which key it was.

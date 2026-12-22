@@ -62,7 +62,9 @@ static im_fixed width(View *v, const char *s, Face face, int size) {
 }
 static im_rect box(im_fixed x, im_fixed y, im_fixed w, im_fixed h) { return (im_rect){x, y, x + w, y + h}; }
 static bool enabled(View *v, Command cmd) {
-    return cmd >= TOOL_UNDO ? key_enabled(v, cmd) : cmd != PAUSE || (!v->game->board.solved && !v->entering);
+    return cmd >= TOOL_UNDO ? key_enabled(v, cmd)
+           : cmd == PAUSE   ? !v->game->board.solved && !v->entering
+                            : !v->game->paused;
 }
 static Element *node(View *v, const char *name, im_rect rect, Role ink) {
     Element *e = &v->nodes[v->count++];
@@ -380,8 +382,8 @@ Command handle(View *v, const im_event *e) {
             while (!enabled(v, v->focus));
         } else if (e->key == 27)
             cancel_press(v);
-        else if (!e->key_repeat && (e->key == 13 || e->key == 32) && !v->pressed && v->focus &&
-                 enabled(v, v->focus)) {
+        else if (!e->key_repeat && !(e->mods & IM_MOD_CTRL) && (e->key == 13 || e->key == 32) &&
+                 !v->pressed && v->focus && enabled(v, v->focus)) {
             v->pressed = v->focus;
             v->key = e->key;
             v->keyboard = true;

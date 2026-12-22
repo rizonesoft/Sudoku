@@ -10,7 +10,7 @@ static int hover_tests(im_surface *dest, Style *style) {
     game.elapsed = 999;
     if (next_frame(&v) != 1)
         return 40;
-    game.paused = true;
+    game.started = false; // no clock to wait for
     for (int i = 0; i < v.count; i++) {
         Element *a = &v.nodes[i];
         if (!a->button)
@@ -201,12 +201,14 @@ static bool traversal(void) {
         v.entering = state == 1;
         game.board.solved = state == 2;
         game.paused = state == 3;
-        Command expected[20] = {DIFFICULTY};
+        Command expected[20] = {game.paused ? PAUSE : DIFFICULTY}; // in a pause it is all there is
         int n = 1;
-        if (!game.board.solved && !v.entering)
+        if (!game.board.solved && !v.entering && !game.paused)
             expected[n++] = PAUSE;
-        expected[n++] = NEW_GAME;
-        expected[n++] = MORE;
+        if (!game.paused) {
+            expected[n++] = NEW_GAME;
+            expected[n++] = MORE;
+        }
         if (!game.board.solved && !game.paused) {
             if (!v.entering) {
                 expected[n++] = TOOL_NOTES;

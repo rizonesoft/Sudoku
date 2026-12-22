@@ -39,6 +39,7 @@ static bool keys(void) {
                  {'N', S, TOOL_NOTES, NONE},
                  {'H', 0, TOOL_HINT, NONE},
                  {'P', 0, PAUSE, NONE},
+                 {'P', S, PAUSE, NONE},
                  {'C', 0, COLOUR_CELL, NONE},
                  {'0', 0, TOOL_ERASE, NONE},
                  {0x60, 0, TOOL_ERASE, NONE},
@@ -94,6 +95,11 @@ static bool squares(im_pointer_kind device) {
     // No key acts while a square is held.
     if (handle(&v, &e) || down(39, 0, false) || down('5', 0, false) || down('P', 0, false))
         return false;
+    // Escape lets go of the press and leaves the lock for the next one.
+    v.lock = 3;
+    if (down(27, 0, false) || v.pressed || v.lock != 3 || handle(&v, &up) || down(27, 0, false) || v.lock)
+        return false;
+    handle(&v, &e);
     // Another contact neither moves nor ends it, and every way to lose the press drops it for good.
     im_event other = e, home = e;
     other.pointer_id = 4;
@@ -125,6 +131,44 @@ static bool squares(im_pointer_kind device) {
     return !v.pressed;
 }
 
+/* A button that has the focus is pressed by Enter and Space alone or with Shift, and not with Ctrl. */
+static bool focused(void) {
+    static const int press[] = {13, 32};
+    for (unsigned i = 0; i < 2; i++)
+        for (uint32_t mods = 0; mods < 3; mods++) {
+            v.focus = DIGIT_1;
+            uint32_t held = mods == 1 ? IM_MOD_SHIFT : mods == 2 ? IM_MOD_CTRL : 0;
+            down(press[i], held, false);
+            if ((v.pressed == DIGIT_1) != (mods < 2) ||
+                handle(&v, &(im_event){.kind = IM_KEY_UP, .key = press[i], .mods = held}) !=
+                    (mods < 2 ? DIGIT_1 : NONE))
+                return false;
+        }
+    return true;
+}
+/* In a pause Tab stays on the one button that goes on, and no other takes a press. */
+static bool stands(void) {
+    for (int n = 0; n < 20; n++)
+        if (down(9, n % 2 ? IM_MOD_SHIFT : 0, false) || v.focus != PAUSE)
+            return false;
+    static const Command dead[] = {DIFFICULTY, NEW_GAME, MORE};
+    for (unsigned i = 0; i < sizeof dead / sizeof dead[0]; i++) {
+        v.focus = dead[i];
+        if (down(13, 0, false) || v.pressed)
+            return false;
+        for (int n = 0; n < v.count; n++) {
+            im_rect r = v.nodes[n].box;
+            im_event e = {.kind = IM_POINTER_DOWN,
+                          .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                          .x = (r.left + r.right) / 2 / IM_ONE,
+                          .y = (r.top + r.bottom) / 2 / IM_ONE};
+            if (v.nodes[n].button == dead[i] && (handle(&v, &e) || v.pressed))
+                return false;
+        }
+    }
+    return true;
+}
+
 int play_tests(void) {
     if (!view_init(&v, &game))
         return 130;
@@ -139,14 +183,21 @@ int play_tests(void) {
     for (int device = 0; device <= 2; device++)
         if (!squares((im_pointer_kind)device))
             return 133;
+    if (!focused())
+        return 137;
     // In pause only P and Escape do anything, and Escape does nothing to a running game.
     game.paused = true;
     static const int silent[] = {37, 39, '5', '0', 'N', 'H', 'C', 8};
     for (unsigned i = 0; i < sizeof silent / sizeof silent[0]; i++)
         if (down(silent[i], 0, false))
             return 134;
-    if (down('Z', IM_MOD_CTRL, false) || down('P', 0, false) != PAUSE || down(27, 0, false) != PAUSE)
+    v.lock = 3;
+    if (down('Z', IM_MOD_CTRL, false) || down('P', 0, false) != PAUSE || down(27, 0, false) != PAUSE ||
+        v.lock != 3)
         return 135;
+    v.lock = 0;
+    if (!stands())
+        return 138;
     game.paused = false;
     game.board.solved = true;
     if (down('P', 0, false) || down('5', 0, false) || down('H', 0, false) || down('N', 0, false) ||
