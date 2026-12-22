@@ -57,10 +57,12 @@ title: "TODO-01 -- Sudoku"
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
 | 24 | §24 | Small windows and maximise | §23 | [ ] |
 | 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [ ] |
-| 26 | §26 | Endurance, notices and the archive | §23, §25, §29 | [ ] |
+| 26 | §26 | Endurance, notices and the archive | §23, §25, §29, §30 | [ ] |
 | 27 | §27 | The operator's look | §26 | [ ] |
 | 28 | §28 | Drawing only what changed | §25 | [ ] |
 | 29 | §29 | Speed and resource limits | §28 | [ ] |
+| 30 | §30 | README, pictures and docs | §16 | [ ] |
+| 31 | §31 | Website and drift | §30 | [ ] |
 
 ## 1. Solver
 > **Started:** 2026-12-17T03:02:39Z
@@ -1286,6 +1288,8 @@ What a person downloads, proved over time.
 
 **Corrected 2026-12-22:** After the plan review. What a person reads. `README.txt` in the archive is made from the README. The test reads it out of the archive and finds how to unpack it, how to compare the digest, that Windows will say that the publisher is unknown, where the puzzle is kept, that a read-only folder is enough, that nothing is sent, how to remove program and puzzle, and the address of the source. The path of the kept file in it is the one that the program used in the clean Windows.
 
+**Corrected 2026-12-22:** `README.md`, `tools/pictures.py` and `docs/pictures/` are made in §30, which the operator asked for early. This section keeps the archive's `README.txt` and the last look at both when all is built.
+
 **Corrected 2026-12-22:** After the plan review. Version 1.0.0 has its place: an item of §27 sets it after the operator's approval, and makes archive, record and checks again.
 
 **Phase:** 3
@@ -1304,7 +1308,7 @@ What a person downloads, proved over time.
 - [ ] Measure start, memory and rest in `tools/measure.py`. Done when: each is in its limit, also with the slowest kept puzzle, and in the record of the archive with commit and machine, and a program that waits 300 ms before its first frame fails. Cheaper substitute: a guess.
 - [ ] Pack program, licence and notices in `tools/package.py`. Done when: two clean clones give the same bytes, `--check` passes on the record, and each fault named above is refused by a test in `tests/test_package.py`. Cheaper substitute: a link.
 - [ ] Unpack, run and remove it on a clean Windows 11 with `tests/clean_windows.py` and `tests/clean_windows.ps1`. Done when: the run passes for the archive of the record, only the kept file and its lock are left, and each planted change is found. Cheaper substitute: the developer's machine.
-- [ ] Tell what Sudoku does in `README.md` with pictures from `tools/pictures.py`. Done when: `tools/pictures.py --check` passes, a changed picture fails it, each feature names a verified section, and `README.txt` in the archive has all that is named above. Cheaper substitute: pictures of the page.
+- [ ] Bring the README and pictures of §30 to the finished program and make `README.txt` of the archive from them. Done when: `tools/pictures.py --check` passes, each feature that the README names is a verified section, sections §17 to §25 among them, and `README.txt` in the archive has all that is named above. Cheaper substitute: the README as §30 left it.
 - [ ] Commit: `release: endurance, notices and archive`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .`, `python3 tools/soak.py`, `python3 tools/measure.py`, `python3 tools/package.py`, `python3 tools/pictures.py --check` and `python3 tests/clean_windows.py` exit 0 on one commit, and `python3 tools/package.py --check` on the commit of its record.
@@ -1398,6 +1402,66 @@ Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests
 - [ ] Commit: `tests: speed and resource limits`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 with every limit measured, and exits with another code for each planted fault of `tests/test_measure.py`.
+
+## 30. README, pictures and docs
+
+Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and Screensavers, give their repos the premium treatment like SDK, Fonts, Brand, and OS. Update the README, add branding, add badges, add screenshots, complete the docs, etc."
+
+**What is there:** `README.md` has the build, the design and the licence. It has no banner, badge or picture and says nothing of what Sudoku does. There are no docs for a player, the GitHub page has a description and no address or topics, and there is no release.
+
+**Rules:** The README follows the order and look of the SDK's: banner for light and dark, badges, links to the family, status, pictures, what works today, build, docs and licence. It names only what is on `main` and proved, and says that there is no release yet. Pictures come from the capture build of the real program in both themes, never from `design/frames/`, and each has alternative text. The banner is drawn by Impossible Brand from the program's identity; it is asked for by `helio`, and the README has the icon and the name until it comes. Counts, version and commit are computed or left out, never typed. Each section that changes what a player sees or does changes the docs and pictures with it.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** no
+**Threat model:** a picture or a sentence that is older than the program; a promise of something that is not built; a link that is dead; a reader with a dark or a light page, on a phone or with a screen reader; a picture that shows a person's folder, name or file.
+
+**Build order:**
+
+1. Make the pictures. Done when: the check fails for an old one.
+2. Write README and docs. Done when: every link and claim is checked.
+3. Set the GitHub page. Done when: it says what the README says.
+
+- [ ] Make `docs/pictures/` with `tools/pictures.py` from the capture build, in both themes. Done when: `tools/pictures.py --check` passes, and fails for a picture that the program no longer draws. Cheaper substitute: the design's frames.
+- [ ] Ask lane `impossible/brand` for a light and a dark banner and put them in `identity/`. Done when: `README.md` shows them by theme, or the icon and name while the request is open. Cheaper substitute: a banner drawn here.
+- [ ] Write `README.md` in the order above. Done when: it has working badges, the family's links, status, two pictures, what works today, build, docs and licence, and each feature names its verified section in a comment that `tests/test_readme.py` reads. Cheaper substitute: a list of plans.
+- [ ] Write `docs/playing.md` with what Sudoku does, each key, pointer, touch and pen action, hints and checking. Done when: `tests/test_readme.py` finds each key that `src/keys.c` and `src/play.c` take in it, and none that is not there. Cheaper substitute: a list of digits.
+- [ ] Write `docs/files.md` with where the puzzle is kept, what is in it, that nothing is sent, and how to remove it. Done when: the path is the one that `src/store_file.c` uses, as the test reads it. Cheaper substitute: the folder's name.
+- [ ] Write `docs/accessibility.md` and `docs/building.md`, the first with what works and what does not yet. Done when: the commands of the second pass in a clean clone, and the first names §23 to §25 as open until they are verified. Cheaper substitute: a promise.
+- [ ] Check links, headings, alternative text and claims in `tests/test_readme.py`. Done when: a dead file link, a missing alternative text and a feature of an open section each fail. Cheaper substitute: a look.
+- [ ] Set description, topics and address of the GitHub page with `gh repo edit`. Done when: `gh repo view --json description,homepageUrl,repositoryTopics` gives those that `app.json` or the README has; the address is set once §31 answers there. Cheaper substitute: the description of today.
+- [ ] Commit: `docs: README, pictures and docs`
+
+**Test checkpoint:** `python3 -m unittest tests.test_readme` and `python3 tools/pictures.py --check` exit 0, and each planted fault above fails.
+
+## 31. Website and drift
+
+Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each and make sure the existing pages are correct, up to date, and properly interlinked. Give each a subdomain" and "For all of this, implement drift detection and automatic repair."
+
+**What is there:** GitHub Pages is on for this repository with the build type workflow, and `sudoku.impossibleos.co` is claimed and points to it. Nothing is published there.
+
+**Whose it is:** Impossible SDK owns the kit: template, family list, checks and repair, run through the pin. This section gives the kit the facts, words and pictures of Sudoku and publishes. When the pinned SDK has no kit yet, it is looked for on the SDK's work list and main and added there with `tools/contribute.py`, not written here a second time. The look of the page is the kit's, so `design/SPEC.md` does not rule it.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+**Threat model:** a site older than `main`; a family list that cannot be fetched or is wrong; a publish that stops half way; a repair that would overwrite someone's prose; a workflow token with more rights than it needs; a script or a picture from elsewhere on the page; a reader on a phone, with keyboard alone, with a screen reader or without scripts.
+
+**Build order:**
+
+1. Give the kit its facts. Done when: the site is built from `app.json`, README and docs.
+2. Publish. Done when: the live site is the built one.
+3. Find drift and repair it. Done when: planted drift is repaired or named.
+
+- [ ] Give `app.json` the line, topics, address, highlights and pictures that the kit reads. Done when: the kit's build passes, and fails for a missing one. Cheaper substitute: facts typed into a page.
+- [ ] Build home page and docs from `README.md` and `docs/` with the kit. Done when: light, dark, phone, keyboard, social card, sitemap and 404 pass the kit's own checks. Cheaper substitute: one page.
+- [ ] Publish with `.github/workflows/site.yml` on a push to `main`. Done when: `https://sudoku.impossibleos.co/` gives the built files byte for byte, over HTTPS. Cheaper substitute: the github.io address.
+- [ ] Run the kit's drift check in the build and in GitHub's. Done when: a changed generated part of the README, an old picture, a dead link, another description on GitHub and a changed live file each fail by name. Cheaper substitute: a check of links.
+- [ ] Repair on a schedule with the kit's workflow. Done when: planted drift of a generated part is committed and published again without a hand, prose is left as it was and becomes an issue, and a family list that cannot be fetched leaves the last good one. Cheaper substitute: a mail.
+- [ ] Tell lanes `impossible/apps`, `impossible/brand` and `impossible/watcher` that the address answers. Done when: the family list has Sudoku, and its site links the others and is linked by them. Cheaper substitute: links from here alone.
+- [ ] Commit: `site: sudoku.impossibleos.co`
+
+**Test checkpoint:** `python3 -m unittest tests.test_site` runs the drift check of the pinned SDK's kit on this repository and its live address and exits 0, and each planted drift fails by name.
 
 ## Verification
 
