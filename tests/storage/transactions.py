@@ -763,8 +763,8 @@ class Transactions(unittest.TestCase):
         self.assertTrue(old)
         self.addCleanup(ui.SetThreadDpiAwarenessContext, w.HANDLE(old))
         hwnd = w.HWND(windows[0])
-        ui.FindWindowW.restype = w.HWND
-        ui.FindWindowW.argtypes = [w.LPCWSTR, w.LPCWSTR]
+        ui.FindWindowExW.restype = w.HWND
+        ui.FindWindowExW.argtypes = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR]
         ui.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
         icon, title, client, buttons = 3, 2, 1, [8, 9, 20]
 
@@ -821,7 +821,10 @@ class Transactions(unittest.TestCase):
             end = time.monotonic() + 10
             while time.monotonic() < end:
                 self.assertTrue(ui.GetGUIThreadInfo(thread, ctypes.byref(info)))
-                popup = ui.FindWindowW("#32768", None)
+                # Another program can have a menu open on this desktop too.
+                popup = ui.FindWindowExW(None, None, "#32768", None)
+                while popup and ui.GetWindowThreadProcessId(popup, None) != thread:
+                    popup = ui.FindWindowExW(None, popup, "#32768", None)
                 now = bool(popup and ui.IsWindowVisible(popup)), bool(info.flags & 0x4)
                 if now == (shown, mode):
                     return
@@ -953,6 +956,8 @@ class Transactions(unittest.TestCase):
             else:
                 send(0x10)
 
+        if last == "close":  # whoever is at the computer can hold a key meanwhile
+            self.hold_control(ui, windows[0])
         for fault in "159":
             send(0x100, ord(fault))
             self.assertEqual(self.line(app), b"armed\n")
@@ -968,6 +973,15 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.line(app), b"restored\n")
         self.assertEqual(app.wait(timeout=15), int(last in ("display", "icon")))
         self.assertEqual(self.call("open")[0][8], 1)
+
+    def hold_control(self, ui, hwnd):
+        """The window's thread sees Ctrl held, as when somebody presses it on the real keyboard."""
+        own = ctypes.WinDLL("kernel32").GetCurrentThreadId()
+        its = ui.GetWindowThreadProcessId(hwnd, None)
+        self.assertTrue(ui.AttachThreadInput(own, its, True))
+        keys = (ctypes.c_ubyte * 256)()
+        keys[0x11] = keys[0xA2] = 0x80
+        self.assertTrue(ui.SetKeyboardState(keys))
 
     def check_icon(self, ui, hwnd):
         from ctypes import wintypes as w

@@ -61,7 +61,7 @@ static bool invalidate(im_window *win, int left, int top, int right, int bottom)
 
 static im_window *host;
 static bool control(im_window *win, const im_event *e) {
-    if (e->kind != IM_KEY_DOWN || e->mods)
+    if (e->kind != IM_KEY_DOWN) // its keys act whatever is held: Windows reads that from the real keyboard
         return event(win, e);
     Game *g = view.game;
     if (e->key == 'I') {

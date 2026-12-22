@@ -46,7 +46,8 @@ static bool snapshot(const im_window *win, im_appearance *out) {
 }
 
 static bool change(im_window *win, const im_event *e) {
-    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9' + 12) {
+    // Whatever is held: Windows reads that from the real keyboard.
+    if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 12) {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
