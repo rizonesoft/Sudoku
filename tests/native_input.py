@@ -375,146 +375,71 @@ def look(name):
 
 
 def snap(desk):
-    """Windows offers its snap choices to the mouse and the keyboard, and each takes the left half."""
+    """Windows offers its snap choices, and each device takes the left half from them.
+
+    The mouse rests on the maximise button and the keyboard has Windows and Z. A finger drags the title bar to
+    the top edge: holding the button offers nothing by touch, in a plain window either.
+    """
     user, window = desk.user, desk.window
     before = desk.place()
-    failures = []
-    for name in ("mouse", "touch", "keyboard"):
+
+    def mouse():
         x, y = desk.screen(381, 16)
-        if name == "mouse":
-            desk.mouse(x, y)
-            time.sleep(0.2)
-            desk.mouse(x + 1, y)
-        elif name == "touch":
-            desk.contact(TOUCH, x, y, DOWN)
-            for _ in range(60):
-                desk.contact(TOUCH, x, y, MOVE)
-        else:
-            desk.key(0x5B, ord("Z"))
+        desk.mouse(x, y)
+        time.sleep(0.2)
+        desk.mouse(x + 1, y)
         time.sleep(1.5)
-        look("snap-" + name)
-        if name == "touch":
-            desk.contact(TOUCH, x, y, UP)
-            time.sleep(1)
-            look("snap-touch-up")
-        if name == "keyboard":
-            desk.key(ord("1"))
-            time.sleep(1)
-            look("snap-keyboard-1")
-            desk.key(ord("1"))
-        elif name == "mouse":  # The first half of the first choice, under the button.
-            for step in range(1, 9):
-                desk.mouse(x - 10 * step, y + 8 * step)
-            desk.click(x - 80, y + 64)
-        else:
-            desk.contact(TOUCH, x - 80, y + 64, DOWN)
-            desk.contact(TOUCH, x - 80, y + 64, UP)
-        time.sleep(2)
-        look(f"snap-{name}-chosen")
-        arranged = bool(user.IsWindowArranged(window))
-        print(name, "snap", arranged, user.IsZoomed(window), desk.place(), flush=True)
-        if not arranged:
-            failures.append(name)
+        look("snap-mouse")
+        for step in range(
+            1, 9
+        ):  # The first half of the first choice, under the button.
+            desk.mouse(x - 10 * step, y + 8 * step)
+        desk.click(x - 80, y + 64)
+
+    def touch():
+        def move(start, end, steps=20):
+            for k in range(1, steps + 1):
+                x, y = (a + (b - a) * k // steps for a, b in zip(start, end))
+                desk.contact(TOUCH, x, y, MOVE)
+
+        start, middle = desk.screen(200, 16), user.GetSystemMetrics(0) // 2
+        desk.contact(TOUCH, *start, DOWN)
+        move(start, (middle, 4))
+        move((middle, 4), (middle, 4), 40)
+        look("snap-touch")
+        first = (middle - 331, 104)  # The first half in the bar that came down.
+        move((middle, 4), (middle, 60))
+        move((middle, 60), first)
+        move(first, first, 10)
+        desk.contact(TOUCH, *first, UP)
+
+    def keyboard():
+        desk.key(0x5B, ord("Z"))
+        time.sleep(1.5)
+        look("snap-keyboard")
+        desk.key(ord("1"))  # The first choice, and then its first half.
+        time.sleep(1)
+        desk.key(ord("1"))
+
+    width = user.GetSystemMetrics(0)
+    for name, choose in (("mouse", mouse), ("touch", touch), ("keyboard", keyboard)):
+        choose()
+        wait_for(lambda: user.IsWindowArranged(window), f"{name} took no snap choice")
+        place = desk.place()
+        assert place[0] <= 0 and place[1] <= 0 and place[2] < width * 0.6, (name, place)
         desk.key(27)  # The offer to fill the other half.
         user.ShowWindow(window, 9)
+        wait_for(
+            lambda: not user.IsWindowArranged(window) and desk.place() == before,
+            f"the snap by {name} did not end in place",
+        )
         user.SetForegroundWindow(window)
-        time.sleep(1)
-    print("snap back", desk.place() == before, flush=True)
-    assert not failures, failures
-
-
-def probe(desk):
-    """Taps along the icon, and the ways a finger may reach the snap choices, here and in a plain window."""
-    plain = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import tkinter as t; r=t.Tk(); r.title('Plain'); r.geometry('400x300+500+100'); r.mainloop()",
-        ]
-    )
-    user = desk.user
-
-    def finger(points, holds=0):
-        desk.contact(TOUCH, *points[0], DOWN)
-        for point in points:
-            desk.contact(TOUCH, *point, MOVE)
-        for _ in range(holds):
-            desk.contact(TOUCH, *points[-1], MOVE)
-
-    try:
-        wait_for(lambda: user.FindWindowW(None, "Plain"), "no plain window", 20)
-        time.sleep(1)
-        for title in ("Sudoku", "Plain"):
-            window = w.HWND(user.FindWindowW(None, title))
-            thread = user.GetWindowThreadProcessId(window, None)
-            for front in (False, True):
-                for dx in (12, 16, 18, 20, 25, 30, 34):
-                    rect = w.RECT()
-                    user.GetWindowRect(window, ct.byref(rect))
-                    if not front:
-                        other = "Plain" if title == "Sudoku" else "Sudoku"
-                        user.SetForegroundWindow(w.HWND(user.FindWindowW(None, other)))
-                        time.sleep(0.3)
-                    x, y = rect.left + dx, rect.top + 16
-                    hit = user.SendMessageW(window, 0x84, 0, x | y << 16)
-                    finger([(x, y)])
-                    desk.contact(TOUCH, x, y, UP)
-                    time.sleep(0.8)
-                    info = GuiThreadInfo(cbSize=ct.sizeof(GuiThreadInfo))
-                    user.GetGUIThreadInfo(thread, ct.byref(info))
-                    opened = bool(info.flags & 4)
-                    print(
-                        "tap",
-                        title,
-                        "front" if front else "behind",
-                        dx,
-                        hit,
-                        opened,
-                        flush=True,
-                    )
-                    if opened:
-                        desk.key(27)
-                    time.sleep(0.6)
-            user.SetForegroundWindow(window)
-            time.sleep(0.5)
-            rect = w.RECT()
-            user.GetWindowRect(window, ct.byref(rect))
-            x, y = rect.right - 78, rect.top + 16
-            print(
-                "hold",
-                title,
-                user.SendMessageW(window, 0x84, 0, x | y << 16),
-                flush=True,
-            )
-            finger([(x, y)], 70)
-            look(f"hold-{title}")
-            desk.contact(TOUCH, x, y, UP)
-            time.sleep(1)
-            look(f"hold-{title}-up")
-            user.ShowWindow(window, 9)
-            time.sleep(0.5)
-            user.GetWindowRect(window, ct.byref(rect))
-            x, y = rect.left + 200, rect.top + 16
-            finger(
-                [(x + (512 - x) * k // 20, y + (4 - y) * k // 20) for k in range(21)],
-                40,
-            )
-            look(f"top-{title}")
-            desk.contact(TOUCH, 512, 4, UP)
-            time.sleep(1.5)
-            look(f"top-{title}-up")
-            print(
-                "top",
-                title,
-                user.IsZoomed(window),
-                user.IsWindowArranged(window),
-                flush=True,
-            )
-            user.ShowWindow(window, 9)
-            time.sleep(0.5)
-    finally:
-        plain.kill()
-        plain.wait(10)
+        wait_for(
+            lambda: user.GetForegroundWindow() == window.value,
+            "it did not come back to the front",
+        )
+        time.sleep(0.5)
+        print(name, "snap ok", flush=True)
 
 
 def menu(desk):
@@ -607,7 +532,6 @@ def check(program, data):
     device("mouse", None)
     device("touch", TOUCH)
     device("pen", PEN)
-    session(probe)
     session(snap)
     session(keyboard)
     if failures:
