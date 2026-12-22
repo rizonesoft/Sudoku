@@ -1202,25 +1202,46 @@ The frames are proved at 96 DPI, some of them without the title bar. This proves
 
 What a person downloads, proved over time.
 
+**Corrected 2026-12-22:** What stands already: `prove.py` builds and tests, the live window has been driven through every control, and `build/<host>/objects.json` names each object that is linked with its source. What does not: nothing runs longer than two minutes, the program has no icon and no version in Explorer, `app.json` says 0.0.0, no notice goes with the fonts, and there is no archive. The installer, file types, updates and signing are Impossible SDK's `D08 T01` and not of this section: an archive is unpacked, and Windows says that its publisher is unknown.
+
+**Corrected 2026-12-22:** Endurance. `tools/soak.py` starts the released `Sudoku.exe` on the private desktop with a folder of its own for the kept file, and drives it for 20 minutes with messages of keys, mouse and wheel from a seed that it prints: squares, digits, tools, hints, every menu entry, every dialog, puzzles of each level and of a day, one's own puzzle, pause, other sizes, minimise and back, and every two minutes a close and a start. Touch and pen come from a driver alone and are proved by §15. After each minute it brings the program to one state, which is a new Easy puzzle at 450 x 656 with nothing open and the clock hidden, and measures there. A run that ends early, a window that does not answer within five seconds, a question about a failed save and an exit code other than 0 each fail.
+
+**Corrected 2026-12-22:** What endurance measures. Since a close every two minutes would hide a leak, the 20 minutes are two runs beside each other: one is never closed and is measured, the other is closed and started again and has to find its puzzle each time. Private bytes, kernel handles, GDI objects and USER objects are each the median of five looks, and at the end none is more than 2 percent, or two handles, above its value after five minutes; less is no fault. Frame time is that of 200 whole repaints, asked for by the test and waited for. Its lowest tenth is compared, because another program's load only ever adds, and may be 10 percent above that after five minutes, which is what two measurements of an unchanged program differ by on this machine.
+
+**Corrected 2026-12-22:** The planted leak. `soak-leak.exe` is the same program with one allocation of 4 KiB for each frame that is never freed, and `soak-handle.exe` with one event handle for each save. Two minutes of `tools/soak.py` have to fail for each with the name of what grew, and pass for the program itself. Both are test builds that `tools/package.py` refuses.
+
+**Corrected 2026-12-22:** Start and memory. `tools/measure.py` starts the released program 20 times, with a kept puzzle in half of them, and takes the time from the call that creates the process until the visible window has painted its first frame and answers. The slowest but one is under 300 ms. Ten seconds later private working set and private bytes are both under 40 MB, at 100 percent and at 300. While it stands still with the clock hidden it uses no processor time in ten seconds that Windows can measure. `docs/performance.md` has each number with the commit, Windows, processor and memory of the machine, and the command. The program is not made slower by a wait for a puzzle: the stock fills after the first frame.
+
+**Corrected 2026-12-22:** Notices. `tools/package.py` has a table of who made what is in the program: Selenium UI (SIL Open Font License 1.1), Impossible Symbols and the measures of WinUI (MIT), Impossible SDK (MIT), Unicode data (Unicode License 3), and the compiler's runtime where it is linked (Apache 2.0 with the LLVM exception). Each object in `objects.json` and each file that `#embed` or a resource takes in has to have a line of that table, so what is added later without a notice fails the archive. `licenses/` in the archive has the texts as their makers wrote them, taken from this repository and the pinned SDK. `SOURCE.txt` says where the source of just this program is, with both commits, as the GPL asks.
+
+**Corrected 2026-12-22:** The archive. `build/Sudoku-<version>-windows-x64.zip` has one folder `Sudoku` with `Sudoku.exe`, `LICENSE.txt`, `README.txt`, `SOURCE.txt`, `CHANGELOG.txt` and `licenses/`, in a fixed order, with one fixed time and no field of the machine. It is made from a commit: a dirty folder is refused. Two builds from two clean clones in two folders give the same archive, byte for byte, and its SHA-256 stands beside it. A changed byte, a missing notice, a test build, a version that differs from `CHANGELOG.md` and a program whose import check fails are each refused.
+
+**Corrected 2026-12-22:** Version and icon. `app.json` is where the version is written. `CMakeLists.txt` makes from it a resource with name, version, copyright and licence, and with the icon of the window at 16, 20, 24, 32, 40, 48, 64 and 256 pixels, drawn by the function that draws the window's own, so that Explorer, Start and the taskbar show what the title bar shows. The version is 0.9.0: complete, and not yet looked at by the operator. §27 makes it 1.0.0, and publishing it is the operator's act.
+
+**Corrected 2026-12-22:** A clean Windows. A job of `.github/workflows/archive.yml` gets the archive alone, without source, SDK or build tools, on a new Windows of GitHub. It unpacks it with Windows' own tool into a folder with a space and a letter that is not English, starts it, plays a square with real mouse and keyboard, closes it, starts it again, finds the square, closes it and deletes the folder. Before and after, the files under the person's profile and the registry of the person are listed: the kept file and its lock in the program's own folder are the only ones that are new, save for what Windows itself writes down of any program that is started, which the test lists by name and proves by starting another program. The same is done from a folder that cannot be written to.
+
+**Corrected 2026-12-22:** README. `tools/pictures.py` makes `docs/pictures/` with the capture program from states of the design, and `--check` fails when a picture is not what the program draws today. The README says what Sudoku does, how to get it, what it keeps and where, and that it sends nothing. Each feature in its list names a section of this TODO that is verified, in a comment that the test reads, so that none is promised that is not there.
+
 **Phase:** 3
 **Needs:** display-session
 **Surface:** no
-**Threat model:** Windows 11 on x64 through the pinned SDK; mixed DPI from 100 to 300 percent; pointer, pen, touch and keyboard events in any order; theme, contrast, scale and focus change at any moment; another program holds the clipboard or the files.
+**Threat model:** Windows 11 on x64 through the pinned SDK; hours of use with any order of keys, mouse, menus and sizes; a program that is stopped at any moment; an archive that was changed on its way; a folder that is read-only or has any name; other programs that use the machine while it is measured.
 
 **Build order:**
 
-1. Run it long. Done when: the record is committed.
-2. Pack it. Done when: a clean Windows runs it.
+1. Give the program its version and icon. Done when: the version read from `Sudoku.exe` is that of `app.json`.
+2. Run it long and measure it. Done when: `docs/performance.md` has the numbers of the commit.
+3. Pack it. Done when: a clean Windows runs it and is as before.
 
-- [ ] Drive the program with random input for 20 real minutes in `tools/soak.py`, apart from `prove.py`. Done when: memory, handles and frame time at the end are within 2 percent of those after five minutes, and a planted leak is found. Cheaper substitute: a minute.
-- [ ] Start it in under 300 ms and use under 40 MB, measured by `tools/measure.py`. Done when: both are in `docs/performance.md` with commit and machine. Cheaper substitute: a guess.
-- [ ] Pack program, licence and the notices of Selenium UI and Impossible Symbols in `tools/package.py`. Done when: two runs give the same bytes, and leaving out a notice fails. Cheaper substitute: a link.
-- [ ] Install, run and remove it on a clean Windows. Done when: nothing is left but what the person made. Cheaper substitute: the developer's machine.
-- [ ] Tell what Sudoku does in `README.md` with pictures made by the program. Done when: each picture equals its state and no feature is named that is not there. Cheaper substitute: pictures of the page.
-- [ ] Set the version in `app.json` and write `CHANGELOG.md`. Done when: the program's own version equals it. Cheaper substitute: 0.0.0.
+- [ ] Set the version in `app.json`, make the resource with version and icon in `CMakeLists.txt` and `tools/make_resource.py`, and write `CHANGELOG.md`. Done when: `tests/test_package.py` reads name and version from the built program with Windows' own function and they equal `app.json` and the newest entry of `CHANGELOG.md`, each size of the icon equals what the window draws at that size, and a changed `app.json` changes the program. Cheaper substitute: 0.0.0.
+- [ ] Drive the program with random input for 20 real minutes in `tools/soak.py`, apart from `prove.py`. Done when: memory, handles and frame time stay in the limits above, the second run finds its puzzle after each start, and both planted leaks are found by name. Cheaper substitute: a minute.
+- [ ] Measure start, memory and rest in `tools/measure.py`. Done when: each is in its limit and in `docs/performance.md` with commit and machine, and a program that waits 300 ms before its first frame fails. Cheaper substitute: a guess.
+- [ ] Pack program, licence and notices in `tools/package.py`. Done when: two clean clones give the same bytes, and each fault named above is refused by a test in `tests/test_package.py`. Cheaper substitute: a link.
+- [ ] Unpack, run and remove it on a clean Windows in `.github/workflows/archive.yml` with `tests/clean_windows.py`. Done when: the job is green for the commit, only the kept file and its lock are left, and a file that is planted elsewhere is found. Cheaper substitute: the developer's machine.
+- [ ] Tell what Sudoku does in `README.md` with pictures from `tools/pictures.py`. Done when: `tools/pictures.py --check` passes, a changed picture fails it, and each feature names a verified section. Cheaper substitute: pictures of the page.
 - [ ] Commit: `release: endurance, notices and archive`
 
-**Test checkpoint:** `python3 ../SDK/tools/prove.py .`, `python3 tools/soak.py` and `python3 tools/package.py` exit 0 on one commit.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .`, `python3 tools/soak.py`, `python3 tools/measure.py` and `python3 tools/package.py` exit 0 on one commit, and the archive job is green for it.
 
 ## 27. The operator's look
 
