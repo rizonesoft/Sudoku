@@ -507,6 +507,7 @@ class Pictures(unittest.TestCase):
         self.assertLessEqual(set(pictures.SCENES.values()), readme.verified())
         self.assertNotIn("design/frames", "".join(map(guide, readme.PAGES)))
 
+    @unittest.skipUnless(sys.platform == "linux", "the pictures are made in WSL")
     def test_making(self):
         """What is there stays whole until the next set is, and then it is replaced at once."""
 
