@@ -22,13 +22,13 @@ typedef enum {
     CHANGED,
     UNCHANGED,
     BAD_MOVE,
-    NO_DATE, /* the last number of the day while its credit has no date */
     FIXED_CELL,
     OCCUPIED,
     WRONG,
     FULL_WRONG,
     FINISHED,
-    INACTIVE
+    INACTIVE,
+    NO_DATE /* the last number of the day while its credit has no date */
 } Move;
 typedef struct {
     unsigned wrong;
