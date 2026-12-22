@@ -93,4 +93,8 @@ class FileStorage(unittest.TestCase):
             result = run_windows(command, capture_output=True, text=True, timeout=600)
             sys.stderr.write(result.stderr)
             result.check_returncode()
-            self.assertEqual(result.stdout.strip(), "Passed 27 Windows storage tests")
+            # As many as the file has, so that none is left out unseen.
+            count = (HERE / "transactions.py").read_text().count("    def test_")
+            self.assertEqual(
+                result.stdout.strip(), f"Passed {count} Windows storage tests"
+            )
