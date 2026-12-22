@@ -183,7 +183,7 @@ void hold_step(View *v) {
 
 bool lock_shortcut(View *v, const im_event *e) {
     if (e->key == 27) { // it ends one thing at a time: a press or a pause comes before the lock
-        if (!e->key_repeat && !v->pressed && !v->game->paused)
+        if (!v->pressed && !v->game->paused)
             v->lock = 0;
         return false;
     }

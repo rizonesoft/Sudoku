@@ -100,7 +100,9 @@ static bool squares(im_pointer_kind device) {
     if (down(27, 0, false) || v.pressed || v.lock != 3 || down(27, 0, true) || v.lock != 3 ||
         handle(&v, &up) || down(27, 0, false) || v.lock)
         return false;
-    handle(&v, &e);
+    // While it is still held it ends no press that began after it.
+    if (handle(&v, &e) || down(27, 0, true) || v.pressed != CELL)
+        return false;
     // Another contact neither moves nor ends it, and every way to lose the press drops it for good.
     im_event other = e, home = e;
     other.pointer_id = 4;

@@ -366,6 +366,8 @@ Command handle(View *v, const im_event *e) {
         break;
     case IM_KEY_DOWN:
         v->focus_lost = false;
+        if (e->key == 27 && e->key_repeat) // it has done its one thing
+            break;
         if (e->mods & IM_MOD_CTRL) { // undo and redo; every other one is for Windows
             cmd = play_key(v, e);
             break;
