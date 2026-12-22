@@ -46,8 +46,7 @@ static void paint(im_window *win, im_canvas *canvas) {
     game_tick(game, time);
     view.now_ms = (uint32_t)time;
     im_caption_metrics native;
-    if (im_window_caption_metrics(win, &native))
-        title_reserve(&view, &native);
+    title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
     view.text_scale = system.text_scale_percent;
     im_tooltip_set_text_scale(&view.tip, im_scale_text_size(IM_ONE, system.text_scale_percent));
     im_tooltip_set_reduced_motion(&view.tip, system.reduced_animation);
@@ -134,11 +133,18 @@ static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned d
 }
 /* Windows adds its own title when the window opens. Taking that space for ours makes the
    client taller by it, so the design's size is set again. A screen too small for it keeps
-   the opened size. */
+   the opened size. Any other refusal is a failure. */
 static bool host_title(im_window *win) {
     if (!im_window_set_caption(win, TITLE_HEIGHT, caption_hit))
         return false;
-    return im_window_set_client_size(win, 450, view.height) || win->state;
+    return im_window_set_client_size(win, 450, view.height) || win->last_error == IM_WINDOW_ERR_INVALID_SIZE;
+}
+/* When Windows can no longer show the window it closes without asking, so nobody can press Close
+   again. Keep trying a save that another program holds, then give up and say so in the exit code. */
+static void save_late(void) {
+    uint64_t start = now();
+    while (file.dirty && save_publish(&file) == SAVE_RETRY && now() - start < 10000)
+        im_thread_sleep_ms(100);
 }
 int im_main(void) {
     int argc;
@@ -176,8 +182,7 @@ int im_main(void) {
     if (ran && !host_title(&win))
         display_failure(&win);
     ran = ran && im_window_run_loop();
-    if (file.dirty)
-        save_publish(&file); // a window the host gave up on closes without asking
+    save_late();
     view_release(&view);
     if (!ran || !win.painted || win.failed || failed)
         return 1;

@@ -681,15 +681,15 @@ class Transactions(unittest.TestCase):
         send(0xA3, icon, at(24, 16))  # a double click on the icon closes
         self.assertEqual(app.wait(timeout=15), 0)
 
-    def test_refused_title_bar(self):
-        """Without its title bar the program ends at once, says so and leaves the save as it was."""
+    def start_refused(self, argument):
+        """The program with a fault of Windows from its first moment."""
         self.call("save")
         original = self.path.read_bytes()
         startup = subprocess.STARTUPINFO()
         startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
         app = subprocess.Popen(
-            [EXE.with_name("close-fixture.exe"), "refuse"],
+            [EXE.with_name("close-fixture.exe"), argument],
             cwd=self.root,
             env=self.env,
             startupinfo=startup,
@@ -697,9 +697,47 @@ class Transactions(unittest.TestCase):
             stdout=subprocess.PIPE,
         )
         self.addCleanup(self.stop, app)
-        self.assertEqual(app.wait(timeout=15), 1)
+        return app, original
+
+    def test_refused_title_bar(self):
+        """Without its title bar or its size the program ends at once, says so and leaves the save as it was."""
+        for argument in ("refuse", "unsized"):
+            app, original = self.start_refused(argument)
+            self.assertEqual(app.wait(timeout=15), 1, argument)
+            self.assertEqual(self.path.read_bytes(), original)
+            self.assertEqual(self.call("open")[0][0], RESTORED)
+
+    def test_small_screen(self):
+        """A screen without room for the whole design still gets the program."""
+        app, _ = self.start_refused("small")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            app.wait(timeout=3)
+
+    def test_lost_window(self):
+        """Windows stops showing the window while another program holds the save: the move is kept."""
+        import _winapi
+
+        self.call("save")
+        original = self.path.read_bytes()
+        ui, windows, app = self.open_window(EXE.with_name("close-fixture.exe"))
+
+        def key(code):
+            ui.SendMessageTimeoutW(windows[0], 0x100, ord(code), 0, 2, 15000, None)
+
+        key("1")
+        self.assertEqual(self.line(app), b"armed\n")
         self.assertEqual(self.path.read_bytes(), original)
-        self.assertEqual(self.call("open")[0][0], RESTORED)
+        # Open for reading and shared with nobody.
+        handle = _winapi.CreateFile(str(self.path), 0x80000000, 0, 0, 3, 0, 0)
+        try:
+            key("P")
+            self.assertEqual(self.line(app), b"gone\n")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                app.wait(timeout=2)
+        finally:
+            _winapi.CloseHandle(handle)
+        self.assertEqual(app.wait(timeout=15), 1)
+        self.assertEqual(self.call("open")[0][8], 1)
 
     def test_pending_close(self):
         self.call("save")

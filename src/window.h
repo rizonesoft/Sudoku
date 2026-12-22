@@ -72,6 +72,7 @@ typedef struct View {
     uint32_t *brand; /* the premultiplied icon, ICON_SIZE square, and then `icon` made from it */
     im_picture icon;
     im_fixed native_left, native_right; /* space Windows keeps for its caption buttons */
+    bool native_unknown;                /* Windows gave no measurement on the last paint */
     uint32_t now_ms;
     unsigned text_scale;
     im_tooltip_service tips;

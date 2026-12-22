@@ -73,6 +73,18 @@ static int strongest(const im_surface *s, int left, int top, int right, int bott
             }
     return most;
 }
+/* How far a brush stands out from the opaque ground under the title. */
+static int distance(const im_surface *s, const Style *style, enum im_brush_id id) {
+    uint32_t over = im_brush_over(&style->palette, id, 0, IM_ONE, IM_ONE), ground = s->pixels[0];
+    int most = 0;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        int under = ground >> shift & 255;
+        int d = ((int)(over >> shift & 255) - under) * (int)(over >> 24) / 255;
+        d = d < 0 ? -d : d;
+        most = d > most ? d : most;
+    }
+    return most;
+}
 /* Points inside and just outside every part of the bar, and the ink of its icon and name. */
 static bool caption(im_surface *s, const Style *style, int dpi) {
 #define AT(n) (((n) * dpi + 95) / 96) // the first pixel at or after a DIP
@@ -94,20 +106,26 @@ static bool caption(im_surface *s, const Style *style, int dpi) {
     for (unsigned i = 0; i < sizeof points / sizeof points[0]; i++)
         if (title_hit(&v, points[i].x, points[i].y, dpi) != points[i].part)
             return false;
-    int ink[2][2];
+    static const enum im_brush_id brush[] = {IM_BRUSH_TitleBarForegroundBrush,
+                                             IM_BRUSH_TitleBarDeactivatedForegroundBrush};
+    int ink[2][2], full[2];
     for (int inactive = 0; inactive < 2; inactive++) {
         if (!render(&v, s, style, !inactive, false))
             return false;
         ink[inactive][0] = strongest(s, AT(16), AT(8), AT(32), AT(24));
         ink[inactive][1] = strongest(s, AT(48), AT(8), AT(88), AT(24));
+        // The name is there in the colour the contract gives this state.
+        full[inactive] = distance(s, style, brush[inactive]);
+        if (ink[inactive][1] < full[inactive] * 3 / 4 || ink[inactive][1] > full[inactive] + 2)
+            return false;
         // Nothing is drawn between the parts or under the buttons of Windows.
         if (strongest(s, AT(33), AT(1), AT(47), AT(31)) > 3 ||
             strongest(s, AT(90), AT(1), AT(94), AT(31)) > 3)
             return false;
     }
     bool contrast = style->palette.theme == IM_CONTRAST;
-    return ink[0][0] > 60 && ink[0][1] > 90 && ink[1][0] < ink[0][0] * 3 / 4 && ink[1][0] > ink[0][0] / 4 &&
-           (contrast || ink[1][1] < ink[0][1] * 3 / 4);
+    return ink[0][0] > 60 && ink[1][0] < ink[0][0] * 3 / 4 && ink[1][0] > ink[0][0] / 4 && full[0] > 90 &&
+           full[1] > 40 && (contrast || ink[1][1] < ink[0][1] * 3 / 4);
 #undef AT
 }
 /* Windows' larger text fits in the bar, a narrow window keeps a valid one, and measured buttons move its end.
@@ -131,11 +149,19 @@ static bool caption_limits(im_surface *s, const Style *style) {
     im_fixed w[] = {IM_ONE, 100 * IM_ONE, 160 * IM_ONE, 450 * IM_ONE};
     for (int i = 0; i < 4; i++) {
         s->width = w[i] / IM_ONE;
-        render(&v, s, style, true, false);
-        if (v.caption.options.width != w[i])
+        if (!render(&v, s, style, true, false) || v.caption.options.width != w[i])
             return false;
     }
     s->width = width;
+    // Windows cannot measure its buttons for a moment: the last measure stands and is asked for again.
+    uint32_t delay = next_frame(&v);
+    title_reserve(&v, NULL);
+    if ((delay && delay <= 100) || next_frame(&v) != 100 || !render(&v, s, style, true, false) ||
+        title_hit(&v, 312, 9, 96) != IM_TITLE_NATIVE)
+        return false;
+    title_reserve(&v, &(im_caption_metrics){.right_inset = 276, .dpi = 192});
+    if (next_frame(&v) != delay)
+        return false;
     return title_hit(&v, 311, 9, 96) == IM_TITLE_DRAG && title_hit(&v, 312, 9, 96) == IM_TITLE_NATIVE;
 }
 

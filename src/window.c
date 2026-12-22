@@ -183,7 +183,11 @@ void view_release(View *v) {
 }
 
 static im_fixed dips(int px, unsigned dpi) { return (int64_t)px * 96 * IM_ONE / dpi; }
+/* Without a measurement the last one stands, in DIPs that hold at any scale, and next_frame asks again. */
 void title_reserve(View *v, const im_caption_metrics *native) {
+    v->native_unknown = !native;
+    if (!native)
+        return;
     v->native_left = dips(native->left_inset, native->dpi);
     v->native_right = dips(native->right_inset, native->dpi);
 }
@@ -307,6 +311,8 @@ uint32_t next_frame(const View *v) {
         tip = v->tips.initial_delay_ms - (v->now_ms - v->tip.pending_since_ms);
     else if (v->tip.is_open && im_tooltip_open_progress(&v->tip, v->now_ms) < IM_ONE)
         tip = 16;
+    if (v->native_unknown && (!tip || tip > 100))
+        tip = 100;
     return tip && (!delay || tip < delay) ? tip : delay;
 }
 

@@ -882,7 +882,7 @@ The frames are proved at 96 DPI, some of them without the title bar. This proves
 - [ ] Draw every state at 100, 125, 150, 200, 250 and 300 percent. Done when: each element's box is the 96 DPI box times the scale, rounded once, and no text is cut. Cheaper substitute: stretching the picture.
 - [ ] Move the window between two monitors of unlike scale. Done when: the next frame is sharp and nothing typed or played is lost. Cheaper substitute: a restart.
 - [ ] Draw every state in the four Windows contrast themes with system colours. Done when: each state can be read without colour, and focus is always visible. Cheaper substitute: the dark theme.
-- [ ] Honour reduced animation, larger text and right-to-left order. Done when: each setting has a test that reads it back from the frame. Cheaper substitute: ignoring it.
+- [ ] Honour reduced animation, larger text and right-to-left order. Done when: each setting has a test that reads it back from the frame, and at 225 percent the title bar and the page under it grow with the title, which §12 stops at 200 percent where it fills the 32 DIP bar. Cheaper substitute: ignoring it.
 - [ ] Commit: `window: every scale and contrast`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.

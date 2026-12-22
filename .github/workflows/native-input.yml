@@ -1,0 +1,58 @@
+name: native input
+
+# Operates the title bar with real mouse, touch, pen and keyboard input. A private desktop receives none, and on a person's own
+# desktop it could land in their work, so tests/native_input.py runs here and nowhere else. The build and every other
+# test are app_build.py and prove.py on a WSL machine.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/window.*"
+      - "src/main.c"
+      - "sdk.json"
+      - "tests/native_input.py"
+      - ".github/workflows/native-input.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  title-bar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: Sudoku
+      - name: The pinned SDK commit
+        id: sdk
+        shell: bash
+        run: |
+          python - <<'END'
+          import json, os, re, sys
+          commit = json.load(open("Sudoku/sdk.json", encoding="utf-8"))["commit"]
+          if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+              sys.exit("sdk.json: the commit is not a full hash")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"commit={commit}", file=out)
+          END
+      - uses: actions/checkout@v7
+        with:
+          repository: rizonesoft/ImpossibleSDK
+          ref: ${{ steps.sdk.outputs.commit }}
+          path: SDK
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v6
+        with:
+          path: ~\AppData\Local\ImpossibleSDK
+          key: tools-windows-latest-${{ hashFiles('SDK/toolchain.json') }}
+      - name: Build
+        run: |
+          python -m pip install --disable-pip-version-check "pillow==13.0.0"
+          python SDK/tools/bootstrap.py
+          python SDK/tools/app_build.py Sudoku --no-test
+      - name: Operate the title bar
+        run: python Sudoku/tests/native_input.py Sudoku\build\windows\Sudoku.exe
