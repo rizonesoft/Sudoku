@@ -423,70 +423,98 @@ def snap(desk):
     assert not failures, failures
 
 
-HOST = r"""
-import ctypes as c, sys, time
-from ctypes import wintypes as w
-u=c.WinDLL('user32'); way=sys.argv[1]; R=c.c_ssize_t
-P=c.WINFUNCTYPE(R,w.HWND,w.UINT,c.c_size_t,R)
-u.DefWindowProcW.argtypes=[w.HWND,w.UINT,c.c_size_t,R]; u.DefWindowProcW.restype=R
-u.CreateWindowExW.restype=w.HWND
-u.CreateWindowExW.argtypes=[w.DWORD,w.LPCWSTR,w.LPCWSTR,w.DWORD]+[c.c_int]*4+[w.HWND,w.HMENU,w.HINSTANCE,c.c_void_p]
-watch={0x21,0xA1,0xA2,0xA4,0xA5,0x112,0x116,0x117,0x11F,0x211,0x212,0x215,0x119,0x11A,0x240,0x201,0x202}|set(range(0x241,0x250))
-depth=0
-def proc(h,m,a,b):
-    global depth
-    if m in watch and m not in (0x241,0x245): print(way,round(time.perf_counter()*1000)%100000,'  '*depth+hex(m),hex(a),flush=True)
-    depth+=1
-    try:
-        if m==0x83 and a:
-            r=c.cast(b,c.POINTER(w.RECT)); top=r[0].top; u.DefWindowProcW(h,m,a,b); r[0].top=top; return 0
-        if m==0x84:
-            r=w.RECT(); u.GetWindowRect(h,c.byref(r)); x=c.c_short(b&65535).value-r.left; y=c.c_short(b>>16&65535).value-r.top
-            if 0<=y<32: return 3 if x<40 else 2
-        if m==0xA1 and a==3:
-            if way=='key': return u.DefWindowProcW(h,0x112,0xF100,32)
-            if way=='mouse': return u.DefWindowProcW(h,0x112,0xF093,b)
-            if way=='post': u.PostMessageW(h,0x112,0xF100,32); return 0
-            if way=='up': return 0
-        if m==0xA2 and a==3 and way=='up': return u.DefWindowProcW(h,0x112,0xF100,32)
-        if m==2: u.PostQuitMessage(0)
-        return u.DefWindowProcW(h,m,a,b)
-    finally: depth-=1
-class C(c.Structure): _fields_=[('s',w.UINT),('p',P),('a',c.c_int),('b',c.c_int),('i',w.HINSTANCE),('ic',w.HANDLE),('cu',w.HANDLE),('br',w.HANDLE),('mn',w.LPCWSTR),('n',w.LPCWSTR)]
-k=C(p=P(proc),n='Host',br=6); u.RegisterClassW(c.byref(k))
-u.CreateWindowExW(0,'Host','Host',0x10CF0000,560,80,400,300,None,None,None,None)
-m=w.MSG()
-while u.GetMessageW(c.byref(m),None,0,0)>0: u.TranslateMessage(c.byref(m)); u.DispatchMessageW(c.byref(m))
-"""
-
-
 def probe(desk):
-    """The messages of a tap on the icon, for each way a window without a native frame can answer it."""
-    for way in ("key", "mouse", "post", "up", "default"):
-        host = subprocess.Popen([sys.executable, "-c", HOST, way])
-        try:
-            wait_for(lambda: desk.user.FindWindowW("Host", None), "no host window", 20)
+    """Taps along the icon, and the ways a finger may reach the snap choices, here and in a plain window."""
+    plain = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import tkinter as t; r=t.Tk(); r.title('Plain'); r.geometry('400x300+500+100'); r.mainloop()",
+        ]
+    )
+    user = desk.user
+
+    def finger(points, holds=0):
+        desk.contact(TOUCH, *points[0], DOWN)
+        for point in points:
+            desk.contact(TOUCH, *point, MOVE)
+        for _ in range(holds):
+            desk.contact(TOUCH, *points[-1], MOVE)
+
+    try:
+        wait_for(lambda: user.FindWindowW(None, "Plain"), "no plain window", 20)
+        time.sleep(1)
+        for title in ("Sudoku", "Plain"):
+            window = w.HWND(user.FindWindowW(None, title))
+            thread = user.GetWindowThreadProcessId(window, None)
+            for front in (False, True):
+                for dx in (12, 16, 18, 20, 25, 30, 34):
+                    rect = w.RECT()
+                    user.GetWindowRect(window, ct.byref(rect))
+                    if not front:
+                        other = "Plain" if title == "Sudoku" else "Sudoku"
+                        user.SetForegroundWindow(w.HWND(user.FindWindowW(None, other)))
+                        time.sleep(0.3)
+                    x, y = rect.left + dx, rect.top + 16
+                    hit = user.SendMessageW(window, 0x84, 0, x | y << 16)
+                    finger([(x, y)])
+                    desk.contact(TOUCH, x, y, UP)
+                    time.sleep(0.8)
+                    info = GuiThreadInfo(cbSize=ct.sizeof(GuiThreadInfo))
+                    user.GetGUIThreadInfo(thread, ct.byref(info))
+                    opened = bool(info.flags & 4)
+                    print(
+                        "tap",
+                        title,
+                        "front" if front else "behind",
+                        dx,
+                        hit,
+                        opened,
+                        flush=True,
+                    )
+                    if opened:
+                        desk.key(27)
+                    time.sleep(0.6)
+            user.SetForegroundWindow(window)
+            time.sleep(0.5)
+            rect = w.RECT()
+            user.GetWindowRect(window, ct.byref(rect))
+            x, y = rect.right - 78, rect.top + 16
+            print(
+                "hold",
+                title,
+                user.SendMessageW(window, 0x84, 0, x | y << 16),
+                flush=True,
+            )
+            finger([(x, y)], 70)
+            look(f"hold-{title}")
+            desk.contact(TOUCH, x, y, UP)
             time.sleep(1)
-            window = w.HWND(desk.user.FindWindowW("Host", None))
-            thread = desk.user.GetWindowThreadProcessId(window, None)
-            for name in ("mouse", "touch", "pen"):
-                x, y = 580, 96
-                if name == "mouse":
-                    desk.click(x, y)
-                else:
-                    kind = TOUCH if name == "touch" else PEN
-                    desk.contact(kind, x, y, DOWN)
-                    desk.contact(kind, x, y, UP)
-                time.sleep(0.8)
-                info = GuiThreadInfo(cbSize=ct.sizeof(GuiThreadInfo))
-                desk.user.GetGUIThreadInfo(thread, ct.byref(info))
-                print("==", way, name, "menu", bool(info.flags & 4), flush=True)
-                if info.flags & 4:
-                    desk.key(27)
-                time.sleep(0.6)
-        finally:
-            host.kill()
-            host.wait(10)
+            look(f"hold-{title}-up")
+            user.ShowWindow(window, 9)
+            time.sleep(0.5)
+            user.GetWindowRect(window, ct.byref(rect))
+            x, y = rect.left + 200, rect.top + 16
+            finger(
+                [(x + (512 - x) * k // 20, y + (4 - y) * k // 20) for k in range(21)],
+                40,
+            )
+            look(f"top-{title}")
+            desk.contact(TOUCH, 512, 4, UP)
+            time.sleep(1.5)
+            look(f"top-{title}-up")
+            print(
+                "top",
+                title,
+                user.IsZoomed(window),
+                user.IsWindowArranged(window),
+                flush=True,
+            )
+            user.ShowWindow(window, 9)
+            time.sleep(0.5)
+    finally:
+        plain.kill()
+        plain.wait(10)
 
 
 def menu(desk):
