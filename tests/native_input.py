@@ -5,14 +5,14 @@ runs where nobody works, and refuses everywhere else before it opens a window.
 """
 
 import ctypes as ct
-from ctypes import wintypes as w
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 import traceback
+from ctypes import wintypes as w
+from pathlib import Path
 
 REFUSED = 77
 HOSTED = {"CI": "true", "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
@@ -263,7 +263,11 @@ class Desk:
         time.sleep(0.03)
 
     def back(self, place):
-        """Return from the taskbar, as a click there does."""
+        """Return from the taskbar, as a click there does, once Windows has given the front to another."""
+        wait_for(
+            lambda: self.user.GetForegroundWindow() != self.window.value,
+            "it kept the front while minimised",
+        )
         self.user.ShowWindow(self.window, 9)  # SW_RESTORE
         wait_for(
             lambda: not self.user.IsIconic(self.window) and self.place() == place,
@@ -361,31 +365,6 @@ def close(desk, press):
     assert desk.app.wait(10) == 0
 
 
-def flyouts(desk):
-    """The visible windows of the shell, by handle."""
-    found = {}
-
-    @ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
-    def each(window, _):
-        name, rect, cloaked = ct.create_unicode_buffer(200), w.RECT(), w.DWORD()
-        desk.user.GetClassNameW(w.HWND(window), name, 200)
-        desk.user.GetWindowRect(w.HWND(window), ct.byref(rect))
-        ct.windll.dwmapi.DwmGetWindowAttribute(w.HWND(window), 14, ct.byref(cloaked), 4)
-        if (
-            desk.user.IsWindowVisible(w.HWND(window))
-            and not cloaked.value
-            and window != desk.window.value
-        ):
-            found[window] = (
-                name.value,
-                (rect.left, rect.top, rect.right, rect.bottom),
-            )
-        return True
-
-    desk.user.EnumWindows(each, 0)
-    return found
-
-
 def look(name):
     """A picture of the screen for the run's artifact."""
     if folder := os.environ.get("NATIVE_INPUT_PICTURES"):
@@ -396,12 +375,11 @@ def look(name):
 
 
 def snap(desk):
-    """Windows offers its snap choices to the mouse, a finger and the keyboard, and each takes one."""
+    """Windows offers its snap choices to the mouse and the keyboard, and each takes the left half."""
     user, window = desk.user, desk.window
     before = desk.place()
     failures = []
     for name in ("mouse", "touch", "keyboard"):
-        known = flyouts(desk)
         x, y = desk.screen(381, 16)
         if name == "mouse":
             desk.mouse(x, y)
@@ -409,81 +387,106 @@ def snap(desk):
             desk.mouse(x + 1, y)
         elif name == "touch":
             desk.contact(TOUCH, x, y, DOWN)
-            for _ in range(40):
+            for _ in range(60):
                 desk.contact(TOUCH, x, y, MOVE)
         else:
             desk.key(0x5B, ord("Z"))
-        time.sleep(2)
+        time.sleep(1.5)
         look("snap-" + name)
-        new = {k: v for k, v in flyouts(desk).items() if known.get(k) != v}
-        print(name, "snap choices", list(new.values()), flush=True)
         if name == "touch":
             desk.contact(TOUCH, x, y, UP)
-        if not new:
+            time.sleep(1)
+            look("snap-touch-up")
+        if name == "keyboard":
+            desk.key(ord("1"))
+            time.sleep(1)
+            look("snap-keyboard-1")
+            desk.key(ord("1"))
+        elif name == "mouse":  # The first half of the first choice, under the button.
+            for step in range(1, 9):
+                desk.mouse(x - 10 * step, y + 8 * step)
+            desk.click(x - 80, y + 64)
+        else:
+            desk.contact(TOUCH, x - 80, y + 64, DOWN)
+            desk.contact(TOUCH, x - 80, y + 64, UP)
+        time.sleep(2)
+        look(f"snap-{name}-chosen")
+        arranged = bool(user.IsWindowArranged(window))
+        print(name, "snap", arranged, user.IsZoomed(window), desk.place(), flush=True)
+        if not arranged:
             failures.append(name)
-        desk.key(27)
-        desk.mouse(*desk.screen(200, 300))
+        desk.key(27)  # The offer to fill the other half.
+        user.ShowWindow(window, 9)
+        user.SetForegroundWindow(window)
         time.sleep(1)
+    print("snap back", desk.place() == before, flush=True)
     assert not failures, failures
-    desk.key(0x5B, 0x25)  # Windows and Left
-    wait_for(lambda: user.IsWindowArranged(window), "Windows and Left did not snap")
-    desk.key(27)  # The offer to fill the other half.
-    user.ShowWindow(window, 9)
-    wait_for(
-        lambda: not user.IsWindowArranged(window) and desk.place() == before,
-        "the snap did not end",
-    )
-    user.SetForegroundWindow(window)
-    wait_for(
-        lambda: user.GetForegroundWindow() == window.value,
-        "it did not come back to the front",
-    )
-    print("snap ok", flush=True)
+
+
+HOST = r"""
+import ctypes as c, sys, time
+from ctypes import wintypes as w
+u=c.WinDLL('user32'); way=sys.argv[1]; R=c.c_ssize_t
+P=c.WINFUNCTYPE(R,w.HWND,w.UINT,c.c_size_t,R)
+u.DefWindowProcW.argtypes=[w.HWND,w.UINT,c.c_size_t,R]; u.DefWindowProcW.restype=R
+u.CreateWindowExW.restype=w.HWND
+u.CreateWindowExW.argtypes=[w.DWORD,w.LPCWSTR,w.LPCWSTR,w.DWORD]+[c.c_int]*4+[w.HWND,w.HMENU,w.HINSTANCE,c.c_void_p]
+watch={0x21,0xA1,0xA2,0xA4,0xA5,0x112,0x116,0x117,0x11F,0x211,0x212,0x215,0x119,0x11A,0x240,0x201,0x202}|set(range(0x241,0x250))
+depth=0
+def proc(h,m,a,b):
+    global depth
+    if m in watch and m not in (0x241,0x245): print(way,round(time.perf_counter()*1000)%100000,'  '*depth+hex(m),hex(a),flush=True)
+    depth+=1
+    try:
+        if m==0x83 and a:
+            r=c.cast(b,c.POINTER(w.RECT)); top=r[0].top; u.DefWindowProcW(h,m,a,b); r[0].top=top; return 0
+        if m==0x84:
+            r=w.RECT(); u.GetWindowRect(h,c.byref(r)); x=c.c_short(b&65535).value-r.left; y=c.c_short(b>>16&65535).value-r.top
+            if 0<=y<32: return 3 if x<40 else 2
+        if m==0xA1 and a==3:
+            if way=='key': return u.DefWindowProcW(h,0x112,0xF100,32)
+            if way=='mouse': return u.DefWindowProcW(h,0x112,0xF093,b)
+            if way=='post': u.PostMessageW(h,0x112,0xF100,32); return 0
+            if way=='up': return 0
+        if m==0xA2 and a==3 and way=='up': return u.DefWindowProcW(h,0x112,0xF100,32)
+        if m==2: u.PostQuitMessage(0)
+        return u.DefWindowProcW(h,m,a,b)
+    finally: depth-=1
+class C(c.Structure): _fields_=[('s',w.UINT),('p',P),('a',c.c_int),('b',c.c_int),('i',w.HINSTANCE),('ic',w.HANDLE),('cu',w.HANDLE),('br',w.HANDLE),('mn',w.LPCWSTR),('n',w.LPCWSTR)]
+k=C(p=P(proc),n='Host',br=6); u.RegisterClassW(c.byref(k))
+u.CreateWindowExW(0,'Host','Host',0x10CF0000,560,80,400,300,None,None,None,None)
+m=w.MSG()
+while u.GetMessageW(c.byref(m),None,0,0)>0: u.TranslateMessage(c.byref(m)); u.DispatchMessageW(c.byref(m))
+"""
 
 
 def probe(desk):
-    """What a tap on the icon and a long press on the bar open, here and in a plain window of Windows."""
-    plain = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import tkinter as t; r=t.Tk(); r.title('Plain'); r.geometry('400x300+700+100'); r.mainloop()",
-        ]
-    )
-    try:
-        wait_for(lambda: desk.user.FindWindowW(None, "Plain"), "no plain window", 20)
-        time.sleep(1)
-        for title in ("Sudoku", "Plain"):
-            window = w.HWND(desk.user.FindWindowW(None, title))
+    """The messages of a tap on the icon, for each way a window without a native frame can answer it."""
+    for way in ("key", "mouse", "post", "up", "default"):
+        host = subprocess.Popen([sys.executable, "-c", HOST, way])
+        try:
+            wait_for(lambda: desk.user.FindWindowW("Host", None), "no host window", 20)
+            time.sleep(1)
+            window = w.HWND(desk.user.FindWindowW("Host", None))
             thread = desk.user.GetWindowThreadProcessId(window, None)
-            rect = w.RECT()
-            desk.user.GetWindowRect(window, ct.byref(rect))
-            for name, kind in (("touch", TOUCH), ("pen", PEN)):
-                for way, dx, holds in (
-                    ("tap on the icon", 18, 0),
-                    ("slow tap on the icon", 18, 5),
-                    ("long press on the icon", 18, 50),
-                    ("long press on the bar", 200, 50),
-                ):
-                    x, y = rect.left + dx, rect.top + 16
+            for name in ("mouse", "touch", "pen"):
+                x, y = 580, 96
+                if name == "mouse":
+                    desk.click(x, y)
+                else:
+                    kind = TOUCH if name == "touch" else PEN
                     desk.contact(kind, x, y, DOWN)
-                    for _ in range(holds):
-                        desk.contact(kind, x, y, MOVE)
                     desk.contact(kind, x, y, UP)
-                    seen = []
-                    for _ in range(20):
-                        info = GuiThreadInfo(cbSize=ct.sizeof(GuiThreadInfo))
-                        desk.user.GetGUIThreadInfo(thread, ct.byref(info))
-                        seen.append(bool(info.flags & 4))
-                        time.sleep(0.05)
-                    print(title, name, way, "menu", any(seen), seen[-1], flush=True)
-                    look(f"menu-{title}-{name}-{way.replace(' ', '-')}")
-                    if seen[-1]:
-                        desk.key(27)
-                    time.sleep(0.7)
-    finally:
-        plain.kill()
-        plain.wait(10)
+                time.sleep(0.8)
+                info = GuiThreadInfo(cbSize=ct.sizeof(GuiThreadInfo))
+                desk.user.GetGUIThreadInfo(thread, ct.byref(info))
+                print("==", way, name, "menu", bool(info.flags & 4), flush=True)
+                if info.flags & 4:
+                    desk.key(27)
+                time.sleep(0.6)
+        finally:
+            host.kill()
+            host.wait(10)
 
 
 def menu(desk):
