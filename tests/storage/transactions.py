@@ -59,8 +59,8 @@ class Transactions(unittest.TestCase):
         p.stdout.close()
         p.stdin.close()
 
-    def line(self, p):
-        deadline = time.monotonic() + 15
+    def line(self, p, limit=15):
+        deadline = time.monotonic() + limit
         os.set_blocking(p.stdout.fileno(), False)
         try:
             while not p.stdout.peek(1) and p.poll() is None:
@@ -451,7 +451,10 @@ class Transactions(unittest.TestCase):
             pid = w.DWORD()
             ui.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
             if pid.value == app.pid and ui.IsWindowVisible(hwnd):
-                windows.append(hwnd)
+                name = ctypes.create_unicode_buffer(64)
+                ui.GetClassNameW(w.HWND(hwnd), name, 64)
+                if name.value == "ImpossibleSDK.Window":  # Windows can add its own
+                    windows.append(hwnd)
             return True
 
         self.assertTrue(ui.EnumWindows(collect, 0))
@@ -487,11 +490,11 @@ class Transactions(unittest.TestCase):
         ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
         hwnd = w.HWND(windows[0])
 
-        def paint(step):
+        def paint(step, limit=15):
             self.assertTrue(
                 ui.SendMessageTimeoutW(hwnd, 0x100, ord("0") + step, 0, 2, 15000, None)
             )
-            return self.line(app)
+            return self.line(app, limit)
 
         baseline = {}
         verified = set()
@@ -552,7 +555,8 @@ class Transactions(unittest.TestCase):
         )
         self.assertEqual(paint(8), b"idle hold ok\n")
         self.assertEqual(paint(9), b"daily credit ok\n")
-        self.assertEqual(paint(10), b"solved in every way\n")
+        # Some two hundred moves, each written through to the disk.
+        self.assertEqual(paint(10, 60), b"solved in every way\n")
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 
