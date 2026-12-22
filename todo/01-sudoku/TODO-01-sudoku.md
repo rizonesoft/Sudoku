@@ -51,7 +51,7 @@ title: "TODO-01 -- Sudoku"
 | 17 | §17 | Level and More menus | §15, §4, §5 | [ ] |
 | 18 | §18 | New puzzle and pause | §16, §17 | [ ] |
 | 19 | §19 | One's own puzzle in the window | §18, §5 | [ ] |
-| 20 | §20 | Statistics and help | §8, §17 | [ ] |
+| 20 | §20 | Statistics and help | §8, §17, §19 | [ ] |
 | 21 | §21 | Settings | §8, §17, §16 | [ ] |
 | 22 | §22 | The puzzle that waits | §8, §18 | [ ] |
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
@@ -833,19 +833,25 @@ Type it in, start, and play it like any other.
 
 Two dialogs to read.
 
-**Corrected 2026-12-22:** Statistics opens from More and from the result of a finished puzzle (`SAY_STATISTICS`, §16), How to play from More. `src/reading.c` makes what they show, `src/question.c` shows it in the SDK's content dialog as it does the questions of §17 and §18, and `src/flow.c` opens and closes them. Close, Escape and the two devices of §15 close them, and the page behind takes nothing meanwhile. Closing gives back the puzzle as it was: board, chosen square, history, message with its hint step or result, lock and notes mode.
+**Corrected 2026-12-22:** Statistics opens from More and from the result of a finished puzzle (`SAY_STATISTICS`, §16), How to play from More. `src/reading.c` makes what they show, `src/question.c` shows it in the SDK's content dialog as it does the questions of §17 and §18, and `src/flow.c` opens and closes them. Close and Escape close them, and the page behind takes nothing meanwhile. Closing gives back the puzzle as it was: board, chosen square, history, message with its hint step or result, lock and notes mode.
 
-**Corrected 2026-12-22:** The clock stands still behind both dialogs, as behind the questions, and goes on when it ran before. The time that passes counts nowhere. A pause stays a pause. During the entry of one's own puzzle (§19) both open and leave the typed numbers.
+**Corrected 2026-12-22:** The clock stands still behind both dialogs, as behind the questions, and goes on when it ran before. The time that passes counts nowhere. In a pause the page is covered, as design/SPEC.md has it, and neither opens. During the entry of one's own puzzle (§19) both open and leave the typed numbers.
 
-**Corrected 2026-12-22:** The numbers are those of the saved session: `Statistics` of each level with `store_average`, the sums of solved and clean over the levels, and `daily_count` with the local date, so a day that was missed shows 0. Without a date from Windows the count of the file stands. Times are those of the clock, cut to whole seconds, also over an hour. A level without a solved puzzle says "Not yet"; the counts say 0. The session is read when the dialog opens.
+**Corrected 2026-12-22:** The numbers are those of the saved session: `Statistics` of each level with `store_average`, the sums of solved and clean over the levels, and `daily_count` with the local date, so a day that was missed shows 0 and a clock that was set back keeps the count. Without a date from Windows the count of the file stands. Times are those of the clock, cut to whole seconds, also over an hour. A level without a solved puzzle says "Not yet"; the counts say 0. The session is read when the dialog opens.
 
 **Corrected 2026-12-22:** Reset… asks "Reset statistics?" with "This clears all times and counts, also the days in a row.", Reset and Cancel, which Enter chooses. Cancel and Escape go back to the numbers. Reset is one transaction in `src/store_file.c` (`save_reset`), as `save_restart` is: the cleared session is written beside the old one and takes its place only when the file has it. A failed save keeps every number, in the program and in the file, and says "This could not be saved. Try again.". Puzzle, moves, clock, settings and the mark that this puzzle was counted stay, so a finished puzzle is not counted again after undo and redo. After Reset the numbers are shown again, cleared, and a result behind them shows only the time (§16).
 
 **Corrected 2026-12-22:** Text that Windows makes larger makes the rows grow. When the dialog is higher than the page, its text scrolls between the title and the buttons by wheel, finger, arrows, Page keys, Home and End; title and buttons stay. A label that is too wide for its line wraps and its number stays at the right.
 
-**Corrected 2026-12-22:** Each key that How to play names is tried from the open page after the dialog is closed: N, H, a double click on a digit and Ctrl+Z.
+**Corrected 2026-12-22:** What How to play names is tried after the dialog is closed, with its result: N turns notes on and a digit becomes a candidate; H shows where, then why, then the digit; a double click on a digit locks it and each square pressed takes it; Ctrl+Z gives back the board of before each of these.
 
-**Corrected 2026-12-22:** Proofs: `tests/reading_tests.c` for the numbers of none, one and many puzzles, an average that is cut, hours, the largest values, a missed day and no date, for the words and faces of both dialogs, and for scrolling at 100, 225 and 300 percent; `tests/flow_tests.c` for opening, closing, reset, Cancel and a failed save with the whole session compared; `tests/storage/transactions.py` for a reset with each fault, an ended process and a second try; `tests/live_window.c` for both dialogs by mouse, touch, pen and keyboard from More and from a result. `tests/capture.c` reaches both states by the commands of the menu, with the fixture's numbers in the session.
+**Corrected 2026-12-22:** After the plan review. Where each opens: Statistics from More and from a result, How to play from More only, both also in the entry of one's own puzzle, neither in a pause.
+
+**Corrected 2026-12-22:** The question of Reset takes only an answer that began on it, as §18 has it for the new puzzle: a held Enter, the second click of a double click, the release of a finger that pressed Reset…, a second contact, a press under a lost focus or a changed scale answer nothing. Enter alone chooses Cancel, Tab and Shift+Tab go round Cancel and Reset, Space and Enter choose the one with the focus, and Escape goes one step back: from the question to the numbers, from the numbers to the puzzle. The focus starts on Close in both dialogs.
+
+**Corrected 2026-12-22:** After a failed save the question stays with "This could not be saved. Try again." above Reset and Cancel. Reset tries again, Cancel and Escape show the numbers unchanged, and the sentence is gone when the question comes the next time. `save_reset` reads the file again under its lock as every save does: a damaged, short or newer file and one that another process replaced come out as they do for `save_restart`, with their bytes kept as §8 has it, and unknown extensions are carried over.
+
+**Corrected 2026-12-22:** Proofs: `tests/reading_tests.c` for the numbers of none, one and many puzzles, an average that is cut, hours, the largest values, a missed day, a date set back and no date, for the words and faces of both dialogs, and for scrolling at 100, 225 and 300 percent; `tests/flow_tests.c` for opening, closing, reset, Cancel, a stale press and a failed save with a second try, with the whole session compared; `tests/storage/transactions.py` for a reset with each fault, a damaged, short, newer and replaced file, an ended process and a second try, and the numbers read again by a new process; `tests/live_window.c` for both dialogs by mouse, touch, pen and keyboard from each place above, with the keyboard's round through the buttons and nothing done to the page behind; `tests/menu_tests.c` for the faces of the question and of the failed save at 100, 150 and 300 percent, text at 225 percent and contrast, as for §18. `tests/capture.c` reaches both states by the commands of the menu, with the fixture's numbers in the session.
 
 **Phase:** 2
 **Needs:** display-session, dialog
@@ -858,16 +864,16 @@ Two dialogs to read.
 
 **Build order:**
 
-1. Show rows and paragraphs in the dialog. Done when: both states match.
-2. Read the numbers in `src/reading.c`. Done when: the plain model gives the same.
+1. Show rows and paragraphs in the dialog. Done when: both states match `design/frames/` and `design/layout.json`.
+2. Read the numbers in `src/reading.c`. Done when: values worked out by hand, with an average that is cut and one over an hour, are shown.
 3. Reset. Done when: it asks first and a failed save keeps every number.
 
 - [ ] Build with an SDK that has the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned dialog` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
 - [ ] Show rows, paragraphs and one or two buttons in `src/question.c`, with scrolling where they do not fit. Done when: both dialogs are drawn from 100 to 300 percent and with text at 225 percent, nothing is cut, and the last line is reached by each device. Cheaper substitute: smaller text.
 - [ ] Show best and average for each level, solved, without a hint and days in a row in `src/reading.c`. Done when: the state Statistics passes with the fixture's numbers from the session, a new player sees "Not yet" and 0, and a missed day shows 0. Cheaper substitute: demo numbers.
-- [ ] Open and close both from each place. Done when: from More, from a result, in a pause and in the entry of one's own puzzle, by each device, everything behind is as before and no time was counted. Cheaper substitute: from More only.
-- [ ] Reset after a question with `save_reset` in `src/store_file.c`. Done when: Cancel keeps every number, Reset clears them in the file too, each fault and an ended process leaves the old or the new session whole, and undo and redo of a finished puzzle count nothing. Cheaper substitute: clearing at once.
-- [ ] Show the rules and the keys. Done when: the state How to play passes and each key it names is tried. Cheaper substitute: a web page.
+- [ ] Open and close both from each place. Done when: Statistics from More and a result, How to play from More, both in the entry of one's own puzzle and neither in a pause, by each device, leave everything behind as before and no time counted. Cheaper substitute: from More only.
+- [ ] Reset after a question with `save_reset` in `src/store_file.c`. Done when: Cancel, a default Enter and a stale press keep every number, Reset clears them in the file too and a new process shows them cleared, each fault and an ended process leaves the old or the new session whole, and undo and redo of a finished puzzle count nothing. Cheaper substitute: clearing at once.
+- [ ] Show the rules and the keys. Done when: the state How to play passes and each key it names has the result it promises. Cheaper substitute: a web page.
 - [ ] Commit: `window: statistics and help`
 
 **Test checkpoint:** `python3 tools/check_native.py "Statistics" "How to play" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel, when the menu's command opens nothing and when one number of the session is changed.
