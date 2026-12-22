@@ -18,7 +18,16 @@ static bool open_probe(im_window *win, bool activate);
 static bool snapshot(const im_window *win, im_appearance *out);
 #define im_window_open open_probe
 #define im_appearance_read_window snapshot
+/* The program gives every hint the whole budget. A test can give it less, to see the search run out. */
+#include "store_file.h"
+static uint32_t hint_budget = CHAIN_BUDGET;
+static HintStatus ask_hint(SaveFile *file, Hint *hint) {
+    return hint_budget == CHAIN_BUDGET ? save_hint(file, hint)
+                                       : hint_start(&file->current.game, hint, hint_budget);
+}
+#define save_hint ask_hint
 #include "../src/main.c"
+#undef save_hint
 #include "own.h"
 #undef im_appearance_read_window
 #undef im_window_open
@@ -630,7 +639,7 @@ static bool no_hint(im_window *win, int way, HintStatus status, const char *text
     static Game copy;
     static Hint hint;
     copy = *g;
-    if (hint_start(&copy, &hint, CHAIN_BUDGET) != status)
+    if (hint_start(&copy, &hint, hint_budget) != status)
         return false;
     return act(win, way, TOOL_HINT) && said(win, text, 752) && view.hint_cell == -1 &&
            message_has(&view, SAY_CLOSE) && !message_has(&view, SAY_NEXT) && !message_has(&view, SAY_NEW) &&
@@ -662,6 +671,10 @@ static bool no_hints(im_window *win) {
     bool good = !g->board.solved && g->hint_used && act(win, 0, SAY_CLOSE);
     for (int way = 0; good && way < 4; way++)
         good = no_hint(win, way, HINT_STALLED, "No next step was found.");
+    hint_budget = 0; // what is left on this board needs a chain
+    for (int way = 0; good && way < 4; way++)
+        good = no_hint(win, way, HINT_LIMIT, "No next step was found.");
+    hint_budget = CHAIN_BUDGET;
     int empty = 0;
     while (g->board.grid[empty])
         empty++;
