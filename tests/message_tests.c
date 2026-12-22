@@ -82,8 +82,10 @@ static bool results(void) {
                 {4, 476000, 476000, "Solved in 07:56.", "That is your best Master time."},
                 {1, 476000, 476001, "Solved in 07:56.", "That is your best Medium time."},
                 {3, 3600000, 59000, "Solved in 60:00.", "Your best Expert time is 00:59."},
-                {0, 476000, 0, "Solved in 07:56.", " "},
-                {-1, 476000, 0, "Solved in 07:56.", " "}};
+                {0, 0, 0, "Solved in 00:00.", "That is your best Easy time."}, // one square of an own puzzle
+                {0, 476000, 0, "Solved in 07:56.", "Your best Easy time is 00:00."},
+                {0, 476000, NO_BEST, "Solved in 07:56.", " "},
+                {-1, 476000, NO_BEST, "Solved in 07:56.", " "}};
     message_result(&v);
     if (message_shown(&v)) // nothing is solved
         return false;

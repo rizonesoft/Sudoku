@@ -16,7 +16,7 @@ typedef enum {
 /* Zero-initialize outside the stack. A failed initial load must be retried before playing.
    On publication failure the in-memory game stays dirty. Take each quarantine notice once. */
 typedef struct {
-    Save current;
+    Save current, trial; // the second is an edit that credits the puzzle or does not happen
     im_result error;
     bool ready, dirty;
     unsigned notices;

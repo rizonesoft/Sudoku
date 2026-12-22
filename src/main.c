@@ -52,6 +52,9 @@ static void paint(im_window *win, im_canvas *canvas) {
     view.now_ms = (uint32_t)time;
     im_caption_metrics native;
     int dpi = view.scale * 96 / IM_ONE;
+    // Sized by hand while it had another message, it can have come back to the page's own size.
+    if (canvas->height == (view.height * dpi + 48) / 96)
+        fitted = view.height;
     at_page_size = canvas->width == (450 * dpi + 48) / 96 && canvas->height == (fitted * dpi + 48) / 96;
     title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
     view.text_scale = system.text_scale_percent;
@@ -76,7 +79,10 @@ static Date credit_date(void) {
     return (Date){0};
 }
 
-static uint64_t best(void) { return view.level < 0 ? 0 : file.current.stats[view.level].best_ms; }
+static uint64_t best(void) {
+    const Statistics *s = &file.current.stats[view.level < 0 ? 0 : view.level];
+    return view.level < 0 || !s->solved ? NO_BEST : s->best_ms;
+}
 
 static void ask(void) {
     message_clear(&view);
@@ -100,16 +106,24 @@ static void hint_step(void) {
             message_hint(&view, stage);
         return;
     }
-    if (stage == HINT_PLACE)
-        view.notes = false;
     HintStatus done = save_apply_hint(&file, &view.hint, now(), credit_date());
     if (done == HINT_STALE)
         ask();
     else {
+        if (done == HINT_APPLIED && stage == HINT_PLACE)
+            view.notes = false;
         message_hint(&view, done);
         view.best_ms = best();
         message_result(&view);
     }
+}
+
+/* The puzzle that was kept, with what is said of a finished one. */
+static void begin(void) {
+    view.level = file.current.origin == OWN_PUZZLE ? -1 : file.current.level;
+    view.best_ms = best();
+    message_result(&view);
+    layout(&view);
 }
 
 static void key_action(Command command) {
@@ -161,12 +175,17 @@ static void key_action(Command command) {
 }
 
 static void follow(im_window *win) {
+    if (view.height == fitted)
+        too_tall = 0; // the next message may come on another screen
     if (view.height == fitted || view.height == too_tall || !at_page_size)
         return;
+    int before = fitted;
     too_tall = 0;
-    if (im_window_set_client_size(win, 450, view.height))
-        fitted = view.height;
-    else if (win->last_error == IM_WINDOW_ERR_INVALID_SIZE)
+    fitted = view.height; // Windows sends the new size before the call is back
+    if (im_window_set_client_size(win, 450, fitted))
+        return;
+    fitted = before;
+    if (win->last_error == IM_WINDOW_ERR_INVALID_SIZE)
         too_tall = view.height;
     else
         display_failure(win);
@@ -237,10 +256,7 @@ int im_main(void) {
     view.title = file.current.origin == DAILY_PUZZLE ? LEVELS
                  : file.current.origin == OWN_PUZZLE ? LEVELS + 1
                                                      : file.current.level;
-    view.level = file.current.origin == OWN_PUZZLE ? -1 : file.current.level;
-    view.best_ms = best();
-    message_result(&view);
-    layout(&view);
+    begin();
     view.peers = file.current.prefs.peers;
     view.same = file.current.prefs.same;
     view.clashes = file.current.prefs.clashes;

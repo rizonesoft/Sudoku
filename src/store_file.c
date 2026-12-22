@@ -191,12 +191,8 @@ bool save_take_notice(SaveFile *f) {
 // Completion and credit are one transition. Publication can be retried
 // from memory, but an uncredited solved position cannot be serialized.
 static Save *begin_edit(SaveFile *file) {
-    Save *next = im_alloc(sizeof *next);
-    if (next)
-        *next = file->current;
-    else
-        file->error = IM_NO_MEMORY;
-    return next;
+    file->trial = file->current;
+    return &file->trial;
 }
 static bool commit_edit(SaveFile *file, Save *next, Date today) {
     if (store_credit(next, today) == CREDIT_INVALID) {
@@ -213,8 +209,6 @@ Move save_edit_at(SaveFile *file, unsigned cell, Action action, unsigned value, 
         return BAD_MOVE;
     bool trial = !file->current.credited && game_can_finish_edit(&file->current.game, cell, action);
     Save *next = trial ? begin_edit(file) : &file->current;
-    if (!next)
-        return BAD_MOVE;
     Move result = game_edit_at(&next->game, cell, action, value, now);
     if (result == CHANGED || result == WRONG || result == FULL_WRONG || result == FINISHED) {
         if (!trial)
@@ -222,8 +216,6 @@ Move save_edit_at(SaveFile *file, unsigned cell, Action action, unsigned value, 
         else if (!commit_edit(file, next, today))
             result = BAD_MOVE;
     }
-    if (trial)
-        im_free(next);
     return result;
 }
 Move save_edit(SaveFile *file, Action action, unsigned value, uint64_t now, Date today) {
@@ -245,14 +237,11 @@ HintStatus save_apply_hint(SaveFile *file, Hint *hint, uint64_t now, Date today)
     if (!hint)
         return HINT_INVALID;
     Save *next = begin_edit(file);
-    if (!next)
-        return HINT_INVALID;
     Hint saved = *hint;
     HintStatus result = hint_apply(&next->game, hint, now);
     if (result == HINT_APPLIED && !commit_edit(file, next, today)) {
         *hint = saved;
         result = HINT_REFUSED;
     }
-    im_free(next);
     return result;
 }

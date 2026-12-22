@@ -57,7 +57,7 @@ typedef struct View {
     int title, lock, height;
     bool notes, entering, hide_timer, result;
     int level;                            /* below 0 for a puzzle of one's own */
-    uint64_t best_ms;                     /* of that level, 0 before the first */
+    uint64_t best_ms;                     /* of that level, NO_BEST before the first */
     char said[HINT_TEXT + 1], strong[40]; /* the message, and its strong part */
     char place[32], left[24], clock[24];
     im_rect grid, tools, digits, notice;
@@ -91,6 +91,7 @@ typedef struct View {
     Command tip_owner;
 } View;
 enum { ICON_SIZE = 64, TITLE_HEIGHT = 32 };
+#define NO_BEST UINT64_MAX
 /* Straight ARGB pixels owned by the caller. Release with im_free. */
 uint32_t *window_icon(void);
 bool view_init(View *v, Game *game);

@@ -53,7 +53,7 @@ void message_result(View *v) {
     v->result = true;
     v->said[0] = ' ';
     v->said[1] = 0;
-    if (v->level < 0 || !v->best_ms)
+    if (v->level < 0 || v->best_ms == NO_BEST)
         return;
     char *s = v->said;
     bool best = v->game->elapsed <= v->best_ms;

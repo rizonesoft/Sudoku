@@ -661,6 +661,10 @@ One place under the keys says what matters now.
 
 **Corrected 2026-12-22:** The client grows by exactly 96 for one line and 20 for each further line, and returns, in the live window; a hand-sized and a maximised window keep their size. Nothing in the card lies outside it. Scrolling what the screen has no room for is §24's, and the height of a line under larger Windows text is §25's, which reads it from one place in `src/message.c`. `tests/capture.c` accepts Hint and Solved and builds them from the engine's own answers. `src/message.c` joins every target that has `src/play.c`, `tests/window_tests.c` calls `message_tests`, and the checker's planted one-pixel shift must fail each state.
 
+**Corrected 2026-12-22:** After the second plan review. Check, Hint and a full grid choose the first wrong square; "Check as I go" speaks of the number that was just entered and leaves its square chosen, also when an earlier one is wrong. Place it turns notes off only once the number stands: a refused, stale or unfinished step leaves them on. The copy that a last move is tried on belongs to the open save, so that memory cannot run out between the move and its credit, and "no date" is said for no other reason. Whether a level has a record is read from its count of solved puzzles, never from a best time of zero. A window that was sized by hand or snapped while a message stood follows messages again once it is back at the page's own size.
+
+**Corrected 2026-12-22:** Proofs of that. `tests/live_window.c` finishes the day's puzzle by hand and by a hint, takes the last move back, lets the clock go on by more than a minute, does it again and opens the save again, and reads both sentences each time with one credit; it reads a record of zero and none; it checks two wrong numbers with automatic checking on; and it holds notes on through a refusal and a stale hint. `tests/storage/transactions.py` gives the window half of each screen at each scale, brings a message and takes it away with the same bounds, and restores it, and does the same with a window sized by hand while a message stood.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes

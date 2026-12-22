@@ -573,6 +573,21 @@ class Transactions(unittest.TestCase):
             self.assertTrue(ui.GetWindowRect(hwnd, ctypes.byref(rect)))
             return rect.right - rect.left, rect.bottom - rect.top
 
+        def screens():
+            found = []
+
+            @ctypes.WINFUNCTYPE(
+                w.BOOL, w.HANDLE, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM
+            )
+            def screen(handle, dc, rect, unused):
+                info = (w.DWORD * 10)(40)  # the size, the screen, its work area, flags
+                self.assertTrue(ui.GetMonitorInfoW(w.HANDLE(handle), info))
+                found.append(tuple(ctypes.c_int(n).value for n in info[5:9]))
+                return True
+
+            self.assertTrue(ui.EnumDisplayMonitors(None, None, screen, 0))
+            return found
+
         def message(before, during):
             self.assertEqual(size(), before)
             self.assertEqual(paint(12), b"shown\n")
@@ -583,12 +598,35 @@ class Transactions(unittest.TestCase):
         message((450, 656), (450, 752))
         # A window sized by hand keeps its size, and one brought back follows its messages again.
         width, height = outer()
+        there = w.RECT()
+        self.assertTrue(ui.GetWindowRect(hwnd, ctypes.byref(there)))
+        at = there.left, there.top
         for wide, high in ((50, 0), (0, 44)):
             self.assertTrue(
                 ui.SetWindowPos(hwnd, None, 0, 0, width + wide, height + high, 0x16)
             )
             message((450 + wide, 656 + high), (450 + wide, 656 + high))
         self.assertTrue(ui.SetWindowPos(hwnd, None, 0, 0, width, height, 0x16))
+        message((450, 656), (450, 752))
+        # Sized by hand while a message shows, and brought back after it went: the next message is followed again.
+        self.assertEqual(paint(12), b"shown\n")
+        self.assertTrue(
+            ui.SetWindowPos(hwnd, None, 0, 0, width + 50, height + 20, 0x16)
+        )
+        self.assertEqual(paint(12), b"closed\n")
+        self.assertEqual(size(), (500, 676))
+        self.assertTrue(ui.SetWindowPos(hwnd, None, 0, 0, width, height, 0x16))
+        message((450, 656), (450, 752))
+        # Beside another program it has half of the screen, on each screen and at its scale.
+        for work in screens():
+            half = work[0], work[1], (work[2] - work[0]) // 2, work[3] - work[1]
+            # A screen of another scale has its say in the size first.
+            for _ in range(2):
+                self.assertTrue(ui.SetWindowPos(hwnd, None, *half, 0x14))
+            message(size(), size())
+            self.assertEqual(outer(), half[2:])
+        for _ in range(2):
+            self.assertTrue(ui.SetWindowPos(hwnd, None, *at, width, height, 0x14))
         message((450, 656), (450, 752))
         ui.ShowWindow(hwnd, 3)
         self.assertTrue(ui.IsZoomed(hwnd))

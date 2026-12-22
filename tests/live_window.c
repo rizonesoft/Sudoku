@@ -664,11 +664,13 @@ static bool messages(im_window *win) {
                 return false;
         Position other = *p;
         other.notes[target] = p->notes[target] ^= 2;
-        if (!act(win, 0, SAY_NEXT) || view.hint.stage != HINT_WHERE || view.hint_cell != target ||
-            !said(win, view.hint.text, 752) || !same(&other, p) || g->cursor)
+        view.notes = true; // which only a number that is placed turns off
+        if (!act(win, 0, SAY_NEXT) || !view.notes || view.hint.stage != HINT_WHERE ||
+            view.hint_cell != target || !said(win, view.hint.text, 752) || !same(&other, p) || g->cursor)
             return false;
     }
     p->notes[target] ^= 2;
+    view.notes = false;
     // These take it away.
     if (!choose(win, 0, a) || !said(win, "", 656) || !type(win, 'H') || !type(win, 'C') ||
         !said(win, "", 656) || !type(win, 'H') || !chord(win, 'Z', IM_MOD_CTRL) || !said(win, "", 656) ||
@@ -684,6 +686,10 @@ static bool messages(im_window *win) {
         return false;
     g->auto_check = 1;
     if (!type(win, '0' + bad) || !said(win, "That number does not fit here.", 752))
+        return false;
+    // Another mistake is the one that is told and stays chosen, not the first one of the grid.
+    if (!choose(win, 3, b) || !type(win, '0' + g->answer[b] % 9 + 1) ||
+        !said(win, "That number does not fit here.", 752) || p->selected != b || !type(win, 46))
         return false;
     g->auto_check = 0;
     // Check and Hint name the first mistake and choose it. No hint is counted for it.
@@ -762,8 +768,10 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
         !view.lock || g->board.selected != (tomorrow ? earlier : last))
         return false;
     if (by_hint) { // where, why and the digit, and then a refusal that leaves the digit to be placed again
+        view.notes = true;
         for (int i = 0; i < 4; i++)
-            if (!act(win, i % 3, i ? SAY_NEXT : TOOL_HINT) || g->board.solved || g->cursor != history)
+            if (!act(win, i % 3, i ? SAY_NEXT : TOOL_HINT) || !view.notes || g->board.solved ||
+                g->cursor != history)
                 return false;
         if (view.hint.stage != HINT_PLACE || view.hint_cell != last || s->credited || file.dirty ||
             !im_equal(view.said, "Windows gave no date. Place the last number again."))
@@ -775,18 +783,52 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
         : tomorrow ? !tap_cell(win, last)
                    : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
         return false;
-    if ((!by_hint && view.move != FINISHED) || !view.result || g->cursor != history + 1 || view.lock ||
-        file.dirty || !s->credited || s->streak.count != streak)
+    if ((!by_hint && view.move != FINISHED) || view.notes || !view.result || g->cursor != history + 1 ||
+        view.lock || file.dirty || !s->credited || s->streak.count != streak)
         return false;
     // The first of its level is the best, by hand and by a hint.
-    if (view.best_ms != s->stats[s->level].best_ms || memcmp(view.said, "That is your best ", 18))
+    uint64_t best_ms = s->stats[s->level].best_ms;
+    if (view.best_ms != best_ms || memcmp(view.said, "That is your best ", 18))
         return false;
-    if (!send_button(win, TOOL_UNDO, true) || view.move != CHANGED || !send_button(win, TOOL_REDO, true) ||
-        view.move != FINISHED || file.dirty)
+    // After undo the clock goes on. The later end has its own time, beside the best that stands.
+    if (!send_button(win, TOOL_UNDO, true) || view.move != CHANGED || view.result)
+        return false;
+    g->elapsed += 65000;
+    if (!send_button(win, TOOL_REDO, true) || view.move != FINISHED || file.dirty)
+        return false;
+    char solved[sizeof view.strong], said[80], time[24], *end = clock_time(time, best_ms);
+    memcpy(end, ".", 2);
+    memcpy(solved, view.strong, sizeof solved);
+    memcpy(said, view.said, sizeof said);
+    if (g->elapsed < best_ms + 65000 || memcmp(said, "Your best ", 10) ||
+        !im_equal(said + im_length(said) - im_length(time), time))
+        return false;
+    end = clock_time(time, g->elapsed);
+    memcpy(end, ".", 2);
+    if (memcmp(solved, "Solved in ", 10) || !im_equal(solved + 10, time))
         return false;
     memset(&restored, 0, sizeof restored);
-    return save_open(&restored, 0) == SAVE_RESTORED && restored.current.credited &&
-           restored.current.streak.count == streak && restored.current.stats[s->level].solved == 1;
+    if (save_open(&restored, 0) != SAVE_RESTORED || !restored.current.credited ||
+        restored.current.streak.count != streak || restored.current.stats[s->level].solved != 1 ||
+        restored.current.stats[s->level].best_ms != best_ms)
+        return false;
+    // Opened again it says the same.
+    file = restored;
+    message_clear(&view);
+    begin();
+    if (!im_equal(view.strong, solved) || !im_equal(view.said, said))
+        return false;
+    // A record of no time at all is a record, and a level without one, as after a reset, has none.
+    Statistics *stats = &file.current.stats[file.current.level], kept = *stats;
+    stats->best_ms = 0;
+    begin();
+    bool good = im_equal(view.said + im_length(view.said) - 9, "is 00:00.");
+    *stats = (Statistics){0};
+    begin();
+    good = good && im_equal(view.strong, solved) && im_equal(view.said, " ");
+    *stats = kept;
+    begin();
+    return good;
 }
 
 static void observe(im_window *win, im_canvas *canvas) {
