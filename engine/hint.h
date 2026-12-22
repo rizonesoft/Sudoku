@@ -16,7 +16,8 @@ typedef enum {
     HINT_CONTRADICTION,
     HINT_STALLED,
     HINT_LIMIT,
-    HINT_STALE
+    HINT_STALE,
+    HINT_REFUSED /* the last number of the day while its credit has no date */
 } HintStatus;
 typedef struct {
     HintStatus stage;

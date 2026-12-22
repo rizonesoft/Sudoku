@@ -22,6 +22,8 @@ bool key_available(const View *v, Command c) {
         return true;
     if (c == COLOUR_CELL)
         return !v->entering;
+    if (c >= SAY_CLOSE)
+        return message_has(v, c);
     if (p->solved)
         return false;
     if (c == TOOL_ERASE)
@@ -129,7 +131,7 @@ void key_background(View *v, im_surface *s, const Style *style, Element *e, im_r
     else {
         uint32_t fill = style->colour[hot ? HOT : KEY];
         if (!enabled)
-            fill = (fill & ((1u << 24) - 1)) | (((fill >> 24) * 35 / 100) << 24);
+            fill = faded(fill);
         im_resource_override resources[] = {
             {.kind = 2, .id = IM_VALUE_ControlCornerRadius, .val = {DIP(6), DIP(6), DIP(6), DIP(6)}},
             {.kind = 2, .id = IM_VALUE_ButtonBorderThemeThickness},

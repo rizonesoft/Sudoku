@@ -19,6 +19,7 @@ static bool snapshot(const im_window *win, im_appearance *out);
 #define im_window_open open_probe
 #define im_appearance_read_window snapshot
 #include "../src/main.c"
+#include "own.h"
 #undef im_appearance_read_window
 #undef im_window_open
 #undef im_clock_local_date
@@ -36,7 +37,7 @@ static bool snapshot(const im_window *win, im_appearance *out) {
 }
 
 static bool change(im_window *win, const im_event *e) {
-    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9' + 1) {
+    if (e->kind == IM_KEY_DOWN && !e->mods && e->key >= '0' && e->key <= '9' + 3) {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
@@ -490,8 +491,219 @@ static bool solve_all(im_window *win) {
     return true;
 }
 
+/* Any button of the page: by mouse, touch and pen on its middle, or by Tab and then Enter or Space. */
+static bool act(im_window *win, int way, Command c) {
+    if (way < 3) {
+        for (int i = 0; i < view.count + view.key_count; i++)
+            if (element(&view, i)->button == c)
+                return press(win, (im_pointer_kind)way, element(&view, i)->box, view.scale);
+        return false;
+    }
+    static int turn;
+    for (int i = 0; view.focus != c; i++)
+        if (i == 40 || !type(win, 9))
+            return false;
+    return type(win, turn++ % 2 ? 13 : 32);
+}
+static bool said(im_window *win, const char *text, int height) {
+    im_rect grid = {16 * IM_ONE, 76 * IM_ONE, 434 * IM_ONE, 494 * IM_ONE};
+    return im_equal(view.said, text) && (!height || view.height == height) &&
+           !memcmp(&view.grid, &grid, sizeof grid) && win->height == view.height && win->width == 450;
+}
+static bool same(const Position *a, const Position *b) {
+    return !memcmp(a->grid, b->grid, 81) && !memcmp(a->notes, b->notes, sizeof a->notes) &&
+           !memcmp(a->excluded, b->excluded, sizeof a->excluded);
+}
+/* A new board has no message, and the window follows with the next event. */
+static void settle(im_window *win) {
+    message_clear(&view);
+    layout(&view);
+    native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
+}
+/* A whole puzzle by hints: where, why, the change, and its undo and redo. */
+static bool hinted(im_window *win, int way) {
+    static const char puzzle[] =
+        "070006000006000000100009304002010706080907050704030800503100007000000900000400010";
+    Game *g = view.game;
+    uint8_t clues[81];
+    for (int i = 0; i < 81; i++)
+        clues[i] = puzzle[i] - '0';
+    OwnResult own;
+    if (own_check(clues, DEFAULT_WORK, &own) != OWN_READY)
+        return false;
+    Save *s = &file.current;
+    s->origin = OWN_PUZZLE;
+    s->level = own.level;
+    s->seed = 0;
+    s->selected = s->opened = (Date){0};
+    view.level = -1;
+    file.current.credited = false;
+    if (game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    view.notes = view.lock = 0;
+    settle(win);
+    bool placed = false, removed = false;
+    while (!g->board.solved) {
+        static Position before, after;
+        before = g->board;
+        unsigned cursor = g->cursor;
+        view.notes = true;
+        if (!act(win, way, TOOL_HINT) || view.hint.stage != HINT_WHERE || !g->hint_used ||
+            view.hint_cell < 0 || g->board.selected != view.hint_cell || !same(&before, &g->board) ||
+            !said(win, view.hint.text, 752))
+            return false;
+        int cell = view.hint_cell;
+        if (!act(win, way, SAY_NEXT) || view.hint.stage != HINT_WHY || !same(&before, &g->board) ||
+            !said(win, view.hint.text, 0) || (way == 3 && view.focus != SAY_NEXT))
+            return false;
+        if (!act(win, way, SAY_NEXT) || !same(&before, &g->board) || g->cursor != cursor ||
+            !said(win, view.hint.text, 0) || view.hint_cell != cell)
+            return false;
+        bool place = view.hint.stage == HINT_PLACE;
+        if (!place && view.hint.stage != HINT_REMOVE)
+            return false;
+        if (!act(win, way, SAY_NEXT) || view.hint_cell != -1 || view.notes == place || view.focus ||
+            file.dirty || g->cursor != cursor + 1)
+            return false;
+        after = g->board;
+        for (int i = 0; i < 81; i++)
+            if (i != cell && after.grid[i] != before.grid[i])
+                return false;
+        if (place ? after.grid[cell] != g->answer[cell]
+                  : after.excluded[cell] == before.excluded[cell] || after.grid[cell])
+            return false;
+        placed |= place;
+        removed |= !place;
+        if (g->board.solved)
+            break;
+        if (!said(win, "", 656) || !chord(win, 'Z', IM_MOD_CTRL) || !same(&before, &g->board) ||
+            !chord(win, 'Y', IM_MOD_CTRL) || !same(&after, &g->board))
+            return false;
+    }
+    // The end, by a hint. Its commands reach the program and change nothing yet.
+    return placed && removed && view.result && file.current.credited && said(win, view.said, 0) &&
+           act(win, way, SAY_STATISTICS) && view.feedback == SAY_STATISTICS && act(win, way, SAY_NEW) &&
+           view.feedback == SAY_NEW && view.result && g->board.solved;
+}
+/* What another program does that has the saved game open. */
+static im_file_lock *hold(void) {
+    char *folder = NULL;
+    im_file_lock *lock = NULL;
+    im_text path = {0};
+    if (im_app_data_dir("Sudoku", &folder) != IM_OK)
+        return NULL;
+    im_add(&path, folder);
+    im_add(&path, "\\puzzle.sdk");
+    im_free(folder);
+    if (path.failed || im_file_lock_acquire(path.data, 0, &lock) != IM_OK)
+        lock = NULL;
+    im_text_free(&path);
+    return lock;
+}
+/* What takes a message away, what leaves it, and what is said to each mistake. */
+static bool messages(im_window *win) {
+    Game *g = view.game;
+    Position *p = &g->board;
+    uint8_t clues[81];
+    // Undo takes the result away, and redo brings it back with the time of now.
+    if (!chord(win, 'Z', IM_MOD_CTRL) || !said(win, "", 656) || !chord(win, 'Y', IM_MOD_CTRL) || !view.result)
+        return false;
+    memcpy(clues, g->clues, sizeof clues);
+    if (game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    settle(win);
+    int a = 0, clue = 0;
+    while (g->clues[a])
+        a++;
+    int b = a + 1;
+    while (g->clues[b])
+        b++;
+    while (!g->clues[clue])
+        clue++;
+    for (int step = 0; step < 3; step++) { // Close at every step of a hint, and Check without a mistake
+        if (!type(win, 'H'))
+            return false;
+        for (int k = 0; k < step; k++)
+            if (!act(win, 3, SAY_NEXT))
+                return false;
+        if (!act(win, step, SAY_CLOSE) || !said(win, "", 656) || view.hint_cell != -1 || g->cursor)
+            return false;
+    }
+    // A hint whose save cannot be written changes the board and stays unsaved, and the next change saves
+    // both.
+    if (!type(win, 'H') || !act(win, 0, SAY_NEXT) || !act(win, 0, SAY_NEXT))
+        return false;
+    im_file_lock *lock = hold();
+    bool kept = lock && act(win, 0, SAY_NEXT) && file.dirty && g->cursor == 1 && said(win, "", 656);
+    im_file_lock_release(lock);
+    if (!kept || !chord(win, 'Z', IM_MOD_CTRL) || file.dirty || g->cursor)
+        return false;
+    if (game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    settle(win);
+    if (!act(win, 0, TOOL_CHECK) || !said(win, "Everything is right so far.", 752) || !act(win, 1, SAY_CLOSE))
+        return false;
+    // These leave a hint where it is.
+    if (!choose(win, 3, a) || !type(win, 'H') || !type(win, 'N') || !type(win, 'N') ||
+        !native_event(
+            win,
+            &(im_event){.kind = IM_KEY_DOWN, .key = '5', .mods = IM_MOD_SHIFT, .physical_shift = true}) ||
+        !type(win, 27) || !type(win, 'P') || !type(win, 'P') || !type(win, 46) ||
+        !native_event(win, &(im_event){.kind = IM_THEME_CHANGED}) || view.hint.stage != HINT_WHERE ||
+        !said(win, view.hint.text, 752))
+        return false;
+    native_event(win, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
+    native_event(win, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true});
+    if (view.hint.stage != HINT_WHERE || !said(win, view.hint.text, 752))
+        return false;
+    // A board that is no longer the hint's starts it again, at each of its steps.
+    int target = view.hint_cell;
+    for (int step = 0; step < 3; step++) {
+        for (int k = 0; k < step; k++)
+            if (!act(win, 0, SAY_NEXT))
+                return false;
+        Position other = *p;
+        other.notes[target] = p->notes[target] ^= 2;
+        if (!act(win, 0, SAY_NEXT) || view.hint.stage != HINT_WHERE || view.hint_cell != target ||
+            !said(win, view.hint.text, 752) || !same(&other, p) || g->cursor)
+            return false;
+    }
+    p->notes[target] ^= 2;
+    // These take it away.
+    if (!choose(win, 0, a) || !said(win, "", 656) || !type(win, 'H') || !type(win, 'C') ||
+        !said(win, "", 656) || !type(win, 'H') || !chord(win, 'Z', IM_MOD_CTRL) || !said(win, "", 656) ||
+        !type(win, 'H') || !chord(win, 'Y', IM_MOD_CTRL) || !said(win, "", 656))
+        return false;
+    // A refusal, and a wrong number with and without "Check as I go".
+    if (!choose(win, 3, clue) || !type(win, '1') || !said(win, "That number is part of the puzzle.", 752))
+        return false;
+    int bad = g->answer[a] % 9 + 1;
+    if (!choose(win, 3, a) || !type(win, '0' + bad) || !said(win, "", 656) || !type(win, 'N') ||
+        !type(win, '1') || !said(win, "Erase the number before adding notes.", 752) || !type(win, 'N') ||
+        !type(win, 46))
+        return false;
+    g->auto_check = 1;
+    if (!type(win, '0' + bad) || !said(win, "That number does not fit here.", 752))
+        return false;
+    g->auto_check = 0;
+    // Check and Hint name the first mistake and choose it. No hint is counted for it.
+    g->hint_used = 0;
+    static const char *found[] = {"One number is wrong. The first is at row 1, column 1.",
+                                  "2 numbers are wrong. The first is at row 1, column 1."};
+    if (a) // the first square of this puzzle is empty
+        return false;
+    for (int n = 0; n < 2; n++) {
+        if (!choose(win, 3, b) || (n && !type(win, '0' + g->answer[b] % 9 + 1)) || !act(win, 2, TOOL_CHECK) ||
+            !said(win, found[n], 752) || p->selected != a || view.hint_cell != -1 || !choose(win, 3, b) ||
+            !type(win, 'H') || !said(win, found[n], 752) || p->selected != a || g->hint_used)
+            return false;
+    }
+    return act(win, 0, TOOL_CHECK) && said(win, found[1], 752) && act(win, 0, SAY_CLOSE) &&
+           said(win, "", 656) && !failed;
+}
+
 static SaveFile restored;
-static bool daily_probe(im_window *win, bool tomorrow) {
+static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     local = (im_local_date){2024, 2, 29};
     Date day = {2024, 2, 29};
     Daily d;
@@ -501,7 +713,7 @@ static bool daily_probe(im_window *win, bool tomorrow) {
     memset(s, 0, sizeof *s);
     s->origin = DAILY_PUZZLE;
     s->seed = d.puzzle.seed;
-    s->level = d.puzzle.level;
+    s->level = view.level = d.puzzle.level;
     s->opened = s->selected = day;
     Game *g = &s->game;
     if (game_init(g, d.puzzle.grid) != SOLVE_UNIQUE)
@@ -528,7 +740,7 @@ static bool daily_probe(im_window *win, bool tomorrow) {
     g->board.selected = last;
     layout(&view);
     if (!send_button(win, DIGIT_1 + g->answer[earlier] - 1, true) || view.move != FULL_WRONG ||
-        g->board.selected != earlier || file.dirty)
+        g->board.selected != earlier || file.dirty || memcmp(view.said, "2 numbers are wrong. ", 21))
         return false;
     if (!send_button(win, TOOL_UNDO, true) || !send_button(win, TOOL_UNDO, true))
         return false;
@@ -549,11 +761,25 @@ static bool daily_probe(im_window *win, bool tomorrow) {
         view.move != BAD_MOVE || g->board.solved || g->cursor != history || file.dirty || s->credited ||
         !view.lock || g->board.selected != (tomorrow ? earlier : last))
         return false;
+    if (by_hint) { // where, why and the digit, and then a refusal that leaves the digit to be placed again
+        for (int i = 0; i < 4; i++)
+            if (!act(win, i % 3, i ? SAY_NEXT : TOOL_HINT) || g->board.solved || g->cursor != history)
+                return false;
+        if (view.hint.stage != HINT_PLACE || view.hint_cell != last || s->credited || file.dirty ||
+            !im_equal(view.said, "Windows gave no date. Place the last number again."))
+            return false;
+    }
     local = tomorrow ? (im_local_date){2024, 3, 1} : (im_local_date){2024, 2, 29};
     unsigned streak = tomorrow ? 0 : 1;
-    if (tomorrow ? !tap_cell(win, last) : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
+    if (by_hint    ? !act(win, 3, SAY_NEXT)
+        : tomorrow ? !tap_cell(win, last)
+                   : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
         return false;
-    if (view.move != FINISHED || view.lock || file.dirty || !s->credited || s->streak.count != streak)
+    if ((!by_hint && view.move != FINISHED) || !view.result || g->cursor != history + 1 || view.lock ||
+        file.dirty || !s->credited || s->streak.count != streak)
+        return false;
+    // The first of its level is the best, by hand and by a hint.
+    if (view.best_ms != s->stats[s->level].best_ms || memcmp(view.said, "That is your best ", 18))
         return false;
     if (!send_button(win, TOOL_UNDO, true) || view.move != CHANGED || !send_button(win, TOOL_REDO, true) ||
         view.move != FINISHED || file.dirty)
@@ -600,14 +826,36 @@ static void observe(im_window *win, im_canvas *canvas) {
         win->backdrop_active = mica;
         return;
     }
+    if (step == 12) { // a message comes or goes, whatever size the window has
+        native_paint(win, canvas);
+        bool shown = message_shown(&view);
+        bool ok = act(win, 0, shown ? SAY_CLOSE : TOOL_CHECK) && message_shown(&view) == !shown;
+        im_print(!ok ? "refused\n" : shown ? "closed\n" : "shown\n");
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
+    if (step == 11) { // one device at a time, and then the rest
+        static int turn;
+        native_paint(win, canvas);
+        im_print((turn < 4 ? hinted(win, turn) : messages(win)) ? "messages ok\n" : "messages failed\n");
+        turn++;
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
     if (step == 9) {
         if (!actions(win)) {
             im_print("actions failed\n");
             sample = -1;
             return;
         }
-        im_print(daily_probe(win, false) && daily_probe(win, true) ? "daily credit ok\n"
-                                                                   : "daily credit failed\n");
+        im_print(daily_probe(win, false, false) && daily_probe(win, true, false) &&
+                         daily_probe(win, false, true)
+                     ? "daily credit ok\n"
+                     : "daily credit failed\n");
         sample = -1;
         win->active = active;
         win->backdrop_active = mica;

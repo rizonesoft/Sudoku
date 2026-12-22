@@ -58,7 +58,9 @@ class Appearance(unittest.TestCase):
             values = [int(v, 16) for v in line.split()]
             expected = [argb(row[i + 1]) for row in rows]
             selected = expected.pop()
-            expected += [argb(v) for v in ("ffb267", "ff9a3d", "231504")]
+            expected += [
+                argb(v) for v in ("ffb267", "ff9a3d", "231504", "ffffff40", "0000002e")
+            ]
             grid = [
                 argb(v)
                 for v in ("ffb4b0", "621110", "ffa95c66", "7cdfac5c", "c1abff66")

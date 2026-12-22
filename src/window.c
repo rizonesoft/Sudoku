@@ -7,8 +7,8 @@
 
 #define PX(n) ((n) * IM_ONE)
 enum { NATIVE_BUTTONS = 3 * 46 }; // minimise, maximise and close, until Windows has measured them
-static const char *titles[] = {"Easy",       "Medium", "Hard", "Expert", "Master", "Puzzle of the day",
-                               "Your puzzle"};
+const char *const level_names[] = {"Easy",       "Medium", "Hard", "Expert", "Master", "Puzzle of the day",
+                                   "Your puzzle"};
 
 static char *append(char *s, const char *text) {
     while (*text)
@@ -16,12 +16,16 @@ static char *append(char *s, const char *text) {
     *s = 0;
     return s;
 }
-static char *number(char *s, uint64_t n, int width) {
+char *clock_number(char *s, uint64_t n, int width) {
     if (n >= 10 || width > 1)
-        s = number(s, n / 10, width - 1);
+        s = clock_number(s, n / 10, width - 1);
     *s++ = '0' + n % 10;
     *s = 0;
     return s;
+}
+char *clock_time(char *s, uint64_t ms) {
+    uint64_t t = ms / 1000;
+    return clock_number(append(clock_number(s, t / 60, 2), ":"), t % 60, 2);
 }
 static int labels(View *v) {
     const Position *p = &v->game->board;
@@ -33,31 +37,30 @@ static int labels(View *v) {
     else if (v->entering)
         append(v->place, "Your own puzzle");
     else if (v->lock)
-        number(append(v->place, "Tap squares to place "), v->lock, 1);
+        clock_number(append(v->place, "Tap squares to place "), v->lock, 1);
     else if (v->notes)
         append(v->place, "Writing notes");
     else {
-        char *s = number(append(v->place, "Row "), p->selected / 9 + 1, 1);
-        number(append(s, ", column "), p->selected % 9 + 1, 1);
+        char *s = clock_number(append(v->place, "Row "), p->selected / 9 + 1, 1);
+        clock_number(append(s, ", column "), p->selected % 9 + 1, 1);
     }
-    append(number(v->left, v->entering ? full : 81 - full, 1), v->entering ? " numbers" : " to go");
-    uint64_t t = v->game->elapsed / 1000;
-    number(append(number(v->clock, t / 60, 2), ":"), t % 60, 2);
+    append(clock_number(v->left, v->entering ? full : 81 - full, 1), v->entering ? " numbers" : " to go");
+    clock_time(v->clock, v->game->elapsed);
     return full;
 }
 
-static im_fixed step(const im_font *font, const char *p, im_fixed size) {
-    im_fixed dx = advance(font, *p, size, true);
+im_fixed text_step(const im_font *font, const char *p, im_fixed size, bool tabular) {
+    im_fixed dx = advance(font, *p, size, tabular);
     if (p[1])
         dx += im_font_scale_units(
             font, im_font_kerning(font, im_font_glyph_index(font, p[0]), im_font_glyph_index(font, p[1])),
             size);
     return dx;
 }
-static im_fixed width(View *v, const char *s, Face face, int size) {
+im_fixed text_width(View *v, const char *s, Face face, int size) {
     im_fixed w = 0;
     while (*s)
-        w += step(&v->fonts.face[face], s++, PX(size));
+        w += text_step(&v->fonts.face[face], s++, PX(size), true);
     return w;
 }
 static im_rect box(im_fixed x, im_fixed y, im_fixed w, im_fixed h) { return (im_rect){x, y, x + w, y + h}; }
@@ -88,7 +91,7 @@ static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed
         symbol(v, icon, x + PX(12), 16, ink);
     } else if (cmd == DIFFICULTY) {
         Element *label =
-            node(v, titles[v->title], box(x + PX(10), PX(40), w - PX(46), PX(heading.line_height)), ink);
+            node(v, level_names[v->title], box(x + PX(10), PX(40), w - PX(46), PX(heading.line_height)), ink);
         label->face = heading.face;
         label->size = heading.size;
         symbol(v, icon, x + w - PX(28), 18, ink);
@@ -100,11 +103,9 @@ void layout(View *v) {
     if (v->lock && !key_available(v, LOCK_CELL))
         v->lock = 0;
     int full = labels(v);
-    v->height = v->message ? 752 : 656;
     v->grid = box(PX(16), PX(76), PX(418), PX(418));
     v->tools = box(PX(16), PX(502), PX(418), PX(52));
     v->digits = box(PX(16), PX(562), PX(418), PX(418) * 31 / 250);
-    v->notice = v->message ? box(PX(16), v->digits.bottom + PX(12), PX(418), PX(84)) : (im_rect){0};
     v->count = 0;
     if (!enabled(v, v->hover))
         v->hover = NONE;
@@ -112,10 +113,10 @@ void layout(View *v) {
         v->focus = NONE;
     if (!enabled(v, v->pressed))
         cancel_press(v);
-    im_fixed nw = width(v, "New puzzle", body.face, body.size) + PX(48);
+    im_fixed nw = text_width(v, "New puzzle", body.face, body.size) + PX(48);
     im_fixed pause = PX(400 - 42) - nw;
-    im_fixed title = width(v, titles[v->title], heading.face, heading.size);
-    im_fixed timer = v->hide_timer ? 0 : width(v, v->clock, REGULAR, 16);
+    im_fixed title = text_width(v, level_names[v->title], heading.face, heading.size);
+    im_fixed timer = v->hide_timer ? 0 : text_width(v, v->clock, REGULAR, 16);
     // Wrap a long clock below the title inside the same 40 DIP row.
     bool wrap = title + PX(56) + timer > pause;
     im_fixed column = wrap && timer > title ? timer : title;
@@ -131,9 +132,11 @@ void layout(View *v) {
     control(v, "Pause (P)", PAUSE, pause, PX(40), IM_ICON_PAUSE);
     control(v, "New puzzle", NEW_GAME, PX(400) - nw, nw, IM_ICON_ADD);
     control(v, "More", MORE, PX(402), PX(40), IM_ICON_MORE);
-    im_fixed mid = v->digits.bottom + PX(22 + (v->message ? 96 : 0));
-    im_fixed w = width(v, v->place, small.face, small.size),
-             remaining = width(v, v->left, small.face, small.size);
+    im_fixed said = message_layout(v, v->digits.bottom, PX(16), PX(434));
+    v->height = 656 + said / IM_ONE;
+    im_fixed mid = v->digits.bottom + PX(22) + said;
+    im_fixed w = text_width(v, v->place, small.face, small.size),
+             remaining = text_width(v, v->left, small.face, small.size);
     Element *place = node(v, v->place, box(PX(18), mid - PX(10), w, PX(20)), SECONDARY);
     place->size = small.size;
     place->face = small.face;
@@ -158,6 +161,8 @@ bool view_init(View *v, Game *game) {
                 .scale = IM_ONE,
                 .hovered_cell = -1,
                 .hint_cell = -1,
+                .hint = {.target = -1},
+                .level = -1,
                 .clashes = true,
                 .same = true,
                 .text_scale = 100,
@@ -380,12 +385,16 @@ Command handle(View *v, const im_event *e) {
             v->grid_keyboard = false;
             cancel_press(v);
             v->keyboard = true;
-            int step = e->mods & IM_MOD_SHIFT ? DIGIT_9 - 1 : 1;
-            if (!v->focus)
-                v->focus = step == 1 ? DIGIT_9 : DIFFICULTY;
-            do
-                v->focus = 1 + (v->focus - 1 + step) % DIGIT_9;
-            while (!enabled(v, v->focus));
+            // The controls of the page, then those of the message.
+            enum { STOPS = DIGIT_9 + SAY_NEW - SAY_CLOSE + 1 };
+            int step = e->mods & IM_MOD_SHIFT ? STOPS - 1 : 1;
+            int at = !v->focus               ? (step == 1 ? STOPS : 1)
+                     : v->focus >= SAY_CLOSE ? DIGIT_9 + 1 + v->focus - SAY_CLOSE
+                                             : v->focus;
+            do {
+                at = 1 + (at - 1 + step) % STOPS;
+                v->focus = at > DIGIT_9 ? SAY_CLOSE + at - DIGIT_9 - 1 : at;
+            } while (!enabled(v, v->focus));
         } else if (e->key == 27)
             cancel_press(v);
         else if (!e->key_repeat && (e->key == 13 || e->key == 32) && !v->pressed && v->focus &&
@@ -505,17 +514,14 @@ static bool label(View *v, im_surface *surface, Element *e, im_rect b, uint32_t 
         b.bottom += (mid - b.bottom) / 25;
         size -= size / 25;
     }
-    im_font_metrics metrics = im_font_get_metrics(font);
-    im_fixed ascent = snap(im_font_scale_units(font, metrics.ascent, size));
-    im_fixed descent = snap(im_font_scale_units(font, -metrics.descent, size));
-    im_fixed y = snap(b.top) + ((b.bottom - b.top + ascent - descent) / (2 * IM_ONE)) * IM_ONE;
+    im_fixed y = text_foot(font, size, b.top, b.bottom);
     im_fixed x = b.left + (e->button == NEW_GAME ? 36 * v->scale : 0);
     for (const char *p = e->name; *p; p++) {
         im_fixed cell = advance(font, *p, size, !e->owner), natural = advance(font, *p, size, false);
         if (!im_font_draw_glyph(surface, alloc, font, im_font_glyph_index(font, *p), x + (cell - natural) / 2,
                                 y, size, ink))
             return false;
-        x += e->owner ? cell : step(font, p, size);
+        x += e->owner ? cell : text_step(font, p, size, true);
     }
     return true;
 }
@@ -534,6 +540,21 @@ static uint32_t inset_brush(uint32_t fill, uint32_t stroke) {
     return colour;
 }
 
+uint32_t faded(uint32_t argb) { return (argb & ((1u << 24) - 1)) | (((argb >> 24) * 35 + 50) / 100) << 24; }
+void plain_button(im_surface *s, const Style *style, im_rect b, im_button_state state) {
+    if (state != IM_REST || style->palette.theme == IM_CONTRAST) {
+        im_draw_button(s, b, IM_BUTTON, state);
+        return;
+    }
+    im_resource_override border = {.kind = 1,
+                                   .id = IM_BRUSH_ButtonBorderBrush,
+                                   .argb = inset_brush(style->colour[CONTROL], style->colour[STROKE])};
+    im_node button = {.kind = IM_ELEM_BUTTON, .res_overrides = &border, .res_override_count = 1};
+    im_draw_button_for_node(s, &button, &s->palette, b, IM_BUTTON, state);
+    im_fixed r = 4 * s->scale, unit = s->scale < IM_ONE ? IM_ONE : snap(s->scale);
+    im_stroke_edges_argb(s, b, (im_radii){r, r, r, r}, 0, 0, 0, unit, style->colour[STROKE_SECONDARY]);
+}
+
 static bool draw(im_surface *s, const Style *style, void *context) {
     View *v = context;
     if (!im_title_bar_draw(&v->caption, s))
@@ -549,8 +570,8 @@ static bool draw(im_surface *s, const Style *style, void *context) {
             text_box = (im_rect){scaled(e->caption.left, v->scale), scaled(e->caption.top, v->scale),
                                  scaled(e->caption.right, v->scale), scaled(e->caption.bottom, v->scale)};
         if (e->owner >= DIGIT_1) {
-            if (!key_available(v, e->owner))
-                ink = style->colour[DISABLED];
+            if (!key_available(v, e->owner)) // the page fades the whole key
+                ink = style->palette.theme == IM_CONTRAST ? style->colour[DISABLED] : faded(ink);
             else if (style->palette.theme == IM_CONTRAST)
                 ink = style->colour[ACTION_TEXT];
         }
@@ -562,17 +583,14 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                                     : pressed(v, c) ? IM_PRESSED
                                     : v->hover == c ? IM_HOVER
                                                     : IM_REST;
-            if (c >= TOOL_UNDO)
+            if (c >= SAY_CLOSE)
+                message_button(s, style, e, b, state);
+            else if (c >= TOOL_UNDO)
                 key_background(v, s, style, e, b);
-            else if (c == NEW_GAME && state == IM_REST && style->palette.theme != IM_CONTRAST) {
-                im_resource_override border = {
-                    .kind = 1,
-                    .id = IM_BRUSH_ButtonBorderBrush,
-                    .argb = inset_brush(style->colour[CONTROL], style->colour[STROKE])};
-                im_node button = {.kind = IM_ELEM_BUTTON, .res_overrides = &border, .res_override_count = 1};
-                im_draw_button_for_node(s, &button, &s->palette, b, IM_BUTTON, state);
-            } else
-                im_draw_button(s, b, c == NEW_GAME ? IM_BUTTON : IM_BUTTON_SUBTLE, state);
+            else if (c == NEW_GAME)
+                plain_button(s, style, b, state);
+            else
+                im_draw_button(s, b, IM_BUTTON_SUBTLE, state);
             if (v->active && !v->focus_lost && v->focus == c && v->keyboard) {
                 im_node focus = {.kind = IM_ELEM_BUTTON,
                                  .absolute_rect = r,
@@ -597,9 +615,11 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                                    style->colour[CYAN], false))
                 return false;
         }
-        if ((e->size || e->digit_size) && !label(v, s, e, text_box, ink))
+        if ((e->size || e->digit_size) && !e->wrapped && !label(v, s, e, text_box, ink))
             return false;
     }
+    if (!message_draw(v, s, style))
+        return false;
     if (v->tip.is_open) {
         im_tooltip_set_allocator(&v->tip, alloc);
         im_tooltip_paint(&v->tip, s, v->now_ms);
@@ -626,4 +646,12 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
             return false;
     }
     return surface_foreground(dest, style, alloc, draw, v);
+}
+/* The foot of a line of text in the middle of a box, on a whole pixel, with the letters' height and depth in
+   whole pixels as in the design. */
+im_fixed text_foot(const im_font *font, im_fixed size, im_fixed top, im_fixed bottom) {
+    im_font_metrics metrics = im_font_get_metrics(font);
+    im_fixed up = snap(im_font_scale_units(font, metrics.ascent, size));
+    im_fixed low = snap(im_font_scale_units(font, -metrics.descent, size));
+    return snap(top) + ((bottom - top + up - low) / (2 * IM_ONE)) * IM_ONE;
 }

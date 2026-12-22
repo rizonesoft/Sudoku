@@ -22,6 +22,11 @@ static void display_failure(im_window *win) {
         im_window_close(win);
 }
 
+/* The window grows and shrinks with a message while it has the page's own size, `fitted` high. One that is
+   maximised, snapped or sized by hand stays as it is, and so does one the screen has no room for. */
+static int fitted, too_tall;
+static bool at_page_size;
+
 static void paint(im_window *win, im_canvas *canvas) {
     if (!icon_ready) {
         uint32_t *pixels = window_icon();
@@ -46,6 +51,8 @@ static void paint(im_window *win, im_canvas *canvas) {
     game_tick(game, time);
     view.now_ms = (uint32_t)time;
     im_caption_metrics native;
+    int dpi = view.scale * 96 / IM_ONE;
+    at_page_size = canvas->width == (450 * dpi + 48) / 96 && canvas->height == (fitted * dpi + 48) / 96;
     title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
     view.text_scale = system.text_scale_percent;
     im_tooltip_set_text_scale(&view.tip, im_scale_text_size(IM_ONE, system.text_scale_percent));
@@ -69,42 +76,100 @@ static Date credit_date(void) {
     return (Date){0};
 }
 
+static uint64_t best(void) { return view.level < 0 ? 0 : file.current.stats[view.level].best_ms; }
+
+static void ask(void) {
+    message_clear(&view);
+    HintStatus stage = save_hint(&file, &view.hint);
+    if (stage == HINT_WRONG) {
+        view.check = game_check(view.game);
+        message_check(&view);
+    } else
+        message_hint(&view, stage);
+    if (view.hint_cell >= 0)
+        view.game->board.selected = view.hint_cell;
+}
+/* The next of where, why and the digit or notes, and then the change itself. */
+static void hint_step(void) {
+    HintStatus stage = view.hint.stage;
+    if (stage != HINT_PLACE && stage != HINT_REMOVE) {
+        stage = hint_next(view.game, &view.hint);
+        if (stage == HINT_STALE)
+            ask();
+        else
+            message_hint(&view, stage);
+        return;
+    }
+    if (stage == HINT_PLACE)
+        view.notes = false;
+    HintStatus done = save_apply_hint(&file, &view.hint, now(), credit_date());
+    if (done == HINT_STALE)
+        ask();
+    else {
+        message_hint(&view, done);
+        view.best_ms = best();
+        message_result(&view);
+    }
+}
+
 static void key_action(Command command) {
     if (command < TOOL_UNDO || !key_enabled(&view, command))
         return;
     Game *g = view.game;
     Position *p = &g->board;
     view.feedback = command;
-    view.hint_cell = -1;
-    view.hint = (Hint){0};
     view.move = UNCHANGED;
     view.check = (Check){0};
-    if (command == TOOL_NOTES) {
-        view.notes = !view.notes;
-    } else if (command == TOOL_CHECK) {
-        view.check = game_check(g);
+    if (command == SAY_NEXT) {
+        hint_step();
     } else if (command == TOOL_HINT) {
-        HintStatus stage = save_hint(&file, &view.hint);
-        if (stage == HINT_WHERE)
-            view.hint_cell = view.hint.target;
-        if (stage == HINT_WRONG)
+        ask();
+    } else if (command == TOOL_NOTES) {
+        view.notes = !view.notes; // what is said stays
+    } else if (command < SAY_CLOSE) {
+        if (command == TOOL_CHECK || command == CELL || command == LOCK_CELL)
+            message_clear(&view);
+        if (command == TOOL_CHECK) {
             view.check = game_check(g);
-    } else if (command == COLOUR_CELL) {
-        view.move = save_edit(&file, COLOUR, 0, now(), credit_date());
-    } else if (command == CELL || command == LOCK_CELL) {
-        int i = view.target, before = p->selected;
-        p->selected = i;
-        if (command == LOCK_CELL && !g->clues[i] && !p->grid[i])
-            view.move = save_edit_at(&file, i, view.notes ? NOTE : PLACE, view.lock, now(), credit_date());
-        if (view.move == BAD_MOVE) // refused, so nothing has changed
-            p->selected = before;
-    } else if (command >= DIGIT_1) {
-        view.move = save_edit(&file, view.notes ? NOTE : PLACE, command - DIGIT_1 + 1, now(), credit_date());
-    } else {
-        Action action = command == TOOL_ERASE ? ERASE : command == TOOL_UNDO ? UNDO : REDO;
-        view.move = save_edit(&file, action, 0, now(), credit_date());
-    }
+            message_check(&view);
+        } else if (command == COLOUR_CELL) {
+            view.move = save_edit(&file, COLOUR, 0, now(), credit_date());
+        } else if (command == CELL || command == LOCK_CELL) {
+            int i = view.target, before = p->selected;
+            p->selected = i;
+            if (command == LOCK_CELL && !g->clues[i] && !p->grid[i])
+                view.move =
+                    save_edit_at(&file, i, view.notes ? NOTE : PLACE, view.lock, now(), credit_date());
+            if (view.move == BAD_MOVE) // refused, so nothing has changed
+                p->selected = before;
+        } else if (command >= DIGIT_1) {
+            view.move =
+                save_edit(&file, view.notes ? NOTE : PLACE, command - DIGIT_1 + 1, now(), credit_date());
+        } else {
+            Action action = command == TOOL_ERASE ? ERASE : command == TOOL_UNDO ? UNDO : REDO;
+            view.move = save_edit(&file, action, 0, now(), credit_date());
+        }
+        if (view.move != UNCHANGED)
+            message_clear(&view);
+        if (view.move == FULL_WRONG)
+            view.check = game_check(g);
+        view.best_ms = best();
+        message_move(&view);
+    } else if (command == SAY_CLOSE)
+        message_clear(&view);
     layout(&view);
+}
+
+static void follow(im_window *win) {
+    if (view.height == fitted || view.height == too_tall || !at_page_size)
+        return;
+    too_tall = 0;
+    if (im_window_set_client_size(win, 450, view.height))
+        fitted = view.height;
+    else if (win->last_error == IM_WINDOW_ERR_INVALID_SIZE)
+        too_tall = view.height;
+    else
+        display_failure(win);
 }
 
 static bool event(im_window *win, const im_event *e) {
@@ -129,6 +194,7 @@ static bool event(im_window *win, const im_event *e) {
         game_pause(view.game, !view.game->paused, now());
     else if (command >= TOOL_UNDO)
         key_action(command);
+    follow(win);
     return true;
 }
 static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned dpi) {
@@ -144,7 +210,11 @@ static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned d
 static bool host_title(im_window *win) {
     if (!im_window_set_caption(win, TITLE_HEIGHT, caption_hit))
         return false;
-    return im_window_set_client_size(win, 450, view.height) || win->last_error == IM_WINDOW_ERR_INVALID_SIZE;
+    if (im_window_set_client_size(win, 450, view.height)) {
+        fitted = view.height;
+        return true;
+    }
+    return win->last_error == IM_WINDOW_ERR_INVALID_SIZE;
 }
 /* When Windows can no longer show the window it closes without asking, so nobody can press Close
    again. Keep trying a save that another program holds, then give up and say so in the exit code. */
@@ -167,6 +237,10 @@ int im_main(void) {
     view.title = file.current.origin == DAILY_PUZZLE ? LEVELS
                  : file.current.origin == OWN_PUZZLE ? LEVELS + 1
                                                      : file.current.level;
+    view.level = file.current.origin == OWN_PUZZLE ? -1 : file.current.level;
+    view.best_ms = best();
+    message_result(&view);
+    layout(&view);
     view.peers = file.current.prefs.peers;
     view.same = file.current.prefs.same;
     view.clashes = file.current.prefs.clashes;

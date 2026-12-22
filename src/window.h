@@ -1,6 +1,7 @@
 #pragma once
 #include "hint.h"
 #include "grid.h"
+#include <button.h>
 #include <controls/title_bar.h>
 #include <controls/tooltip.h>
 #include <icon.h>
@@ -23,7 +24,11 @@ typedef enum {
     DIGIT_9 = DIGIT_1 + 8,
     LOCK_CELL,
     CELL,
-    COLOUR_CELL
+    COLOUR_CELL,
+    SAY_CLOSE,
+    SAY_NEXT,
+    SAY_STATISTICS,
+    SAY_NEW
 } Command;
 typedef struct {
     const char *name;
@@ -36,6 +41,7 @@ typedef struct {
     Command owner;
     Face face;
     Role ink, fill;
+    bool wrapped; /* text that message_draw writes */
 } Element;
 typedef struct View {
     Game *game;
@@ -49,10 +55,13 @@ typedef struct View {
     int hovered_cell, hint_cell;
     Typeface fonts;
     int title, lock, height;
-    bool notes, message, entering, hide_timer;
+    bool notes, entering, hide_timer, result;
+    int level;                            /* below 0 for a puzzle of one's own */
+    uint64_t best_ms;                     /* of that level, 0 before the first */
+    char said[HINT_TEXT + 1], strong[40]; /* the message, and its strong part */
     char place[32], left[24], clock[24];
     im_rect grid, tools, digits, notice;
-    Element nodes[14], keys[39];
+    Element nodes[19], keys[39];
     int key_count;
     char digits_text[9][2], remaining[9][7];
     bool hide_counts, double_click, held, covered;
@@ -105,4 +114,26 @@ bool lock_shortcut(View *v, const im_event *e);
 /* The command of a key that plays. For CELL the chosen square is `target`. */
 Command play_key(View *v, const im_event *e);
 Command key_release(View *v, Command c);
+/* To the next letter, with its kerning. A clock and the counts have digits of one width. */
+im_fixed text_step(const im_font *font, const char *p, im_fixed size, bool tabular);
+im_fixed text_width(View *v, const char *s, Face face, int size);
+/* Write a number of at least `width` digits, or minutes and seconds, and return the end. */
+char *clock_number(char *s, uint64_t n, int width);
+char *clock_time(char *s, uint64_t ms);
+extern const char *const level_names[];
+/* 35 percent of a colour, for a digit with none left. */
+uint32_t faded(uint32_t argb);
+void plain_button(im_surface *s, const Style *style, im_rect b, im_button_state state);
+
+void message_clear(View *v);
+void message_check(View *v);
+void message_result(View *v);
+void message_hint(View *v, HintStatus status);
+void message_move(View *v);
+bool message_shown(const View *v);
+bool message_has(const View *v, Command c);
+im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right);
+bool message_draw(View *v, im_surface *s, const Style *style);
+void message_button(im_surface *s, const Style *style, const Element *e, im_rect b, im_button_state state);
 void key_contact(View *v, const im_event *e, bool down);
+im_fixed text_foot(const im_font *font, im_fixed size, im_fixed top, im_fixed bottom);

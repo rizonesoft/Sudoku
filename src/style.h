@@ -43,6 +43,8 @@ typedef enum {
     ACTION_TOP,
     ACTION_BOTTOM,
     ACTION_TEXT,
+    ACTION_LIGHT,
+    ACTION_SHADE,
     SELECTED_TEXT,
     CLASH_FILL,
     CLASH_TEXT,

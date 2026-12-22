@@ -5,7 +5,7 @@
 
 static Game game;
 static View view;
-static uint32_t pixels[450 * 752];
+static uint32_t pixels[450 * 800];
 static const char *scene;
 
 static bool prepare(void) {
@@ -19,7 +19,11 @@ static bool prepare(void) {
     if (game_init(&game, clues) != SOLVE_UNIQUE || !view_init(&view, &game))
         return false;
     if (im_equal(scene, "hint")) {
-        game.board.selected = 52;
+        view.title = 1;
+        if (hint_start(&game, &view.hint, CHAIN_BUDGET) != HINT_WHERE)
+            return false;
+        game.board.selected = view.hint.target;
+        message_hint(&view, hint_next(&game, &view.hint));
     } else if (im_equal(scene, "own-puzzle")) {
         memset(&game, 0, sizeof game);
         view.entering = true;
@@ -38,6 +42,10 @@ static bool prepare(void) {
             }
         if (!game.board.solved)
             return false;
+        game.elapsed = 476000;
+        view.level = 0;
+        view.best_ms = 252000;
+        message_result(&view);
     } else if (medium) {
         view.title = 1;
         game.board.selected = 38;
@@ -48,7 +56,8 @@ static bool prepare(void) {
         if (game_edit(&game, PLACE, 9, 0) != CHANGED)
             return false;
         game.elapsed = 12000;
-        view.message = true;
+        view.check = game_check(&game);
+        message_check(&view);
     } else {
         for (int i = 0, k = 0; i < 81; i++)
             if (!clues[i]) {
@@ -328,7 +337,14 @@ static void record(im_text *json, const Style *style) {
         im_add(json, ",\"ink\":");
         colour(json, style, e->ink);
         im_add(json, ",\"fill\":");
-        colour(json, style, e->fill);
+        if (e->fill == ACTION_TOP) {
+            im_add(json, "\"linear-gradient(");
+            rgba(json, style->colour[ACTION_TOP]);
+            im_add(json, ", ");
+            rgba(json, style->colour[ACTION_BOTTOM]);
+            im_add(json, ")\"");
+        } else
+            colour(json, style, e->fill);
         im_add(json, "}");
     }
     grid_item(json, style, -1, 0);
@@ -451,7 +467,7 @@ int im_main(void) {
     scene = state;
     if (count == (monitor ? 9 : 7) && state && theme && folder && *folder &&
         (im_equal(state, "playing") || im_equal(state, "clash") || im_equal(state, "colours-and-lock") ||
-         im_equal(state, "all-notes")) &&
+         im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved")) &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
         status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
                  : capture(folder, im_equal(theme, "dark"), NULL) ? 0

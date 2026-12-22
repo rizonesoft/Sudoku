@@ -84,6 +84,8 @@ void appearance(Style *s, const im_appearance *system, Preference preference) {
     s->colour[ACTION_TOP] = 0xffffb267;
     s->colour[ACTION_BOTTOM] = 0xffff9a3d;
     s->colour[ACTION_TEXT] = 0xff231504;
+    s->colour[ACTION_LIGHT] = 0x40ffffff;
+    s->colour[ACTION_SHADE] = 0x2e000000;
     s->colour[SELECTED_TEXT] = light ? 0xffffffff : 0xff0d2636;
     s->colour[CLASH_FILL] = 0xffffb4b0;
     s->colour[CLASH_TEXT] = 0xff621110;

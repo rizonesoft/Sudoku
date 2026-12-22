@@ -557,6 +557,45 @@ class Transactions(unittest.TestCase):
         self.assertEqual(paint(9), b"daily credit ok\n")
         # Some two hundred moves, each written through to the disk.
         self.assertEqual(paint(10, 60), b"solved in every way\n")
+        # At 100 percent the page and its message have room on the screen.
+        x, y = monitors[96]
+        self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
+        for _ in ("mouse", "touch", "pen", "keyboard", "everything else"):
+            self.assertEqual(paint(11), b"messages ok\n")
+
+        def size():
+            rect = w.RECT()
+            self.assertTrue(ui.GetClientRect(hwnd, ctypes.byref(rect)))
+            return rect.right, rect.bottom
+
+        def outer():
+            rect = w.RECT()
+            self.assertTrue(ui.GetWindowRect(hwnd, ctypes.byref(rect)))
+            return rect.right - rect.left, rect.bottom - rect.top
+
+        def message(before, during):
+            self.assertEqual(size(), before)
+            self.assertEqual(paint(12), b"shown\n")
+            self.assertEqual(size(), during)
+            self.assertEqual(paint(12), b"closed\n")
+            self.assertEqual(size(), before)
+
+        message((450, 656), (450, 752))
+        # A window sized by hand keeps its size, and one brought back follows its messages again.
+        width, height = outer()
+        for wide, high in ((50, 0), (0, 44)):
+            self.assertTrue(
+                ui.SetWindowPos(hwnd, None, 0, 0, width + wide, height + high, 0x16)
+            )
+            message((450 + wide, 656 + high), (450 + wide, 656 + high))
+        self.assertTrue(ui.SetWindowPos(hwnd, None, 0, 0, width, height, 0x16))
+        message((450, 656), (450, 752))
+        ui.ShowWindow(hwnd, 3)
+        self.assertTrue(ui.IsZoomed(hwnd))
+        message(size(), size())
+        self.assertTrue(ui.IsZoomed(hwnd))
+        ui.ShowWindow(hwnd, 9)
+        message((450, 656), (450, 752))
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 

@@ -673,10 +673,10 @@ One place under the keys says what matters now.
 1. Write `src/message.c`. Done when: the states pass.
 2. Go through a hint. Done when: the three steps are read back.
 
-- [ ] Show where, why and the digit one by one in `src/message.c`. Done when: the state Hint passes and pointer and keyboard activate Place it and Remove notes with exact changes, undo and redo. Cheaper substitute: the digit.
-- [ ] Show what Check found. Done when: none, one and several wrong entries each have the contract's words. Cheaper substitute: a red grid.
-- [ ] Show time and best time at the end, with Statistics and New puzzle. Done when: the state Solved passes and a better time is told as such. Cheaper substitute: a dialog over the grid.
-- [ ] Grow the window for a message and keep the grid where it is. Done when: no square moves by a pixel. Cheaper substitute: covering the keys.
+- [x] Show where, why and the digit one by one in `src/message.c`. Done when: the state Hint passes and pointer and keyboard activate Place it and Remove notes with exact changes, undo and redo. Cheaper substitute: the digit.
+- [x] Show what Check found. Done when: none, one and several wrong entries each have the contract's words. Cheaper substitute: a red grid.
+- [x] Show time and best time at the end, with Statistics and New puzzle. Done when: the state Solved passes and a better time is told as such. Cheaper substitute: a dialog over the grid.
+- [x] Grow the window for a message and keep the grid where it is. Done when: no square moves by a pixel. Cheaper substitute: covering the keys.
 - [ ] Commit: `window: messages`
 
 **Test checkpoint:** `python3 tools/check_native.py "Hint" "Clash" "Solved"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel. `python3 ../SDK/tools/prove.py .` exits 0 after the commit, and the new tests fail when their production change is reverted.

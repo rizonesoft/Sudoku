@@ -175,14 +175,18 @@ static bool geometry(void) {
     const im_rect empty = {0};
     im_rect boxes[14];
     for (int step = 0; step < 3; step++) {
-        v.message = step == 1;
+        if (step == 1)
+            message_check(&v);
+        else
+            message_clear(&v);
         layout(&v);
-        if (v.height != (step == 1 ? 752 : 656) || v.count != 14 || memcmp(&v.grid, &grid, sizeof grid) ||
-            memcmp(&v.tools, &tools, sizeof tools) || memcmp(&v.digits, &digits, sizeof digits) ||
+        if (v.height != (step == 1 ? 752 : 656) || v.count != (step == 1 ? 17 : 14) ||
+            memcmp(&v.grid, &grid, sizeof grid) || memcmp(&v.tools, &tools, sizeof tools) ||
+            memcmp(&v.digits, &digits, sizeof digits) ||
             memcmp(&v.notice, step == 1 ? &message : &empty, sizeof message))
             return false;
-        for (int i = 0; i < v.count; ++i) {
-            im_rect b = v.nodes[i].box;
+        for (int i = 0; i < 14; ++i) { // the message stands before the foot, with its text and Close
+            im_rect b = v.nodes[i >= 10 && step == 1 ? i + 3 : i].box;
             if (i >= 10 && step == 1) {
                 b.top -= 96 * unit;
                 b.bottom -= 96 * unit;
@@ -235,6 +239,7 @@ static bool traversal(void) {
 int grid_tests(void);
 int key_tests(void);
 int play_tests(void);
+int message_tests(void);
 int im_main(void) {
     if (!view_init(&v, &game))
         return 1;
@@ -256,14 +261,14 @@ int im_main(void) {
         return 2;
     im_rect grid = v.grid, tools = v.tools, digits = v.digits;
     v.notes = true;
-    v.message = true;
+    message_check(&v);
     game.elapsed++;
     layout(&v);
     if (!im_equal(v.place, "Writing notes") || !im_equal(v.clock, "01:00") || v.height != 752 ||
         memcmp(&grid, &v.grid, sizeof grid) || memcmp(&tools, &v.tools, sizeof tools) ||
         memcmp(&digits, &v.digits, sizeof digits))
         return 3;
-    v.message = false;
+    message_clear(&v);
     v.lock = 3;
     layout(&v);
     if (!im_equal(v.place, "Tap squares to place 3") || v.height != 656)
@@ -552,5 +557,7 @@ int im_main(void) {
     int keys = key_tests();
     if (!keys)
         keys = play_tests();
+    if (!keys)
+        keys = message_tests();
     return keys ? keys : grid_tests();
 }

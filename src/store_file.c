@@ -251,7 +251,7 @@ HintStatus save_apply_hint(SaveFile *file, Hint *hint, uint64_t now, Date today)
     HintStatus result = hint_apply(&next->game, hint, now);
     if (result == HINT_APPLIED && !commit_edit(file, next, today)) {
         *hint = saved;
-        result = HINT_INVALID;
+        result = HINT_REFUSED;
     }
     im_free(next);
     return result;
