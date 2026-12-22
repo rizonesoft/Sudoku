@@ -233,6 +233,16 @@ class Transactions(unittest.TestCase):
                 (opened[0], opened[7:9]), (RESTORED, [0, 0] if stage == 4 else [1, 1])
             )
 
+        # It ends right after the program itself has the new session.
+        self.path.write_bytes(original)
+        p = self.start("restart-ended", 1)
+        self.assertEqual(self.read(p)[7:9], [1, 1])
+        self.assertEqual(self.read(p)[7:9], [0, 0])
+        self.stop(p)
+        self.assertEqual(self.path.read_bytes(), max(restarted))
+        opened = self.call("open")[0]
+        self.assertEqual((opened[0], opened[6:10]), (RESTORED, [3, 0, 0, 3]))
+
     def test_play(self):
         p = self.start("play")
         self.assertEqual(self.read(p)[0], NEW)

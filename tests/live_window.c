@@ -804,8 +804,8 @@ static bool messages(im_window *win) {
 }
 
 static SaveFile restored;
-// Open a menu as a person does and choose the entry that sends `c`, its date for the calendar.
-static bool pick(im_window *win, int way, Command owner, int c, int level, bool date) {
+// Open a menu as a person does: by mouse, touch or pen on its button, or with Alt and the arrows.
+static bool open_menu(im_window *win, int way, Command owner) {
     if (way < 3) {
         im_rect at = {0};
         for (int i = 0; i < view.count; i++)
@@ -819,6 +819,12 @@ static bool pick(im_window *win, int way, Command owner, int c, int level, bool 
             (owner == MORE && !type(win, 39)) || !type(win, 40) || !menu_shown(&view))
             return false;
     }
+    return true;
+}
+// Open a menu as a person does and choose the entry that sends `c`, its date for the calendar.
+static bool pick(im_window *win, int way, Command owner, int c, int level, bool date) {
+    if (!open_menu(win, way, owner))
+        return false;
     Menus *m = &view.menus;
     size_t i = 0;
     while (i < m->menu.count && (m->sends[i] != c || m->items[i].kind == IM_MENU_SEPARATOR ||
@@ -855,6 +861,65 @@ static bool on_disk(void) {
            same(&restored.current.game.board, &view.game->board) &&
            restored.current.game.cursor == view.game->cursor && restored.current.game.used == view.game->used;
 }
+/* Every way to close a menu and the calendar without choosing: nothing is sent or played, and the focus is
+   back where it was. */
+static bool dismissed(im_window *win, int way) {
+    enum { ESCAPE, LOST, INACTIVE, MINIMIZED, LOCKED, SCALE, OWN, OTHER, SQUARE, DIGIT, ENDS };
+    static const im_event gone[] = {[LOST] = {.kind = IM_WINDOW_FOCUS_LOST},
+                                    [INACTIVE] = {.kind = IM_WINDOW_ACTIVE_CHANGED},
+                                    [MINIMIZED] = {.kind = IM_WINDOW_MINIMIZED_CHANGED},
+                                    [LOCKED] = {.kind = IM_SESSION_LOCK_CHANGED},
+                                    [SCALE] = {.kind = IM_DPI_CHANGED}};
+    Game *g = view.game;
+    static Position before;
+    int a = 0;
+    while (g->clues[a])
+        a++;
+    if (!choose(win, 3, a) || !type(win, '0' + g->answer[a]) || g->cursor != 1)
+        return false;
+    before = g->board;
+    for (int k = 0; k < 2 * 2 * ENDS; k++) {
+        int end = k / 4;
+        Command owner = k % 2 ? MORE : DIFFICULTY;
+        bool days = k % 4 > 1;
+        if ((way == 3 && end >= OWN) || (days && owner == MORE))
+            continue;
+        view.focus = NONE;
+        view.feedback = NONE;
+        if (days ? !pick(win, way, owner, PICK_DAY, 0, true) || !view.calendar.open
+                 : !open_menu(win, way, owner))
+            return false;
+        im_rect at = {0};
+        for (int i = 0; i < view.count; i++)
+            if (view.nodes[i].button == (end == OWN ? owner : owner == MORE ? DIFFICULTY : MORE))
+                at = view.nodes[i].box;
+        if (end == SQUARE || end == DIGIT) {
+            im_rect r = grid_focus(&view, 79); // under neither menu
+            at = (im_rect){r.left * IM_ONE, r.top * IM_ONE, r.right * IM_ONE, r.bottom * IM_ONE};
+            if (end == DIGIT)
+                at = (im_rect){view.digits.left, view.digits.top, view.digits.left + 20 * IM_ONE,
+                               view.digits.top + 20 * IM_ONE};
+        }
+        bool done;
+        if (end == ESCAPE) { // out of the calendar first, and out of the two buttons last
+            done = (!days || (type(win, 27) && !view.calendar.open && menu_shown(&view))) && type(win, 27) &&
+                   view.focus == owner && view.keyboard && !menu_shown(&view);
+            if (done && way == 3)
+                done = type(win, 27);
+        } else if (end < OWN) {
+            native_event(win, &gone[end]);
+            done = view.keyboard == (way == 3);
+        } else
+            done =
+                press(win, (im_pointer_kind)way, at, end == SQUARE ? IM_ONE : view.scale) && !view.keyboard;
+        if (!done || menu_shown(&view) || view.calendar.open || view.feedback ||
+            view.focus != (way < 3 ? owner : NONE) || !same(&before, &g->board) || g->board.selected != a ||
+            g->cursor != 1 || g->used != 1 || !on_disk())
+            return false;
+        native_event(win, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true});
+    }
+    return true;
+}
 // One way each paint, so that a question has its place before it is answered.
 static bool menus(im_window *win, im_canvas *canvas, int way) {
     Game *g = view.game;
@@ -865,6 +930,10 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
     if (game_init(g, clues) != SOLVE_UNIQUE)
         return false;
     view.focus = NONE; // on the grid, where Alt takes it from
+    settle(win);
+    if (!dismissed(win, way) || game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    view.focus = NONE;
     settle(win);
     const Date days[] = {{2024, 2, 29}, {2025, 1, 1}};
     const char *names[] = {"29 Feb", "1 Jan"};

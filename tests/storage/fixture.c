@@ -156,6 +156,13 @@ int im_main(void) {
         report(SAVE_WRITTEN);
         return 0;
     }
+    if (im_equal(mode, "restart-ended")) { // it stands in the program and in the file, and then all ends
+        file.current.credited = true;
+        if (save_restart(&file) != SAVE_WRITTEN || file.current.game.used || file.current.credited)
+            return 24;
+        report(SAVE_WRITTEN);
+        return resume() ? 25 : 0;
+    }
     if (im_equal(mode, "restart") || im_equal(mode, "restart-cancel") || im_equal(mode, "restart-crash")) {
         static Save before;
         Game *live = &file.current.game;
