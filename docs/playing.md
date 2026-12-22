@@ -5,7 +5,7 @@ Fill the grid so that each row, each column and each box of nine squares has the
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="pictures/playing-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="pictures/playing-light.png">
-  <img alt="The page of Sudoku: level, time and buttons above the grid, the tools and the nine digits under it." src="pictures/playing-light.png" width="450">
+  <img alt="A puzzle being played: the grid with one square chosen, its row, column and box tinted, and under it the tools and the nine digits, each with how many are left." src="pictures/playing-light.png" width="450">
 </picture>
 
 ## How do you enter a digit?
@@ -49,7 +49,7 @@ Some hints only take notes away, and end with Remove notes. If one of your digit
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="pictures/hint-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="pictures/hint-light.png">
-  <img alt="A hint at its second step, with the reason under the digits and the square ringed in orange." src="pictures/hint-light.png" width="450">
+  <img alt="The second step of a hint: a square with an orange ring, and under the digits the reason. In row 6 every other empty square rules out 4." src="pictures/hint-light.png" width="450">
 </picture>
 
 ## What does Check tell you?

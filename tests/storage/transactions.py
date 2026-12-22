@@ -152,7 +152,11 @@ class Transactions(unittest.TestCase):
         guide = Path(__file__).parents[2] / "docs/files.md"
         steps = guide.read_text(encoding="utf-8").split("How do I remove")[1]
         program = re.search(r"2\. Delete `([\w.]+)`", steps)[1]
-        folder = re.search(r"3\. Delete `%LOCALAPPDATA%\\(\w+)`", steps)[1]
+        folder, begins = re.search(
+            r"3\. In `%LOCALAPPDATA%\\(\w+)`, delete each file whose name begins with `([\w.]+)`",
+            steps,
+        ).groups()
+        self.assertIn("4. Delete that folder if it is empty now.", steps)
         downloads = self.root / "Downloads"  # the program stands among other files
         downloads.mkdir()
         shutil.copy(APP, downloads)
@@ -173,7 +177,15 @@ class Transactions(unittest.TestCase):
         self.assertEqual(self.finish(p)[0][0], WRITTEN)
         self.assertTrue(self.path.exists())
         (downloads / program).unlink()
-        shutil.rmtree(self.root / folder)
+        # Another program's file in that folder stays, and without one the folder goes too.
+        folder = self.root / folder
+        (folder / "puzzle backup.sdk").write_text("mine")
+        for path in folder.iterdir():
+            if path.name.startswith(begins):
+                path.unlink()
+        self.assertEqual([p.name for p in folder.iterdir()], ["puzzle backup.sdk"])
+        (folder / "puzzle backup.sdk").unlink()
+        folder.rmdir()
         self.assertEqual([p.name for p in downloads.iterdir()], ["letter.txt"])
         self.assertEqual(list(self.root.iterdir()), [downloads])
         self.assertEqual(self.call("open")[0][:4], [NEW, 0, 1, 1])

@@ -30,6 +30,17 @@ PICTURES = ROOT / "docs/pictures"
 # Each scene and the section whose work it shows.
 SCENES = {"playing": 15, "colours-and-lock": 15, "hint": 16}
 THEMES = ("light", "dark")
+# What each picture shows, for a reader who does not see it: every page that has the picture says this of it.
+WORDS = {
+    "playing": "A puzzle being played: the grid with one square chosen, its row, column and box tinted, "
+    "and under it the tools and the nine digits, each with how many are left.",
+    "colours-and-lock": "A locked 3 with a blue ring, and squares in three colours, each with a sign in its "
+    "corner.",
+    "hint": "The second step of a hint: a square with an orange ring, and under the digits the reason. "
+    "In row 6 every other empty square rules out 4.",
+    "banner": "Impossible Sudoku: Sudoku with a generator, a solver and hints that explain themselves. "
+    "Beside the name, one row of a puzzle and the icon.",
+}
 
 
 def chunks(path):

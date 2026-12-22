@@ -11,7 +11,7 @@
   },
   "docs/playing.md": {
     "1966f526b00a Fill the grid so that each row, each column and ": [13, 3],
-    "1bde95f7d75e <img alt=\"The page of Sudoku: level, time and bu": [13, 14, 17],
+    "c51f68e7d584 <img alt=\"A puzzle being played: the grid with o": [13, 14, 17],
     "864256be1706 Choose a square, then press a digit. The small n": [14, 15],
     "274b41e9ef04 A digit can also be locked, so that you choose t": [14, 15],
     "410caf7608e5 <img alt=\"A locked 3 with a blue ring, and squar": [14, 15],
@@ -28,7 +28,7 @@
     "8fe94455150c 2. **Why.** It gives the reason in a whole sente": [7, 16],
     "905fb179b36b 3. **What.** It names the digit, and Place it pu": [7, 16],
     "ef3cbb40a8aa Some hints only take notes away, and end with Re": [7, 16],
-    "012d580524fa <img alt=\"A hint at its second step, with the re": [7, 16],
+    "d68db3980f56 <img alt=\"The second step of a hint: a square wi": [7, 16],
     "87c516dd6975 Check says how many digits are wrong and where t": [13, 16],
     "dc694019a0b3 The level above the grid opens the first menu, a": [17],
     "4fa9db472788 The five levels, the puzzle of the day with its ": [17, -18, -19, -20, -21],
@@ -47,7 +47,8 @@
     "54b0e2f6818b Two things stop it, and both leave your file as ": [8],
     "6672ee464847 1. Close Sudoku. While it is open it writes the ": [8],
     "d7f59397629c 2. Delete `Sudoku.exe`. The program is that one ": [8],
-    "13fc5f577d32 3. Delete `%LOCALAPPDATA%\\Sudoku`.": [8],
+    "8f3b5fda9a17 3. In `%LOCALAPPDATA%\\Sudoku`, delete each file ": [8],
+    "4c0167d92614 4. Delete that folder if it is empty now. A file": [8],
     "cb779fcbbea7 The third step deletes your puzzle, its steps, y": [8]
   },
   "docs/accessibility.md": {

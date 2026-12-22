@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -13,6 +14,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from PIL import Image, PngImagePlugin
 
@@ -495,13 +497,16 @@ class Readme(unittest.TestCase):
         name = re.search(r'im_add\(&path, "\\\\(.*?)"\)', source)[1]
         aside = re.search(r'im_add\(&backup, "(.*?)"\)', source)[1]
         self.assertIn(f"%LOCALAPPDATA%\\{folder}\\{name}`", text)
-        self.assertIn(f"Delete `%LOCALAPPDATA%\\{folder}`", text)
         self.assertIn(f"`{name}{aside}.1`", text)
         # Only what is Sudoku's own goes, whatever lies beside it.
         steps = text.split("## How do I remove Sudoku?")[1]
         self.assertEqual(
             re.findall(r"^\d\. Delete (.*?)\.(?: |$)", steps, re.MULTILINE),
-            ["`Sudoku.exe`", f"`%LOCALAPPDATA%\\{folder}`"],
+            ["`Sudoku.exe`", "that folder if it is empty now"],
+        )
+        self.assertIn(
+            f"In `%LOCALAPPDATA%\\{folder}`, delete each file whose name begins with `{name}`.",
+            steps,
         )
         self.assertLess(steps.index("Close Sudoku"), steps.index("Delete"))
         program = (BUILD / "Sudoku.exe").read_bytes().lower()
@@ -524,6 +529,34 @@ class Readme(unittest.TestCase):
                 page.write_text(text)
                 self.assertEqual(len(link_faults(Path(folder), "a.md")), count, text)
 
+    def test_building(self):
+        """The commands of the guide are there, take what it says, and leave the program where it says."""
+        text = guide("docs/building.md")
+        sdk = (os.environ.get("IMPOSSIBLE_SDK_DIR"), ROOT.parent / "SDK")
+        sdk = next((Path(p) for p in sdk if p and Path(p).is_dir()), None)
+        command = "python ../SDK/tools/app_build.py ."
+        self.assertIn(f"cd Sudoku\n{command}\n```", text)
+        if sdk:
+            build = (sdk / "tools/app_build.py").read_text(encoding="utf-8")
+            self.assertIn('program / "build" / bootstrap.host()', build)
+            host = (sdk / "tools/bootstrap.py").read_text(encoding="utf-8")
+            for name in ("linux", "windows"):
+                self.assertIn(f"`build/{name}/Sudoku.exe`", text)
+                self.assertIn(f'"{name}"', host)
+        for tool, words in re.findall(r"`python3 ([\w/]+\.py)([^`]*)`", text):
+            self.assertTrue((ROOT / tool).is_file(), tool)
+            if words:
+                told = subprocess.run(
+                    [sys.executable, ROOT / tool, "--help"],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                for option in words.split():
+                    self.assertIn(option, told.stdout, tool)
+        for folder in re.findall(r"^\| `(\w+)/` \|", text, re.MULTILINE):
+            self.assertTrue((ROOT / folder).is_dir(), folder)
+
     def test_no_dash_or_typed_number(self):
         for page in readme.PAGES:
             text = guide(page)
@@ -535,6 +568,16 @@ SHOWS = {
     "README.md": {"playing", "hint"},
     "docs/playing.md": {"playing", "hint", "colours-and-lock"},
 }
+
+
+def word_faults(text):
+    """The pictures that do not say what they show: nothing, something of their own, or another's words."""
+    found = []
+    for tag in re.findall(r"<img [^>]*>|!\[[^\]]*\]\([^)]*\)", text):
+        name = re.search(r"([\w-]+?)-(?:light|dark)\.png", tag)
+        if name and f'alt="{pictures.WORDS.get(name[1])}"' not in tag:
+            found.append(name[1])
+    return found
 
 
 def theme_faults(text, scenes):
@@ -585,6 +628,26 @@ class Pictures(unittest.TestCase):
         for name, wanted in sums:
             data = (ROOT / "identity" / name).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(), wanted, name)
+        # Each says what it shows, and nothing of another picture.
+        self.assertEqual(set(pictures.WORDS), {*pictures.SCENES, "banner"})
+        self.assertEqual(len(set(pictures.WORDS.values())), len(pictures.WORDS))
+        for page in readme.PAGES:
+            text = guide(page)
+            self.assertEqual(word_faults(text), [], page)
+            for name, words in pictures.WORDS.items():
+                if words in text:
+                    for other in (
+                        *(w for w in pictures.WORDS.values() if w != words),
+                        "",
+                        "A picture of Sudoku",
+                    ):
+                        self.assertEqual(
+                            word_faults(text.replace(words, other)), [name], other
+                        )
+        self.assertEqual(
+            word_faults("![Sudoku](docs/pictures/hint-dark.png)"), ["hint"]
+        )
+        text = guide("README.md")
         # The words for the hint are those that the picture shows.
         layout = json.loads(guide("design/layout.json"))["hint"]
         reason = next(i["name"] for i in layout["items"] if "rules out" in i["name"])
@@ -781,31 +844,71 @@ class Live(unittest.TestCase):
         self.assertEqual((faults, len(unknown)), ([], 4))
 
     def test_github(self):
+        """GitHub as it is: it holds a page, takes a change whole, in part or not at all, and is asked again."""
         about = readme.ABOUT
-        page = {"description": about["description"], "homepageUrl": ""}
-        page["repositoryTopics"] = [{"name": t} for t in about["topics"]]
-        for change, refused, code in (
-            ({}, 0, 0),
-            ({}, 1, 1),
-            ({"description": "x"}, 0, 1),
-            ({"repositoryTopics": None}, 0, 1),
+        good = {"description": about["description"], "homepage": ""}
+        good["topics"] = set(about["topics"])
+
+        def github(page, takes=100, refuses=False, silent=()):
+            asked = []
+
+            def run(_, verb, *words):
+                asked.append(verb)
+                if len(asked) in silent:
+                    return SimpleNamespace(returncode=1, stdout="", stderr="no answer")
+                if verb == "view":
+                    told = {"description": page["description"]}
+                    told["homepageUrl"] = page["homepage"]
+                    told["repositoryTopics"] = [
+                        {"name": t} for t in sorted(page["topics"])
+                    ] or None
+                    return SimpleNamespace(
+                        returncode=0, stdout=json.dumps(told), stderr=""
+                    )
+                for what, value in list(zip(words[::2], words[1::2]))[:takes]:
+                    if what == "--add-topic":
+                        page["topics"].add(value)
+                    elif what == "--remove-topic":
+                        page["topics"].discard(value)
+                    else:
+                        page[what[2:]] = value
+                return SimpleNamespace(returncode=refuses, stdout="", stderr="no")
+
+            return readme.github(run), asked
+
+        def page(**other):
+            return {**good, "topics": set(good["topics"]), **other}
+
+        def topics(*names):
+            return set(names)
+
+        self.assertEqual(github(page()), (0, ["view"]))  # nothing to change
+        for start in (
+            page(description="old", topics=topics()),
+            page(topics=topics("sudoku", "chess")),
+            page(topics=good["topics"] | {"chess"}),
         ):
-
-            def run(_, verb, *arguments, change=change, refused=refused):
-                if verb == "edit":
-                    return SimpleNamespace(returncode=refused, stdout="", stderr="no")
-                return SimpleNamespace(
-                    returncode=0, stdout=json.dumps(page | change), stderr=""
-                )
-
-            self.assertEqual(readme.github(run), code, (change, refused))
+            self.assertEqual(github(start), (0, ["view", "edit", "view"]))
+            self.assertEqual(start, good)
+        # The address of the site is not this command's, and it stays.
+        site = page(description="old", homepage="https://sudoku.impossibleos.co")
+        self.assertEqual(github(site)[0], 0)
+        self.assertEqual(site, page(homepage="https://sudoku.impossibleos.co"))
+        with mock.patch.dict(about, homepage="https://b.example"):
+            self.assertEqual(github(site)[0], 0)
+        self.assertEqual(site, page(homepage="https://b.example"))
+        # Taken in part, with and without a word, and finished by the next run.
+        for refuses in (False, True):
+            half = page(description="old", topics=topics("chess"))
+            self.assertEqual(github(half, takes=3, refuses=refuses)[0], 1)
+            self.assertNotEqual(half, good)
+            self.assertEqual(github(half)[0], 0)
+            self.assertEqual(half, good)
+        self.assertEqual(github(page(description="old"), takes=0, refuses=True)[0], 1)
+        # Without an answer it is not known, and nothing is changed blindly.
+        self.assertEqual(github(page(), silent=(1,)), (readme.UNKNOWN, ["view"]))
         self.assertEqual(
-            readme.github(
-                lambda _, verb, *a: SimpleNamespace(
-                    returncode=verb == "view", stdout="", stderr="no"
-                )
-            ),
-            readme.UNKNOWN,
+            github(page(description="old"), silent=(3,))[0], readme.UNKNOWN
         )
 
 

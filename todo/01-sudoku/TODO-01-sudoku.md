@@ -1439,13 +1439,17 @@ Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests
 
 ## 30. README, pictures and docs
 
-> **Started:** 2026-12-22T23:33Z
+> **Started:** 2026-12-22T23:44Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T23:33Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s30-chain2.md`.
 
 **Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-22T20:04Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s30-chain1.md`.
 
 Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and Screensavers, give their repos the premium treatment like SDK, Fonts, Brand, and OS. Update the README, add branding, add badges, add screenshots, complete the docs, etc."
 
-**What is there:** `README.md` has the build, the design and the licence. It has no banner, badge or picture and says nothing of what Sudoku does. There are no docs for a player, the GitHub page has a description and no address or topics, and there is no release.
+**What was there on 2026-12-22:** `README.md` had the build, the design and the licence. It had no banner, badge or picture and said nothing of what Sudoku does. There were no docs for a player, the GitHub page had a description and no address or topics, and there is no release.
+
+**Corrected 2026-12-23:** README, the four guides, three scenes in both themes, both banners, `tools/pictures.py`, `tools/readme.py` and `tests/test_readme.py` are on `main` and were reviewed in the two kept chains. What the second plan review asks for beyond that is in the paragraphs dated 2026-12-23.
 
 **Rules:** The README follows the order and look of the SDK's: banner for light and dark, badges, links to the family, status, pictures, what works today, build, docs and licence. It names only what is on `main` and proved, and says that there is no release yet. Pictures come from the capture build of the real program in both themes, never from `design/frames/`, and each has alternative text. The banner is drawn by Impossible Brand from the program's identity; it is asked for by `helio`, and the README has the icon and the name until it comes. Counts, version and commit are computed or left out, never typed. Each section that changes what a player sees or does changes the docs and pictures with it.
 
@@ -1453,18 +1457,22 @@ Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and 
 
 **Corrected 2026-12-22, after the plan review:** A claim is tied to its section twice. Each row of "What works today?" names its sections, and `tools/readme.py` writes its state from the Implementation Order; each part of a guide names its section in a comment, and it has to be verified. A list in `tests/test_readme.py` says which section delivers which claim, so a claim with the wrong finished section, one without a section and one of an open section each fail. A picture has its section there too: no scene of an open section is made or shown.
 
-**Corrected 2026-12-22, after the plan review:** `docs/files.md` tells the kept puzzle `puzzle.sdk` from the copies `puzzle.sdk.damaged` and `puzzle.sdk.damaged.1` and so on, says that Sudoku has to be closed first, and that the puzzle, its history, settings and statistics are gone afterwards. `tests/storage/transactions.py` removes what the guide names, in a folder of its own with a damaged copy, and finds a clean first start after it.
+**Corrected 2026-12-22, after the plan review:** `docs/files.md` tells the kept puzzle `puzzle.sdk` from the copies `puzzle.sdk.damaged` and `puzzle.sdk.damaged.1` and so on, says that Sudoku has to be closed first, and that the puzzle, its history, settings and statistics are gone afterwards. **Corrected 2026-12-23:** It names only files that begin with `puzzle.sdk`, for the lock and what an interrupted write leaves begin so too, and the folder goes only when it is empty: another tool may keep files in it. `test_removal` of `tests/storage/transactions.py` does what the guide says, in a folder with damaged copies and a file of the player's, which stays, and finds a clean first start after it.
 
 **Corrected 2026-12-22, after the plan review:** Pictures are drawn by the program from the puzzles that `tests/capture.c` holds and nothing of the machine. The check compares each pixel with a new drawing and refuses a PNG with any chunk beside the picture itself; a planted text and a planted pixel fail. They are made whole in a folder beside `docs/pictures/` that takes its place at the end: a capture that fails, a full disk and an end in between leave the last whole set, and the next run succeeds.
 
 **Corrected 2026-12-22, after the plan review:** `tests/test_readme.py` works without a network. `tools/readme.py --live` does what needs one: GitHub renders the README and the guides, and a browser shows them in the light and the dark theme at 320 and 1280 wide, where nothing is wider than the page, each picture has loaded and has words of its own, and the headings go down one step at a time. It opens each outside link, each badge and each part of a page that a link names. What cannot be reached is told as "cannot verify" with an exit code of its own and never as passed. A dead address, a badge that is no picture and a part that is not there fail in the test through a server of its own.
 
-**Corrected 2026-12-22, after the plan review:** The address of the GitHub page belongs to §31, which sets it and reads it back once the site answers. Here it is empty, and `tools/readme.py --github` says so. That command sets description and topics from the one place that has them, reads them back, and fails by name when GitHub refuses or keeps only a part; it can be run again.
+**Corrected 2026-12-22, after the plan review:** The address of the GitHub page belongs to §31, which sets it and reads it back once the site answers. Here it is empty, and `tools/readme.py --github` says so. That command reads the page, sets description and topics from the one place that has them, reads them back, and fails by name when GitHub refuses or keeps only a part. **Corrected 2026-12-23:** A topic too many goes, an address that stands there stays for as long as this section has none, and a run after a change that was kept in part finishes it.
+
+**Corrected 2026-12-23, after the second plan review:** Each picture and the banner have their words beside their scene in `tools/pictures.py`, and each page that shows one says exactly these. Words of another picture, general ones and none fail in `tests/test_readme.py`.
+
+**Corrected 2026-12-23, after the second plan review:** The command of `docs/building.md` runs in a clean clone in WSL and in Windows before the stamp, and `tests/test_readme.py` holds its commands, options, folders and the places of the program against the tools.
 
 **Phase:** 2
 **Needs:** display-session
 **Surface:** no
-**Threat model:** a picture or a sentence that is older than the program; a promise of something that is not built; a link that is dead; a reader with a dark or a light page, on a phone or with a screen reader; a picture that shows a person's folder, name or file.
+**Threat model:** a picture or a sentence that is older than the program; a promise of something that is not built; a link that is dead; a reader with a dark or a light page, on a phone or with a screen reader; a picture that shows a person's folder, name or file; a guide that has a player delete what is not Sudoku's, or more than they meant; a capture, a write or a full disk that ends in between and leaves half a set; a file that another program holds; GitHub that refuses, keeps a part or does not answer; an outside page that is gone, slow or answers with something else than it should.
 
 **Build order:**
 
@@ -1476,13 +1484,13 @@ Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and 
 - [x] Ask lane `impossible/brand` for a light and a dark banner and put them in `identity/`. Done when: `README.md` shows them by theme, or the icon and name while the request is open. Cheaper substitute: a banner drawn here.
 - [x] Write `README.md` in the order above. Done when: it has working badges, the family's links, status, two pictures, what works today, build, docs and licence, and each feature names its verified section in a comment that `tests/test_readme.py` reads. Cheaper substitute: a list of plans.
 - [x] Write `docs/playing.md` with what Sudoku does, each key, pointer, touch and pen action, hints and checking. Done when: `tests/test_readme.py` finds each key that `src/keys.c` and `src/play.c` take in it, and none that is not there. Cheaper substitute: a list of digits.
-- [x] Write `docs/files.md` with where the puzzle is kept, what is in it, that nothing is sent, and how to remove it. Done when: the path is the one that `src/store_file.c` uses, as the test reads it. Cheaper substitute: the folder's name.
+- [x] Write `docs/files.md` with where the puzzle is kept, what is in it, that nothing is sent, and how to remove it. Done when: the path is the one that `src/store_file.c` uses, as the test reads it, and `test_removal` follows the steps and leaves a stranger's file alone. Cheaper substitute: the folder's name.
 - [x] Write `docs/accessibility.md` and `docs/building.md`, the first with what works and what does not yet. Done when: the commands of the second pass in a clean clone, and the first names §23 to §25 as open until they are verified. Cheaper substitute: a promise.
-- [x] Check links, headings, alternative text and claims in `tests/test_readme.py`. Done when: a dead file link, a missing alternative text and a feature of an open section each fail. Cheaper substitute: a look.
-- [x] Set description, topics and address of the GitHub page with `gh repo edit`. Done when: `gh repo view --json description,homepageUrl,repositoryTopics` gives those that `tools/readme.py` has, and an empty address. Cheaper substitute: the description of today.
+- [x] Check links, headings, alternative text and claims in `tests/test_readme.py`. Done when: a dead file link, a missing or wrong alternative text and a feature of an open section each fail. Cheaper substitute: a look.
+- [x] Set description, topics and address of the GitHub page with `gh repo edit`. Done when: `gh repo view --json description,homepageUrl,repositoryTopics` gives those that `tools/readme.py` has, and an empty address or the one that §31 has set. Cheaper substitute: the description of today.
 - [ ] Commit: `docs: README, pictures and docs`
 
-**Test checkpoint:** `python3 -m unittest tests.test_readme` and `python3 tools/pictures.py --check` exit 0, and each planted fault above fails.
+**Test checkpoint:** `python3 -m unittest tests.test_readme` and `python3 tools/pictures.py --check` exit 0, and each planted fault above fails. `python3 -m unittest tests.test_store_file` exits 0, and `test_removal` is in it. `python3 ../SDK/tools/app_build.py .` in a clean clone in WSL and `python3 ../SDK/tools/prove.py .` for Windows exit 0. After the push `python3 tools/readme.py --live` exits 0 for that commit; exit 3 means not looked at, and the section stays open.
 
 ## 31. Website and drift
 

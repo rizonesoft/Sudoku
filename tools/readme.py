@@ -49,7 +49,7 @@ FEATURES = (
 ABOUT = {
     "description": "Sudoku with a generator, a solver and hints that explain themselves, "
     "for Windows and Impossible OS.",
-    "homepage": "",  # until the site answers, see section 31
+    "homepage": "",  # section 31 has it; until then what stands there is left alone
     "topics": ["c23", "game", "impossible-os", "puzzle", "sudoku", "sudoku-generator"]
     + ["sudoku-solver", "win32", "windows"],
 }
@@ -257,32 +257,57 @@ def gh(*arguments):
 
 
 def github(run=gh):
-    """Set the page and read it back. What GitHub refuses or keeps otherwise is told by name."""
-    set_to = ["--description", ABOUT["description"], "--homepage", ABOUT["homepage"]]
-    for topic in ABOUT["topics"]:
-        set_to += ["--add-topic", topic]
-    wrong = []
-    edit = run("repo", "edit", *set_to)
-    if edit.returncode:
-        wrong.append(f"GitHub refused the change: {edit.stderr.strip()}")
-    read = run("repo", "view", "--json", "description,homepageUrl,repositoryTopics")
-    if read.returncode:
-        print(
-            "\n".join([*wrong, f"cannot verify the GitHub page: {read.stderr.strip()}"])
+    """Set the page and read it back. What GitHub refuses or keeps otherwise is told by name.
+
+    What stands there is read first, so a topic too many goes, and an address that somebody has set stays
+    for as long as there is none here."""
+
+    def read():
+        answer = run(
+            "repo", "view", "--json", "description,homepageUrl,repositoryTopics"
         )
-        return 1 if wrong else UNKNOWN
-    page = json.loads(read.stdout)
-    found = {
-        "description": page["description"],
-        "homepage": page["homepageUrl"] or "",
-        "topics": sorted(t["name"] for t in page["repositoryTopics"] or []),
-    }
-    wrong += [f"{k} is {found[k]!r}" for k in ABOUT if found[k] != ABOUT[k]]
+        if answer.returncode:
+            return None, f"cannot verify the GitHub page: {answer.stderr.strip()}"
+        page = json.loads(answer.stdout)
+        topics = sorted(t["name"] for t in page["repositoryTopics"] or [])
+        return {
+            "description": page["description"],
+            "homepage": page["homepageUrl"] or "",
+            "topics": topics,
+        }, None
+
+    def wrong(found):
+        return [k for k in ABOUT if ABOUT[k] and found[k] != ABOUT[k]]
+
+    found, unsure = read()
+    if unsure:
+        print(unsure)
+        return UNKNOWN
+    faults = []
+    if change := wrong(found):
+        words = [part for k in change if k != "topics" for part in (f"--{k}", ABOUT[k])]
+        for topic in sorted(set(ABOUT["topics"]) - set(found["topics"])):
+            words += ["--add-topic", topic]
+        for topic in sorted(set(found["topics"]) - set(ABOUT["topics"])):
+            words += ["--remove-topic", topic]
+        edit = run("repo", "edit", *words)
+        if edit.returncode:
+            faults.append(f"GitHub refused the change: {edit.stderr.strip()}")
+        found, unsure = read()
+        if unsure:
+            print("\n".join([*faults, unsure]))
+            return 1 if faults else UNKNOWN
+    faults += [f"{k} is {found[k]!r}" for k in wrong(found)]
     print(
-        "\n".join(wrong)
-        or "the GitHub page has description and topics, and no address yet"
+        "\n".join(faults)
+        or "the GitHub page has description and topics, and "
+        + (
+            f"the address {found['homepage']}"
+            if found["homepage"]
+            else "no address yet"
+        )
     )
-    return 1 if wrong else 0
+    return 1 if faults else 0
 
 
 def main():
