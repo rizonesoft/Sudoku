@@ -166,6 +166,14 @@ class Desk:
             return pid.value == self.app.pid and user.IsWindowVisible(self.window)
 
         wait_for(opened, "Sudoku did not open", 20)
+
+        def sized():
+            # The program takes over the title bar after it opens, then sets the design's size.
+            dpi, client = user.GetDpiForWindow(self.window), w.RECT()
+            self.sure(user.GetClientRect(self.window, ct.byref(client)))
+            return (client.right, client.bottom) == (450 * dpi // 96, 656 * dpi // 96)
+
+        wait_for(sized, "Sudoku did not take the design's size")
         wait_for(
             lambda: user.GetForegroundWindow() == self.window.value,
             "Sudoku did not come to the front",
