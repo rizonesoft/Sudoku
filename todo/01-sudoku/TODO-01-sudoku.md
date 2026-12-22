@@ -46,7 +46,7 @@ title: "TODO-01 -- Sudoku"
 | 12 | §12 | Windows 11 title bar | §11 | [x] |
 | 13 | §13 | Grid | §11, §6 | [x] |
 | 14 | §14 | Digit keys and tools | §13 | [x] |
-| 15 | §15 | Playing by pointer, touch and keyboard | §14 | [ ] |
+| 15 | §15 | Playing by pointer, touch and keyboard | §14 | [x] |
 | 16 | §16 | Messages: hint, check and result | §15, §7, §8 | [ ] |
 | 17 | §17 | Level and More menus | §15, §4, §5 | [ ] |
 | 18 | §18 | New puzzle and pause | §16, §17 | [ ] |
@@ -631,9 +631,12 @@ Every key the help names, and nothing that surprises.
 - [x] Act on N, H, P, C, Ctrl+Z and Ctrl+Y, and Ctrl+Shift+Z. Done when: each equals its button. Cheaper substitute: some.
 - [x] Start the clock with the first move. Done when: looking at a new puzzle takes no time. Cheaper substitute: at once.
 - [x] Solve a whole puzzle in each way. Done when: pointer, touch and keyboard each fill the grid and stop the clock. Cheaper substitute: one way.
-- [ ] Commit: `window: playing`
+- [x] Commit: `window: playing`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit, the native input workflow is green on it, and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-22 | §15 | 20cf27efa3a416251d34e94c5f4b1b93535fe722
+> **Review:** `docs/reviews/d01-t01-s15.json`
 
 ## 16. Messages: hint, check and result
 > **Started:** 2026-12-22T01:23Z
