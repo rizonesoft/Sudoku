@@ -1069,8 +1069,28 @@ Everything that can be done by eye can be done by ear.
 
 From a narrow strip to a whole screen.
 
+**Corrected 2026-12-22:** What stands already: the window can be sized, keeps its place and size and can be maximised (§22), but the page is laid out for 450 x 656 alone: a larger window is empty at the right and below, and a smaller one is cut. Menus, the calendar and the dialogs already stay inside the window, except that the calendar is always 340 high.
+
+**Corrected 2026-12-22:** The need for the SDK's scroll view goes. The page moves up and down only, in one place, and the pinned SDK already has what that takes: `im_scroll_inertia` and `im_gesture_recognizer` of `ui/gesture.h` for a finger and a pen, and the clip of `ui/layer.h`. The controls ScrollView and ScrollBar of D05 T01 §2 and §31 bring zoom, snapping, anchoring and two directions besides, which no program here uses. Going back means putting `scroll` into **Needs** again and replacing the code of `src/scroll.c` by the control.
+
+**Corrected 2026-12-22:** Three parts, as in the drawing. The title bar and the row with the level stay at the top and the foot at the bottom, both over the whole width of the window. Between them, from 72 below the top to 40 above the bottom, is the place of the grid, tools, keys and message, 4 from its top. It is in the middle and scrolls when it is too tall. At 450 x 656 nothing changes: every approved frame and every place in `design/layout.json` stays as it is.
+
+**Corrected 2026-12-22:** The width of the grid, in units of 96 DPI for a window of w x h, is the smaller of w - 32 and the larger of 418 and (h - 302) / 1.124, rounded down to a device pixel. 302 is what the parts of fixed height take (title 32, row 40, tools with their distances 68, foot 40, 6 at the edges) and 116 for a message of two lines, which comes there without moving or shrinking the grid. So a window that grows never makes the grid smaller, and a low window scrolls instead of shrinking it below 418 or its own width. In 1920 x 1080 the grid is 692 wide with 614 at each side of it.
+
+**Corrected 2026-12-22:** What follows the width of the grid: squares, digits 6.2 percent, notes 2.9, keys 12.4 high with 1 between them and digits of 5.8, the line under a clash. What keeps its size: tools 52 high with their text, texts of 11, 12, 14, 16 and 18, lines, radii, rings and marks. The message is as wide as the grid.
+
+**Corrected 2026-12-22:** The row below 450. When level, time and the three buttons do not fit side by side, first the time goes under the level as it does now, then New puzzle shows its symbol alone in a square of 40 x 36 like Pause, with its name as the tip and for a screen reader, then the level is written in 14 instead of 18. With that "Puzzle of the day" and a time of an hour fit at 320. The buttons of a message that do not fit in one line stand in two, the orange one below at the right.
+
+**Corrected 2026-12-22:** The least size of the window is 320 x 320 at 96 DPI, given to Windows through `min_width` and `min_height`. A maximised window can still be lower: 1920 x 1080 at 300 percent has 640 x 360, less the task bar 312 high. There the calendar has lower rows, down to 32, so that it is whole.
+
+**Corrected 2026-12-22:** The page scrolls by the wheel, 48 for each notch as the dialogs do, and by the parts of a notch of a touch pad; by a finger or a pen that moves more than 8, which then presses nothing, and goes on after it is lifted, at once still when Windows' animations are off; by Page Up and Page Down, Home and End, which the grid does not use; and by itself so far that the chosen square, the control that got the focus by the keyboard, and a message that has just come are whole in view. A thin bar at the right, as in Statistics, shows the place, and can be dragged by the mouse. What is scrolled out is neither drawn nor hit, a tip never shows for it, and a screen reader is told that it is off the screen and can bring it into view. A menu, the calendar, a dialog and the start leave the page where it is and do not let it be scrolled behind them. A pause brings Resume into view, and the page can be scrolled during it.
+
+**Corrected 2026-12-22:** The window of the page's own size keeps growing with a message, as now. Where the screen is too low for it, Windows gives it less and the page scrolls. One of the person's own size or a maximised one never changes its size by itself.
+
+**Corrected 2026-12-22:** Proofs: `tests/window_tests.c` lays the page out in every size from 320 x 312 to 3840 x 2160 over a net of steps, with each level, times to 9:59:59, each message, entering, pause and hidden counts and timer: the grid is square and as wide as the rule says, never smaller when the window grows, no two controls overlap, all are inside the window's width, the parts at the ends of the scrolled place can be reached, and at 450 x 656 every box is that of today. `tests/scroll_tests.c` moves the page by each device. `tests/live_window.c` sizes and maximises the real window, reaches every control at 320 x 480 by touch alone and by the keyboard alone, and measures a frame while it is sized. The drawing is replayed at the widths 320 and 756 by `design/check_design.py` and compared with the program's frames as the 14 states are.
+
 **Phase:** 2
-**Needs:** display-session, scroll
+**Needs:** display-session
 **Surface:** yes
 **Fidelity:** `design/SPEC.md` "Layout" and "Acceptance", `design/frames/`, `design/layout.json`.
 **Job:** have it as large as one likes.
@@ -1080,13 +1100,19 @@ From a narrow strip to a whole screen.
 
 **Build order:**
 
-1. Extend `src/window.c`. Done when: all sizes pass.
-2. Maximise. Done when: the grid is as large as it can be.
+1. Give `layout` in `src/window.c` the size of the window. Done when: the net of sizes passes and 450 x 656 is unchanged.
+2. Scroll in `src/scroll.c`, new, and draw only what is in view. Done when: `tests/scroll_tests.c` passes.
+3. Prove it in the real window and against the drawing. Done when: the live tests and both widths pass.
 
-- [ ] Build with an SDK that has the scroll view, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned scroll` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
-- [ ] Keep the grid square and all nine columns down to 320 pixels of width. Done when: at 320 each key is at least 29 pixels wide by the contract's proportions, and nothing is cut. Cheaper substitute: a smallest size of 450.
-- [ ] Scroll what is too tall, with the grid first. Done when: at 320 x 480 every control is reached by touch and keyboard. Cheaper substitute: cutting it off.
-- [ ] Grow grid, keys and type together in a large window. Done when: at 1920 x 1080 the grid takes the height there is and stays in the middle. Cheaper substitute: white space.
+- [ ] Lay the page out by the size of the window in `src/window.c`, `src/keys.c` and `src/grid.c`: grid, tools, keys and message in the middle, row and foot at the ends. Done when: the net of sizes in `tests/window_tests.c` passes, 1920 x 1080 has a grid of 692 with equal sides, and all 14 states equal their approved frames. Cheaper substitute: a picture that is stretched.
+- [ ] Fit the row and the message's buttons down to 320 in `src/window.c` and `src/message.c`. Done when: every level with a time of 9:59:59 and every message fit at each width from 320 to 450 without touching. Cheaper substitute: cutting the words off.
+- [ ] Keep each key at least 29 wide at 320 and set the least size of the window in `src/main.c`. Done when: Windows refuses to make the live window smaller than 320 x 320, and nothing is cut at that size. Cheaper substitute: a smallest size of 450.
+- [ ] Scroll what is too tall in `src/scroll.c` by wheel, touch pad, finger, pen, keys and bar, with the grid first. Done when: `tests/scroll_tests.c` passes, a drag places no digit, and at 320 x 480 every control is reached by touch alone and by the keyboard alone in the live window. Cheaper substitute: cutting it off.
+- [ ] Bring the chosen square, the focus and a new message into view in `src/scroll.c`. Done when: after each arrow, Tab and message at 320 x 320 the part is whole in view, and a page that is not too tall never moves. Cheaper substitute: scrolling by hand.
+- [ ] Keep what is scrolled out from being drawn, hit, pointed at or read as visible, in `src/window.c` and `src/accessible.c`. Done when: a press on the row or the foot never reaches a control under it, their pixels are the same at every offset, and the tree marks each element that is out of view and scrolls to it. Cheaper substitute: drawing over it.
+- [ ] Fit the calendar into 312 of height in `src/calendar.c`. Done when: all its days are inside the window at 320 x 312 and can be chosen. Cheaper substitute: a window that is never so low.
+- [ ] Size and maximise the live window in `tests/live_window.c`. Done when: a frame of 1920 x 1080 while sizing takes no more than 50 ms in the median, maximise and restore bring back the same size, place and offset, and a digit played meanwhile stands. Cheaper substitute: a capture at each size.
+- [ ] Compare the widths 320 and 756 with the drawing in `design/check_design.py` and `tests/test_check_native.py`. Done when: both pass in both themes, and a planted wrong proportion fails. Cheaper substitute: looking at it.
 - [ ] Commit: `window: every size`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
