@@ -551,6 +551,7 @@ class Readme(unittest.TestCase):
                     capture_output=True,
                     text=True,
                     timeout=60,
+                    check=True,
                 )
                 for option in words.split():
                     self.assertIn(option, told.stdout, tool)
