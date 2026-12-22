@@ -798,7 +798,25 @@ Nothing that was worked for is lost without a question.
 
 **Corrected 2026-12-22:** The scheduler is tested as it runs: it begins after the first frame, fills the level played last first, then the others, two different puzzles each, refills what was taken, tries again with the next seed after a failure, and puts a waiting request before the stock. Two new puzzles one after the other at one level differ, and neither is the one just played.
 
-**Corrected 2026-12-22:** The dialog opens with the focus on Start, on Cancel while it is made, and on Try again after a failure. Tab goes round, Enter and Space press, Escape is Cancel and does nothing twice, and a key or a press that began before a change of the dialog does nothing after it. The clock stands still from the question to the new puzzle or Cancel. Try again repeats what failed: the making, or the save of the puzzle already made. The bar moves while the thread works, and with reduced motion it stands. Its three faces are drawn at 100, 150 and 300 percent, with Windows text at 100 and 225 percent and in a contrast theme, and nothing is cut.
+**Corrected 2026-12-22:** The dialog opens with the focus on Cancel, as every question that throws something away since §17, also while it is made, and on Try again after a failure, which throws nothing away. Tab goes round, Enter and Space press, Escape is Cancel and does nothing twice, and a key or a press that began before a change of the dialog does nothing after it. The clock stands still from the question to the new puzzle or Cancel. Try again repeats what failed: the making, or the save of the puzzle already made. The bar moves while the thread works, and with reduced motion it stands. Its three faces are drawn at 100, 150 and 300 percent, with Windows text at 100 and 225 percent and in a contrast theme, and nothing is cut.
+
+**Corrected 2026-12-22, after the second plan review:** While a puzzle is made the window looks for it at least ten times a second, also with little motion, a hidden clock and nobody at the window. `tests/storage/transactions.py` asks for a puzzle in the real window, sends nothing more, and sees a failure told and then the puzzle come.
+
+**Corrected 2026-12-22, after the second plan review:** Closing while a puzzle is made never waits for the making. It does wait for the old game: with a move that is not on the disk the window stays open, as §8 has it, until a save succeeds, and it closes at once then. Closing without saving is a choice that §22 offers, and nothing here makes it for the player. A test holds the file while a puzzle is made, closes in vain, lets go and closes, and finds the move.
+
+**Corrected 2026-12-22, after the second plan review:** New puzzle in the message at the end exists only when the puzzle is solved, so it never asks. Its test is that a solved puzzle is replaced at once, at its own level, and at Easy after the day's or one's own. Each kind of progress is asked for by the five ways that an unsolved puzzle has: a level, the day, an older day, New puzzle in the row and Enter your own.
+
+**Corrected 2026-12-22, after the second plan review:** A pause hides the message with the grid, since a hint can name the digit and a check the square. The same step of the hint with the same words and buttons is there when the game goes on. A test does it for the three steps of a hint and for a wrong digit.
+
+**Corrected 2026-12-22, after the second plan review:** That a screen reader reads no digit under the cover is proved in §23, which makes what it reads: its item "Hold when a client asks at the wrong moment" refuses a square kept from before the pause. Here the page while it is paused holds no digit, no message and no other button than Resume, and that page is what §23 reads from.
+
+**Corrected 2026-12-22, after the second plan review:** Cancel gives the focus back to the button that opened the question, also while a puzzle is made, and going on after a pause gives it back to what had it, by P, Escape, Enter and Space.
+
+**Corrected 2026-12-22, after the second plan review:** Minimising, a lock of the session and a sleep each pause a running clock, let go of what is pressed and stay paused when one comes back; they do nothing before the clock has started, after the end and behind a question. While paused every other button, digit and square takes nothing by mouse, touch and pen, and neither does a key. `tests/flow_tests.c` walks all of it, and `tests/live_window.c` minimises the real window.
+
+**Corrected 2026-12-22, after the second plan review:** Try again after a failed save writes the puzzle that was made, with the day it was made for and the day it was opened. The local date is not read again there, since that puzzle was opened before midnight. So a day's puzzle that is saved late keeps its proof, and whether it counts for the days in a row is decided by the day on which it is solved, as §4 has it. The date is read again only where a puzzle is still to be made. Tests let midnight pass and set the clock back between the failed save and Try again.
+
+**Corrected 2026-12-22, after the second plan review:** Windows' own text size, from 100 to 225 percent, belongs to the threats of this dialog too, also when it changes while the dialog is open: the words scroll and both answers stay in sight and can be pressed, as §17 built it, and the moving bar scrolls with the words.
 
 **Phase:** 2
 **Needs:** display-session, dialog
@@ -811,20 +829,20 @@ Nothing that was worked for is lost without a question.
 
 **Build order:**
 
-1. Write `src/flow.c`. Done when: both states pass.
-2. Cancel each. Done when: nothing has changed.
+1. Write `src/flow.c`. Done when: both states pass and each kind of progress is asked for by each way to replace it.
+2. Cancel each. Done when: board, steps, hint, lock, notes mode, message, focus and clock are as before.
 
 - [ ] Build with an SDK that has the content dialog, by moving `sdk.json` to a green commit in a commit of its own when the pinned one lacks it. Done when: `python3 tools/sdk_ready.py --pinned dialog` exits 0 and the build passes. Cheaper substitute: an unpinned copy.
 - [ ] Load daily puzzles through `src/flow.c`. Done when: keyboard and pointer tests cover date refusal, cancellation, exhausted generation and retry without losing the old game, and playing an older date leaves the streak unchanged. Cheaper substitute: loading only today.
 - [ ] Prove a puzzle once in `engine/store.c` and `src/store_file.c`. Done when: a move, a hint and the last number at Master are saved without making the puzzle again, and a file with another puzzle is still proved in full. Cheaper substitute: trusting the file.
 - [ ] Schedule §3 stock during idle in `src/flow.c`. Done when: stocked New paints within 50 ms at every level, empty stock shows progress while generation runs, and forced delay, cancellation, level change or exhaustion preserves the game until successful replacement at the requested level, with retry on failure. Cheaper substitute: timing only the engine.
 - [ ] Ask before a puzzle with entries is replaced, by level, day, own or New puzzle. Done when: the state New puzzle passes, Cancel restores level, grid and clock, and an untouched puzzle is replaced at once. Cheaper substitute: asking always.
-- [ ] Hide the grid and stop the clock with the button and P in `src/flow.c`. Done when: the state Paused passes and no digit can be read from the frame or by a screen reader. Cheaper substitute: a dimmed grid.
+- [ ] Hide the grid and stop the clock with the button and P in `src/flow.c`. Done when: the state Paused passes, two puzzles under a pause are the same pixels, and no digit or message is on the page that §23 reads from. Cheaper substitute: a dimmed grid.
 - [ ] Go on with Resume, P or Escape and take no other input while paused. Done when: the same grid, square, notes and steps are there, the time goes on from where it stopped, and digits typed behind the cover do nothing. Cheaper substitute: a new clock.
 - [ ] Pause when the window is minimised or the session locks. Done when: the time is the same after ten minutes away. Cheaper substitute: running on.
 - [ ] Commit: `window: new puzzle and pause`
 
-**Test checkpoint:** `python3 tools/check_native.py "New puzzle" "Paused"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+**Test checkpoint:** `python3 -m unittest tests.test_window tests.test_store tests.test_store_file` exits 0 with `flow-tests` and the live window, and fails when the pause, the wake-up or the replacement is taken out of the program; `python3 tools/check_native.py "New puzzle" "Paused"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
 
 ## 19. One's own puzzle in the window
 
