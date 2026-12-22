@@ -1,0 +1,104 @@
+{
+  "ref": "D01 T01 \u00a714",
+  "title": "Digit keys and tools",
+  "implementation_sha": "40d7fea091c5456c4b60c6c05ce61f2cc457be2b",
+  "date": "2026-12-22",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-sudoku/D01-T01-s14.md",
+      "verdict": "fixed",
+      "writer_model": "gpt-6.3-astra"
+    }
+  ],
+  "checks": [
+    "check_native.py on the three layouts: 6 frames and 3 layouts match",
+    "whole build and tests at 7315e79: exit 0, 113 tests",
+    "hosted native input at 40d7fea: four runs green"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s14.md",
+    "verdict": "reconciled",
+    "candidate": "40d7fea091c5456c4b60c6c05ce61f2cc457be2b",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s14.md",
+    "candidate": "98fa031838a63af8258a305c662a328920857ebf",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gpt-6.3-astra"
+  },
+  "schedule_sha": "98fa031838a63af8258a305c662a328920857ebf",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 4,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-22T15:43:12Z",
+      "candidate": "40d7fea091c5456c4b60c6c05ce61f2cc457be2b",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}

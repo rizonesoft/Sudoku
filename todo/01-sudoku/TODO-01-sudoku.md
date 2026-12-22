@@ -45,7 +45,7 @@ title: "TODO-01 -- Sudoku"
 | 11 | §11 | Window, first row and foot | §9, §10, §3 | [x] |
 | 12 | §12 | Windows 11 title bar | §11 | [x] |
 | 13 | §13 | Grid | §11, §6 | [x] |
-| 14 | §14 | Digit keys and tools | §13 | [ ] |
+| 14 | §14 | Digit keys and tools | §13 | [x] |
 | 15 | §15 | Playing by pointer, touch and keyboard | §14 | [ ] |
 | 16 | §16 | Messages: hint, check and result | §15, §7, §8 | [ ] |
 | 17 | §17 | Level and More menus | §15, §4, §5 | [ ] |
@@ -586,9 +586,12 @@ Six tools, nine digits, and how many of each are left.
 - [x] Draw each digit with the number left. Done when: the number is right after every move and a finished digit is disabled. Cheaper substitute: no number.
 - [x] Lock a digit by a double click, a long press or Shift with the digit and place it square by square. Done when: each way passes, the foot says so, and the same again or Escape ends it. Cheaper substitute: a mode without a sign.
 - [x] Act on release and not after leaving. Done when: leaving a pressed key does nothing. Cheaper substitute: acting on press.
-- [ ] Commit: `window: digit keys and tools`
+- [x] Commit: `window: digit keys and tools`
 
 **Test checkpoint:** `python3 tools/check_native.py "Playing" "All notes" "Colours and lock" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+> **Verified:** 2026-12-22 | §14 | 40d7fea091c5456c4b60c6c05ce61f2cc457be2b
+> **Review:** `docs/reviews/d01-t01-s14.json`
 
 ## 15. Playing by pointer, touch and keyboard
 > **Started:** 2026-12-22T01:18Z
