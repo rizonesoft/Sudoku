@@ -1473,6 +1473,24 @@ Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests
 
 **A busy computer:** Work is counted where a time would blur: pixels drawn, frames and allocations for each input. A time is the lowest tenth of its runs, because another program only ever adds, and a computer that is too busy to tell gives "not measured" and an exit code of its own, never a pass.
 
+**Corrected 2026-12-23:** After the plan review. The SDK has its shared check now (`tools/program_limits.py`, run by `tools/app_build.py` after the tests), and §28 takes that commit over with the limits in `app.json`. So this section adds what the shared check does not hold: the slow tail of the times, the start, the two kinds of memory, the work that each input asks for, and the proof that each fault is noticed. The shared check runs in Windows and from WSL, where it starts Windows' own Python, and its exit code is that of the build in both.
+
+**Corrected 2026-12-23:** After the plan review. The lowest tenth of a time is not used for inputs. `tools/latency.py` of §28 holds the 95th percentile of 40 inputs, and of 20 presses after 120 quick moves, under 50 ms. It takes up to three rounds. A computer is too busy to judge when a thread that is ready waits longer than 10 ms for the processor at the median, which does not depend on the program. A program that is late in one of eight frames has to fail.
+
+**Corrected 2026-12-23:** After the plan review. The start is that of §26: `tools/measure.py` comes here from there. Of twenty starts, half with a kept puzzle, the slowest but one is under 300 ms until the first picture that answers. A puzzle that is slow to read is there two seconds later. Ten seconds after the start private bytes and private working set are each under 40 MB, at 100 and at 300 percent. Each of these fails by its own name.
+
+**Corrected 2026-12-23:** After the plan review. Every program that is measured starts with an empty folder as its LOCALAPPDATA. The tool looks for the kept file in that folder first and refuses to send any input when it is not there. `tests/test_measure.py` compares bytes and time of the file of whoever runs the tests before and after a run that passes, one that fails and one that is stopped half way.
+
+**Corrected 2026-12-23:** After the plan review. A limit is a whole number in milliseconds, kilobytes or pieces, as its name says. The SDK refuses a missing one, an unknown name, a number that is negative or no whole number, one above what all programs hold without its reason beside it, and one of size or memory that is more than twice what the program takes. `tests/test_measure.py` tries each of these with the `app.json` of Sudoku. No run writes a limit.
+
+**Corrected 2026-12-23:** After the plan review. The program that is measured is the one that the build has just linked from `app.json` and checked. A program with a window that is in neither `app.json` nor marked as an aid of the tests stops the build. `tools/latency.py` and `tools/measure.py` compare the SHA-256 of what they start with that of the build's own list and refuse a stale or renamed one, unless a test names its planted program.
+
+**Corrected 2026-12-23:** After the plan review. There are three ends: 0 for within the limits, 1 for a limit that is passed, with its name, and 2 for not measured. A window that does not open, an input without an answer from the window, a measurement that takes too long, output that stops half way and a busy computer are each 2. A test for a planted fault asks for 1 and for the name of its limit, so 2 never counts as a fault that was found. No real pointer is used, so a private desktop without one is no obstacle.
+
+**Corrected 2026-12-23:** After the plan review. The leaking programs are made here and §26 uses them: `tests/leak.c` is the same program that loses 4 KB, one event handle, one drawing object or one window object with each frame, by the name that it is built with. The actions are the SDK's: 100, then 900 at a time, each a hover, a press and a key, with a rest before each look. Growth of 256 KB, four handles or a single object that goes on is a fault.
+
+**Corrected 2026-12-23:** After the plan review. `tests/part_tests.c` counts for a hover, a press, a digit, a menu that opens and a tick of the clock the pixels, the frames and the allocations, each from a page that has come to rest, and compares them with a number for each. One frame, one allocation or a tenth of the pixels more fails for each of them alone. Delays are planted in one kind of input at a time. The ten idle seconds begin once the stock of puzzles is full and no frame is asked for, with the clock hidden.
+
 **Phase:** 3
 **Needs:** display-session
 **Surface:** no
