@@ -16,7 +16,8 @@ typedef enum {
 /* Zero-initialize outside the stack. A failed initial load must be retried before playing.
    On publication failure the in-memory game stays dirty. Take each quarantine notice once. */
 typedef struct {
-    Save current, trial; // the second is an edit that credits the puzzle or does not happen
+    Save current, trial; /* the second is an edit that credits the puzzle or does not happen */
+    Proof proofs[2]; /* of the puzzle in current, and of the last other one in the file */
     im_result error;
     bool ready, dirty;
     unsigned notices;
@@ -27,6 +28,8 @@ SaveResult save_startup(SaveFile *file, uint32_t fresh_seed);
 SaveResult save_publish(SaveFile *file);
 /* Begin the puzzle again. The old session stays, here and in the file, unless the new one was written. */
 SaveResult save_restart(SaveFile *file);
+/* Put a puzzle that was just made in the place of this one, or leave everything as it is. */
+SaveResult save_replace(SaveFile *file, Origin origin, const Daily *made);
 bool save_take_notice(SaveFile *file);
 
 /* Mutating actions save immediately. The caller reads dirty/error and retries on failure. */

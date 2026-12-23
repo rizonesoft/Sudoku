@@ -21,7 +21,7 @@
 Sudoku for Windows with hints that explain themselves. It is one small program with no installer, no account and no network, and later it will run on [Impossible OS](https://github.com/rizonesoft/impossible-os) too.
 
 > [!NOTE]
-> **Status: being built, no release yet.** You can build it and play the puzzle that it makes on its first start. New puzzles from the window come next. The table below says what works.
+> **Status: being built, no release yet.** You can build it and play as many new puzzles as you like, at five levels. A puzzle of your own comes next. The table below says what works.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/playing-dark.png">

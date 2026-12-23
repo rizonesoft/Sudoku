@@ -72,10 +72,13 @@ im_fixed text_width(View *v, const char *s, Face face, int size) {
     return w;
 }
 static im_rect box(im_fixed x, im_fixed y, im_fixed w, im_fixed h) { return (im_rect){x, y, x + w, y + h}; }
+/* What a control looks like. A pause takes the page's input and leaves its look. */
+static bool available(View *v, Command cmd) {
+    return cmd >= TOOL_UNDO ? key_available(v, cmd)
+                            : cmd != PAUSE || (!v->game->board.solved && !v->entering);
+}
 static bool enabled(View *v, Command cmd) {
-    return cmd >= TOOL_UNDO ? key_enabled(v, cmd)
-           : cmd == PAUSE   ? !v->game->board.solved && !v->entering
-                            : !v->game->paused;
+    return cmd >= TOOL_UNDO ? key_enabled(v, cmd) : !v->game->paused && available(v, cmd);
 }
 Element *node(View *v, const char *name, im_rect rect, Role ink) {
     Element *e = &v->nodes[v->count++];
@@ -87,7 +90,7 @@ static void symbol(View *v, im_icon_id icon, im_fixed x, int size, Role ink) {
 }
 static bool pressed(View *v, Command cmd) { return v->pressed == cmd && (v->key || v->hover == cmd); }
 static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed w, im_icon_id icon) {
-    Role ink = !enabled(v, cmd) ? DISABLED : pressed(v, cmd) ? SECONDARY : PRIMARY;
+    Role ink = !available(v, cmd) ? DISABLED : pressed(v, cmd) ? SECONDARY : PRIMARY;
     int h = cmd == NEW_GAME ? 32 : 36;
     Element *e = node(v, name, box(x, PX(52 - h / 2), w, PX(h)), ink);
     e->button = cmd;
@@ -107,6 +110,32 @@ static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed
         symbol(v, icon, x + PX(11), 18, ink);
 }
 
+/* The two lines and the button over the hidden grid, as the design centres them. */
+static void cover(View *v) {
+    static const char first[] = "Your puzzle is hidden.";
+    char *s = append(v->hidden, first);
+    im_fixed w = text_width(v, v->hidden, body.face, body.size), h = PX(body.line_height);
+    if (!v->hide_timer) {
+        append(append(append(s, " Time stopped at "), v->clock), ".");
+        im_fixed second = text_width(v, s + 1, body.face, body.size);
+        w = second > w ? second : w;
+        h *= 2;
+    }
+    im_fixed mid = (v->grid.left + v->grid.right) / 2;
+    im_fixed top = (v->grid.top + v->grid.bottom - h - PX(14 + 14 + 32)) / 2 + PX(14);
+    Element *text = node(v, v->hidden, box(mid - w / 2, top, w, h), SECONDARY);
+    text->size = body.size;
+    text->wrapped = true;
+    w = text_width(v, "Resume", SEMIBOLD, body.size);
+    top += h + PX(14);
+    Element *button = node(v, "Resume", box(mid - w / 2 - PX(12), top, w + PX(24), PX(32)), ACTION_TEXT);
+    button->caption = box(mid - w / 2, top, w, PX(32));
+    button->size = body.size;
+    button->face = SEMIBOLD;
+    button->radius = 4;
+    button->fill = ACTION_TOP;
+    button->button = RESUME;
+}
 void layout(View *v) {
     if (v->lock && !key_available(v, LOCK_CELL))
         v->lock = 0;
@@ -162,6 +191,8 @@ void layout(View *v) {
     Element *left = node(v, v->left, box(PX(432) - remaining, mid - PX(10), remaining, PX(20)), SECONDARY);
     left->size = small.size;
     left->face = small.face;
+    if (v->game->paused)
+        cover(v);
     key_layout(v);
 }
 static const im_allocator alloc;
@@ -322,8 +353,9 @@ static void tooltip(View *v, const im_event *e) {
 /* The SDK uses one wake-up for both the clock and hover feedback. */
 uint32_t next_frame(const View *v) {
     const Game *g = v->game;
-    uint32_t delay =
-        g->started && !g->paused && !g->board.solved && !v->hide_timer ? 1000 - g->elapsed % 1000 : 0;
+    uint32_t delay = !g->started || g->paused || g->board.solved ? 0
+                     : v->hide_timer                             ? 5000
+                                                                 : 1000 - g->elapsed % 1000;
     uint32_t hold = hold_delay(v);
     if (hold && (!delay || hold < delay))
         delay = hold;
@@ -337,6 +369,9 @@ uint32_t next_frame(const View *v) {
     uint32_t menu = menu_frame(v);
     if (menu && (!tip || menu < tip))
         tip = menu;
+    uint32_t question = question_frame(v);
+    if (question && (!tip || question < tip))
+        tip = question;
     return tip && (!delay || tip < delay) ? tip : delay;
 }
 
@@ -348,6 +383,21 @@ static void track_square(View *v, const im_event *e, im_pointer_kind device) {
     v->hovered_cell = grid_hit(v, e->x, e->y);
 }
 
+/* Resume, P and Escape are all that the keyboard has during a pause. */
+static Command paused_key(View *v, const im_event *e) {
+    if (e->key_repeat || v->pressed || e->mods & ~(uint32_t)IM_MOD_SHIFT)
+        return NONE;
+    if (e->key == 9) {
+        v->focus = RESUME;
+        v->keyboard = true;
+    } else if ((e->key == 13 || e->key == 32) && v->focus == RESUME) {
+        v->pressed = RESUME;
+        v->key = e->key;
+        v->keyboard = true;
+    } else if (e->key == 27 || e->key == 'P')
+        return RESUME;
+    return NONE;
+}
 Command handle(View *v, const im_event *e) {
     im_pointer_kind device = e->pointer_kind;
     if (device == IM_POINTER_KIND_MOUSE && e->kind >= IM_TOUCH_DOWN && e->kind <= IM_TOUCH_CANCEL)
@@ -389,6 +439,10 @@ Command handle(View *v, const im_event *e) {
         v->focus_lost = false;
         if (e->key == 27 && e->key_repeat) // it has done its one thing
             break;
+        if (v->game->paused) {
+            cmd = paused_key(v, e);
+            break;
+        }
         if (e->mods & IM_MOD_CTRL) { // undo and redo; every other one is for Windows
             cmd = play_key(v, e);
             break;
@@ -583,6 +637,31 @@ void plain_button(im_surface *s, const Style *style, im_rect b, im_button_state 
     im_stroke_edges_argb(s, b, (im_radii){r, r, r, r}, 0, 0, 0, unit, style->colour[STROKE_SECONDARY]);
 }
 
+static bool cover_text(View *v, im_surface *s, const Style *style) {
+    for (int i = 0; i < v->count; i++) {
+        const Element *e = &v->nodes[i];
+        if (e->name != v->hidden)
+            continue;
+        const char *next = e->name;
+        for (int line = 0; *next; line++) {
+            char words[56];
+            int n = 0;
+            while (*next && (!n || words[n - 1] != '.'))
+                words[n++] = *next++;
+            words[n] = 0;
+            next += *next == ' ';
+            im_fixed w = text_width(v, words, e->face, e->size),
+                     top = e->box.top + line * PX(body.line_height);
+            Element one = {.name = words, .size = e->size, .face = e->face};
+            one.box = box((e->box.left + e->box.right - w) / 2, top, w, PX(body.line_height));
+            im_rect b = {scaled(one.box.left, v->scale), scaled(one.box.top, v->scale),
+                         scaled(one.box.right, v->scale), scaled(one.box.bottom, v->scale)};
+            if (!label(v, s, &one, b, style->colour[e->ink]))
+                return false;
+        }
+    }
+    return true;
+}
 static bool draw(im_surface *s, const Style *style, void *context) {
     View *v = context;
     bool covered = menu_shown(v) || v->calendar.open || question_shown(v); // the focus is in there
@@ -608,11 +687,11 @@ static bool draw(im_surface *s, const Style *style, void *context) {
             b = (im_rect){rounded(b.left), rounded(b.top), rounded(b.right), rounded(b.bottom)};
         if (e->button) {
             Command c = e->button;
-            im_button_state state = !enabled(v, c)  ? IM_DISABLED
-                                    : pressed(v, c) ? IM_PRESSED
-                                    : v->hover == c ? IM_HOVER
-                                                    : IM_REST;
-            if (c >= SAY_CLOSE)
+            im_button_state state = !available(v, c) ? IM_DISABLED
+                                    : pressed(v, c)  ? IM_PRESSED
+                                    : v->hover == c  ? IM_HOVER
+                                                     : IM_REST;
+            if (c >= SAY_CLOSE) // and Resume
                 message_button(s, style, e, b, state);
             else if (c >= TOOL_UNDO)
                 key_background(v, s, style, e, b);
@@ -651,6 +730,8 @@ static bool draw(im_surface *s, const Style *style, void *context) {
         if ((e->size || e->digit_size) && !e->wrapped && !label(v, s, e, text_box, ink))
             return false;
     }
+    if (v->game->paused && !cover_text(v, s, style))
+        return false;
     if (!message_draw(v, s, style) || !menu_draw(v, s, style) || !question_draw(v, s, style))
         return false;
     if (v->tip.is_open) {

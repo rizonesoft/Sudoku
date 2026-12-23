@@ -34,7 +34,8 @@ CLAIMS = ROOT / "docs/claims.json"
 DELIVERS = {
     r"\b[Hh]ints?\b|\bCheck\b": {16},
     r"\b[Mm]enus?\b|\bcalendar\b": {17},
-    r"(?<!\.)\b[Ll]ock(ed|s)?\b": {15},
+    r"(?<!\.)\b(?<!Windows is )[Ll]ock(ed|s)?\b": {15},
+    r"\b[Pp]ause[sd]?\b": {16, 18},
     r"\b[Nn]ew puzzles?\b": {18},
     r"\blevels?\b|\bpuzzle of the day\b": {17, 18},
     r"\bnewspaper|\bown puzzles?\b|\bpuzzles? of (your|one's) own\b|\b(enter|type|paste)\b[^.]* puzzle": {19},
@@ -81,7 +82,7 @@ WORDS = {
     "button": {"press": "Presses the button"},
     "held": {"let go": "Lets the button go, and nothing happens"},
     "locked": {"unlock": "Unlocks it"},
-    "paused": {"resume": "Goes on", "only control": "To the pause button, which goes on", "alt": "To the two menus"},
+    "paused": {"resume": "Goes on"},
     "alt": {"other menu": "To the other menu", "levels": "Opens the menu", "leave": "Back to the puzzle"},
     "menu": {
         "next": "To the next entry", "before": "To the entry before", "first": "To the first entry",
@@ -90,7 +91,7 @@ WORDS = {
     },
     "more menu": {
         "next": "To the next entry", "before": "To the entry before", "first": "To the first entry",
-        "last": "To the last entry", "start": "Chooses the entry", "other menu": "Opens the other menu",
+        "last": "To the last entry", "again": "Chooses the entry", "other menu": "Opens the other menu",
         "close": "Closes the menu",
     },
     "calendar": {
@@ -395,9 +396,26 @@ class Readme(unittest.TestCase):
             for n in sections:
                 self.assertIn(f"| {what} | Not yet", readme.table(set(sections) - {n}))
 
+    def test_built(self):
+        text = guide("todo/01-sudoku/TODO-01-sudoku.md")
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "todo/01-sudoku/TODO-01-sudoku.md"
+            page.parent.mkdir(parents=True)
+            first, rest = text.split("\n## 31. ")
+            page.write_text(
+                first + "\n## 31. " + rest.replace("- [x]", "- [ ]"), encoding="utf-8"
+            )
+            self.assertNotIn(31, readme.built(Path(folder)))
+            all_done = rest.replace("- [ ]", "- [x]").replace(
+                "- [x] Commit", "- [ ] Commit"
+            )
+            page.write_text(first + "\n## 31. " + all_done, encoding="utf-8")
+            self.assertIn(31, readme.built(Path(folder)))
+            self.assertNotIn(31, readme.verified(Path(folder)))
+
     def test_claims(self):
         """Nothing is said without a section, with a wrong one or of one that is open."""
-        verified = readme.verified()
+        verified = readme.built()
         every = json.loads(CLAIMS.read_text(encoding="utf-8"))
         self.assertEqual(set(every), set(readme.PAGES) - {"docs/building.md"})
         for page in readme.PAGES:
@@ -418,7 +436,12 @@ class Readme(unittest.TestCase):
                     # The table that the roadmap writes is held as a whole.
                     if page == "README.md" and wrong != readme.written(wrong, verified):
                         continue
-                    for entry in ([], [8], [8, 15], [section]):
+                    for entry in (
+                        [],
+                        [8],
+                        [8, 15],
+                        *([[section]] if section not in verified else []),
+                    ):
                         got = faults(wrong, {**claims, key_of(said): entry})
                         self.assertTrue(got, (page, at, entry))
             for heading, line in lines_of(text):

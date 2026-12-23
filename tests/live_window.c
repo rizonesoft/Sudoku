@@ -34,6 +34,7 @@ static HintStatus ask_hint(SaveFile *file, Hint *hint) {
 #undef im_clock_local_date
 
 static int sample = -1;
+static bool alone; /* a puzzle is being made, and nobody touches the window */
 static void (*native_paint)(im_window *, im_canvas *);
 static bool (*native_event)(im_window *, const im_event *);
 
@@ -42,12 +43,13 @@ static bool snapshot(const im_window *win, im_appearance *out) {
         return false;
     out->palette.theme = sample == 2 ? IM_CONTRAST : sample == 1 ? IM_LIGHT : IM_DARK;
     out->transparency_enabled = sample != 4;
+    out->reduced_animation = out->reduced_animation || alone;
     return true;
 }
 
 static bool change(im_window *win, const im_event *e) {
     // Whatever is held: Windows reads that from the real keyboard.
-    if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 12) {
+    if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 13) {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
@@ -545,8 +547,52 @@ static bool notes_after(const Position *a, const Position *b, int cell, int digi
     }
     return true;
 }
+
+static SaveFile restored;
+static bool on_disk(void) {
+    memset(&restored, 0, sizeof restored);
+    return save_open(&restored, 0) == SAVE_RESTORED && !file.dirty &&
+           same(&restored.current.game.board, &view.game->board) &&
+           restored.current.game.cursor == view.game->cursor && restored.current.game.used == view.game->used;
+}
+/* The puzzle that was asked for is on the page and in the file, from the stock or once it is made. */
+static bool arrives(int origin, int level) {
+    uint64_t start = now();
+    while (flow.step == FLOW_MAKING && now() - start < 12000) {
+        im_thread_sleep_ms(5);
+        if (!flow_tick(&flow))
+            return false;
+    }
+    const Save *s = &file.current;
+    return flow.step == FLOW_REST && !question_shown(&view) && s->origin == origin &&
+           (origin == DAILY_PUZZLE || s->level == level) && !s->game.used && !s->game.elapsed &&
+           !s->game.started && view.title == (origin == DAILY_PUZZLE ? LEVELS : level) && !failed &&
+           on_disk() && restored.current.origin == origin && restored.current.seed == s->seed &&
+           restored.current.level == s->level && !memcmp(restored.current.game.clues, s->game.clues, 81);
+}
+static Save kept_save;
+static Proof kept_proofs[2];
+static void keep_game(void) {
+    kept_save = file.current;
+    memcpy(kept_proofs, file.proofs, sizeof kept_proofs);
+}
+static bool bring_back(void) {
+    file.current = kept_save;
+    memcpy(file.proofs, kept_proofs, sizeof kept_proofs);
+    flow_identity(&flow);
+    return save_publish(&file) == SAVE_WRITTEN;
+}
+/* New puzzle at the end asks nothing. The solved one comes back for the rest of the test. */
+static bool another(im_window *win, int way) {
+    keep_game();
+    int origin = file.current.origin, level = origin == GENERATED ? file.current.level : EASY;
+    return act(win, way, SAY_NEW) && view.feedback == NEW_GAME && arrives(GENERATED, level) && !view.result &&
+           !view.said[0] && bring_back();
+}
 /* A whole puzzle by hints: where, why, the change, and its undo and redo. */
 static bool hinted(im_window *win, int way) {
+    if (!flow.maker.started) // from the first frame on, before anything is asked for
+        return false;
     static const char puzzle[] =
         "070006000006000000100009304002010706080907050704030800503100007000000900000400010";
     Game *g = view.game;
@@ -611,11 +657,10 @@ static bool hinted(im_window *win, int way) {
             !chord(win, 'Y', IM_MOD_CTRL) || !same(&after, &g->board))
             return false;
     }
-    // The end, by a hint. Its commands reach the program and change nothing yet.
+    // The end, by a hint. Its commands reach the program.
     return placed && removed && view.result && file.current.credited && said(win, view.said, 0) &&
-           act(win, way, SAY_STATISTICS) && view.feedback == PICK_STATISTICS && act(win, way, SAY_NEW) &&
-           view.feedback == NEW_GAME && !(view.feedback = NONE) && act(win, way, NEW_GAME) &&
-           view.feedback == NEW_GAME && view.result && g->board.solved;
+           act(win, way, SAY_STATISTICS) && view.feedback == PICK_STATISTICS && view.result &&
+           g->board.solved && another(win, way);
 }
 /* What another program does that has the saved game open. */
 static im_file_lock *hold(void) {
@@ -856,11 +901,156 @@ static bool reply(im_window *win, int way, im_dialog_button b) {
     r.bottom += TITLE_HEIGHT * IM_ONE;
     return press(win, (im_pointer_kind)way, r, view.scale);
 }
-static bool on_disk(void) {
-    memset(&restored, 0, sizeof restored);
-    return save_open(&restored, 0) == SAVE_RESTORED && !file.dirty &&
-           same(&restored.current.game.board, &view.game->board) &&
-           restored.current.game.cursor == view.game->cursor && restored.current.game.used == view.game->used;
+static bool stocked(int level) {
+    for (int i = 0; i < 12000; i += 5) {
+        im_mutex_lock(&flow.maker.lock);
+        bool ready = flow.maker.stock.count[level] > 0;
+        im_mutex_unlock(&flow.maker.lock);
+        if (ready)
+            return true;
+        im_thread_sleep_ms(5);
+    }
+    return false;
+}
+/* A making that does not end before the test says so. */
+static _Atomic bool slow, fails, caught;
+static _Atomic uint64_t slow_until;
+static MakeStatus slow_fill(Stock *stock, int level) {
+    caught = true;
+    while (slow && (!slow_until || now() < slow_until))
+        im_thread_sleep_ms(1);
+    return fails ? MAKE_EXHAUSTED : stock_idle(stock, level);
+}
+/* Nothing in stock, and the maker held at the next one. What it was making before may take any time to come.
+ */
+static bool empty_stock(void) {
+    caught = false;
+    slow = true;
+    for (int i = 0; i < 12000; i++) {
+        im_mutex_lock(&flow.maker.lock);
+        flow.maker.fill = slow_fill;
+        bool held = caught;
+        for (int k = 0; k < LEVELS; k++)
+            flow.maker.stock.count[k] = 0;
+        im_cond_signal(&flow.maker.wake);
+        im_mutex_unlock(&flow.maker.lock);
+        if (held)
+            return true;
+        im_thread_sleep_ms(5);
+    }
+    return false;
+}
+/* A game that has begun is asked for. From the press of Start to the painted puzzle a stock takes no time. */
+static bool levels(im_window *win, im_canvas *canvas, int way) {
+    static uint32_t took[LEVELS];
+    static Position before;
+    Game *g = view.game;
+    for (int level = 0; level < LEVELS; level++) {
+        int a = 0;
+        while (g->clues[a])
+            a++;
+        if (!stocked(level) || !choose(win, 3, a) || !type(win, '0' + g->answer[a]) || g->used != 1)
+            return false;
+        before = g->board;
+        for (int start = 0; start < 2; start++) {
+            if (!pick(win, way, DIFFICULTY, PICK_LEVEL, level, false) || view.picked_level != level ||
+                !question_shown(&view) || g->started)
+                return false;
+            native_paint(win, canvas);
+            uint64_t from = now();
+            if (!reply(win, way, start ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE))
+                return false;
+            if (!start && (question_shown(&view) || !g->started || !same(&before, &g->board) || !on_disk()))
+                return false;
+            if (!start)
+                continue;
+            if (flow.step != FLOW_REST)
+                return false;
+            native_paint(win, canvas);
+            uint32_t ms = (uint32_t)(now() - from);
+            if (!way || ms < took[level])
+                took[level] = ms; // the best of the four, since the computer has other work
+        }
+        if (!arrives(GENERATED, level))
+            return false;
+        if (way == 3 && took[level] > 50)
+            return false;
+    }
+    // Nothing in stock: it shows that it is made, and Cancel leaves the game.
+    if (!empty_stock())
+        return false;
+    int a = 0;
+    while (g->clues[a])
+        a++;
+    bool shown = choose(win, 3, a) && type(win, '0' + g->answer[a]) &&
+                 pick(win, way, DIFFICULTY, PICK_LEVEL, MASTER, false) && question_shown(&view);
+    before = g->board;
+    native_paint(win, canvas);
+    shown = shown && reply(win, way, IM_DIALOG_PRIMARY) && flow.step == FLOW_MAKING;
+    native_paint(win, canvas);
+    im_thread_sleep_ms(20);
+    native_paint(win, canvas);
+    shown = shown && view.question.moving && next_frame(&view) && next_frame(&view) <= 100 &&
+            reply(win, way, IM_DIALOG_CLOSE) && !question_shown(&view) && same(&before, &g->board) &&
+            g->started && on_disk();
+    // And once more, until it comes.
+    shown = shown && pick(win, way, DIFFICULTY, PICK_LEVEL, MASTER, false);
+    native_paint(win, canvas);
+    shown = shown && reply(win, way, IM_DIALOG_PRIMARY) && flow.step == FLOW_MAKING;
+    slow = false;
+    if (!shown || !arrives(GENERATED, MASTER))
+        return false;
+    return !failed;
+}
+/* The button or P hides the grid and stops the clock; Resume, P or Escape gives back what was there. */
+static bool paused(im_window *win, im_canvas *canvas, int way) {
+    Game *g = view.game;
+    int a = 0;
+    while (g->clues[a])
+        a++;
+    if (!choose(win, 3, a) || !type(win, 'N') || !type(win, '5') || !type(win, 'N') || !g->started)
+        return false;
+    static Position before;
+    before = g->board;
+    unsigned used = g->used;
+    native_paint(win, canvas);
+    if (way == 3 ? !type(win, 'P') : !act(win, way, PAUSE))
+        return false;
+    uint64_t stopped = g->elapsed;
+    native_paint(win, canvas);
+    im_rect button = {0};
+    for (int i = 0; i < view.count; i++)
+        if (view.nodes[i].button == RESUME)
+            button = view.nodes[i].box;
+    if (!g->paused || !button.right || view.focus != RESUME)
+        return false;
+    for (int d = '1'; d <= '9'; d++)
+        type(win, d);
+    if (way < 3) // a square, a digit and the button of a menu, under the cover
+        for (int i = 0; i < 3; i++) {
+            im_rect r = i == 0   ? grid_cell(view.grid, a)
+                        : i == 1 ? element(&view, view.count + 12)->box
+                                 : view.nodes[0].box;
+            press(win, (im_pointer_kind)way, r, view.scale);
+        }
+    im_thread_sleep_ms(30);
+    native_paint(win, canvas);
+    if (!g->paused || g->elapsed != stopped || !same(&before, &g->board) || g->used != used ||
+        menu_shown(&view))
+        return false;
+    if (way == 3 ? !type(win, 27) : !press(win, (im_pointer_kind)way, button, view.scale))
+        return false;
+    if (g->paused || !g->started)
+        return false;
+    if (g->elapsed != stopped)
+        return false;
+    g->last -= 3600000; // an hour asleep, and then a key before the next frame
+    uint64_t slept = g->elapsed;
+    if (!type(win, 'N') || !g->paused || g->elapsed != slept || view.notes || !type(win, 'P') || g->paused)
+        return false;
+    if (!same(&before, &g->board) || g->used != used)
+        return false;
+    return !failed;
 }
 /* Every way to close a menu and the calendar without choosing: nothing is sent or played, and the focus is
    back where it was. */
@@ -936,32 +1126,55 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
         return false;
     view.focus = NONE;
     settle(win);
+    keep_game();
     const Date days[] = {{2024, 2, 29}, {2025, 1, 1}};
     const char *names[] = {"29 Feb", "1 Jan"};
     for (int k = 0; k < 2; k++) { // the day comes from Windows' clock
         local = (im_local_date){days[k].year, days[k].month, days[k].day};
         if (!pick(win, way, DIFFICULTY, PICK_DAY, 0, false) || view.feedback != PICK_DAY ||
             ordinal(view.picked_day) != ordinal(days[k]) || !im_equal(view.menus.day, names[k]) ||
+            !arrives(DAILY_PUZZLE, 0) || ordinal(file.current.selected) != ordinal(days[k]) ||
+            ordinal(file.current.opened) != ordinal(days[k]) ||
             !pick(win, way, DIFFICULTY, PICK_DAY, 0, true) || !view.calendar.open ||
             ordinal(view.calendar.today) != ordinal(days[k]))
             return false;
         view.feedback = NONE;
         Date first = {days[k].year, days[k].month, 1};
+        if (k) // the first of January is that day: take one of the month before
+            first = (Date){2024, 12, 1};
+        if (k && !type(win, 0x21))
+            return false;
         int part = 2 + (int)((ordinal(first) - 1) % 7);
         if (way < 3 ? !press(win, (im_pointer_kind)way, calendar_box(&view.calendar, part), view.scale)
                     : (view.calendar.focus = first, !type(win, 13)))
             return false;
-        if (view.feedback != PICK_DAY || ordinal(view.picked_day) != ordinal(first) || view.calendar.open)
+        uint32_t streak = file.current.streak.count, last = file.current.streak.last;
+        if (view.feedback != PICK_DAY || ordinal(view.picked_day) != ordinal(first) || view.calendar.open ||
+            !arrives(DAILY_PUZZLE, 0) || ordinal(file.current.selected) != ordinal(first) ||
+            ordinal(file.current.opened) != ordinal(days[k]) || file.current.streak.count != streak ||
+            file.current.streak.last != last)
             return false;
     }
-    for (int i = 0; i < LEVELS; i++)
-        if (!pick(win, way, DIFFICULTY, PICK_LEVEL, i, false) || view.feedback != PICK_LEVEL ||
-            view.picked_level != i)
-            return false;
+    if (!levels(win, canvas, way))
+        return false;
+    if (!bring_back())
+        return false;
+    if (!paused(win, canvas, way))
+        return false;
+    view.lock = 0;
+    view.notes = false;
     static const Command others[] = {PICK_OWN, PICK_STATISTICS, PICK_HELP, PICK_SETTINGS};
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 4; i++) {
         if (!pick(win, way, i ? MORE : DIFFICULTY, others[i], 0, false) || view.feedback != others[i])
             return false;
+        native_paint(win, canvas);
+        if (!i && (!question_shown(&view) || !reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) ||
+                   view.entering))
+            return false;
+    }
+    if (!bring_back() || game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    layout(&view);
     if (g->cursor || menu_shown(&view) || view.focus != (way < 3 ? MORE : NONE) ||
         view.keyboard != (way == 3))
         return false;
@@ -1190,6 +1403,12 @@ static bool same_grid(const im_canvas *canvas, bool shown) {
 static void observe(im_window *win, im_canvas *canvas) {
     if (sample < 0) {
         native_paint(win, canvas);
+        if (alone && flow.step != FLOW_MAKING) {
+            alone = false;
+            im_print(flow.step == FLOW_UNMADE && question_shown(&view)                   ? "not made\n"
+                     : flow.step == FLOW_REST && file.current.level == MASTER && !failed ? "arrived\n"
+                                                                                         : "lost\n");
+        }
         return;
     }
     int step = sample;
@@ -1262,6 +1481,49 @@ static void observe(im_window *win, im_canvas *canvas) {
         sample = -1;
         win->active = active;
         win->backdrop_active = mica;
+        return;
+    }
+    if (step == 14) { // begin and go on, and the next time say what the test did to the window meanwhile
+        static bool begun;
+        static uint64_t elapsed;
+        Game *g = view.game;
+        native_paint(win, canvas);
+        int a = 0;
+        while (g->clues[a] || g->board.grid[a])
+            a++;
+        bool ok = begun
+                      ? g->paused && g->elapsed - elapsed < 400 && type(win, 'P') && !g->paused
+                      : choose(win, 3, a) && type(win, 'N') && type(win, '5') && type(win, 'N') && g->started;
+        im_print(!ok ? "pause failed\n" : begun ? "paused\n" : "running\n");
+        game_tick(g, now());
+        elapsed = g->elapsed;
+        begun = !begun;
+        sample = -1;
+        return;
+    }
+    if (step == 22 && flow.step == FLOW_UNMADE) { // once more, and this time it comes
+        fails = false;
+        slow_until = now() + 700;
+        alone = type(win, 13) && flow.step == FLOW_MAKING;
+        native_paint(win, canvas); // as after a key that comes from outside: it asks for the next frame
+        im_print(alone ? "making\n" : "making failed\n");
+        sample = -1;
+        return;
+    }
+    if (step == 15 || step == 22) { // a making that goes on when the window is closed, or that ends by itself
+        native_paint(win, canvas);
+        slow_until = 0;
+        bool ok = empty_stock() && pick(win, 3, DIFFICULTY, PICK_LEVEL, MASTER, false);
+        native_paint(win, canvas);
+        ok = ok && (!question_shown(&view) || view.question.moving || reply(win, 3, IM_DIALOG_PRIMARY));
+        if (step == 22) {
+            fails = true;
+            slow_until = now() + 700;
+            alone = ok && flow.step == FLOW_MAKING;
+            native_paint(win, canvas);
+        }
+        im_print(ok && flow.step == FLOW_MAKING ? "making\n" : "making failed\n");
+        sample = -1;
         return;
     }
     if (step == 21) { // the menus, one device at a time

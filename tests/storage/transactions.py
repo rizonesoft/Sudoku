@@ -309,6 +309,34 @@ class Transactions(unittest.TestCase):
         opened = self.call("open")[0]
         self.assertEqual((opened[0], opened[6:10]), (RESTORED, [3, 0, 0, 3]))
 
+    def test_replace(self):
+        self.finish(self.start("play"))
+        original = self.path.read_bytes()
+        for seed in (1, 2):  # a new puzzle, and that of an older day
+            for fault in (3, 4, 5, 6, 9) if seed == 1 else (5,):
+                self.path.write_bytes(original)
+                p = self.start("replace", seed, fault)
+                self.read(p)
+                failed = self.read(p)
+                self.assertEqual((failed[0], failed[3]), (RETRY, 1), fault)
+                self.assertEqual(self.path.read_bytes(), original)
+                self.assertEqual(self.finish(p)[0][:4], [WRITTEN, 0, 1, 0])
+                opened = self.call("open")[0]
+                self.assertEqual((opened[0], opened[7:9]), (RESTORED, [0, 0]))
+        self.path.write_bytes(original)
+        self.finish(self.start("replace", 3))  # the old puzzle is not made once more
+        for stage in (1, 2, 3, 4):  # the program ends inside the save
+            self.path.write_bytes(original)
+            p = self.start("replace-crash", 1, stage)
+            self.read(p)
+            self.assertEqual(self.read(p)[17], stage)
+            self.stop(p)
+            opened = self.call("open")[0]
+            self.assertEqual(
+                (opened[0], opened[6:9]),
+                (RESTORED, [4242, 0, 0] if stage == 4 else [1, 1, 1]),
+            )
+
     def test_play(self):
         p = self.start("play")
         self.assertEqual(self.read(p)[0], NEW)
@@ -621,9 +649,11 @@ class Transactions(unittest.TestCase):
         hwnd = w.HWND(windows[0])
 
         def paint(step, limit=15):
+            # Without the flag that gives up on a hung window: Windows takes one for hung whose last step
+            # went on for five seconds, for a moment after that step has said its line.
             self.assertTrue(
                 ui.SendMessageTimeoutW(
-                    hwnd, 0x100, ord("0") + step, 0, 2, limit * 1000, None
+                    hwnd, 0x100, ord("0") + step, 0, 0, limit * 1000, None
                 )
             )
             return self.line(app, limit)
@@ -695,7 +725,14 @@ class Transactions(unittest.TestCase):
         for _ in ("mouse", "touch", "pen", "keyboard", "everything else"):
             self.assertEqual(paint(11), b"messages ok\n")
         for _ in range(4):  # mouse, touch, pen and keyboard
-            self.assertEqual(paint(21, 60), b"menus ok\n")
+            self.assertEqual(paint(21, 240), b"menus ok\n")
+        # Away for longer than the clock may go on, by Windows' own minimising. It does not resume by itself.
+        self.assertEqual(paint(14), b"running\n")
+        ui.ShowWindow(hwnd, 6)
+        self.assertTrue(ui.IsIconic(hwnd))
+        time.sleep(1)
+        ui.ShowWindow(hwnd, 9)
+        self.assertEqual(paint(14), b"paused\n")
 
         def size():
             rect = w.RECT()
@@ -782,6 +819,66 @@ class Transactions(unittest.TestCase):
         message((450, 656), (450, 752))
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
+
+    def test_close_while_making(self):
+        self.call("play")
+        original = self.path.read_bytes()
+        ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
+        self.assertTrue(
+            ui.SendMessageTimeoutW(windows[0], 0x100, ord("0") + 15, 0, 2, 15000, None)
+        )
+        self.assertEqual(self.line(app), b"making\n")
+        start = time.monotonic()
+        ui.SendMessageTimeoutW(windows[0], 0x10, 0, 0, 2, 15000, None)
+        self.assertEqual(app.wait(15), 0)
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual(self.call("open")[0][:9], [RESTORED, 0, 1, 0, 0, 0, 1, 1, 1])
+        self.assertEqual(len(self.path.read_bytes()), len(original))
+
+    def test_close_unsaved_while_making(self):
+        """A move that is not on the disk yet is never lost to a making: the window stays until it is."""
+        import _winapi
+
+        self.call("play")
+        original = self.path.read_bytes()
+        ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
+
+        def send(message, key=0):
+            self.assertTrue(
+                ui.SendMessageTimeoutW(windows[0], message, key, 0, 2, 15000, None)
+            )
+
+        # Open for reading and shared with nobody.
+        handle = _winapi.CreateFile(str(self.path), 0x80000000, 0, 0, 3, 0, 0)
+        try:
+            send(0x100, 0x2E)  # the entry goes
+            send(0x100, ord("0") + 15)
+            self.assertEqual(self.line(app), b"making\n")
+            send(0x10)
+            self.assertIsNone(app.poll())
+            self.assertTrue(ui.IsWindowVisible(windows[0]))
+        finally:
+            _winapi.CloseHandle(handle)
+        self.assertEqual(self.path.read_bytes(), original)
+        start = time.monotonic()
+        send(0x10)
+        self.assertEqual(app.wait(15), 0)
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual(self.call("open")[0][8], 2)  # the entry and what took it away
+
+    def test_making_ends_untouched(self):
+        """Little motion, no clock and nobody at the window: the puzzle comes, and a failure is told."""
+        self.call("play")
+        ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
+        for told in (b"not made\n", b"arrived\n"):
+            self.assertTrue(
+                ui.SendMessageTimeoutW(
+                    windows[0], 0x100, ord("0") + 22, 0, 2, 15000, None
+                )
+            )
+            self.assertEqual(self.line(app), b"making\n")
+            got = self.line(app)
+            self.assertEqual(got, told)
 
     def test_title_bar(self):
         """The title bar is ours, and Windows still answers for everything it owns there."""

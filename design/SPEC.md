@@ -137,6 +137,7 @@ The grid is empty, all squares take clues, tools are off and the clock stands at
 - Start this puzzle again: "This clears your entries, notes and time." with Start and Cancel.
 - A question that throws something away begins with the focus on Cancel, and the orange button stays Start.
 - A start again that cannot be saved: the question stays with "This could not be saved. Try again."
+- When no puzzle is ready the same dialog goes on with "Making a hard puzzle…" or "Making the puzzle of the day…", a bar in which a part moves and Cancel, which keeps the old puzzle. "This puzzle could not be made. Try again.", "This could not be saved. Try again." and "Windows gave no date for this puzzle. Try again." come with Try again and Cancel. The old puzzle goes only when the new one is saved.
 - Statistics: best and average of each level, then solved, solved without a hint and days in a row. Reset… asks first. "Not yet" stands where there is nothing. Filling in all notes is not a hint.
 - Settings: theme, Mark clashes, Check as I go, Highlight the same digit, Highlight row, column and box, Count digits left, Show the timer. Each acts at once.
 

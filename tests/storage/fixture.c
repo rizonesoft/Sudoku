@@ -212,6 +212,65 @@ int im_main(void) {
         report(result);
         return 0;
     }
+    // Another puzzle in the place of a game whose last move could not be saved: an Easy one, or that of a
+    // day.
+    if (im_equal(mode, "replace") || im_equal(mode, "replace-crash")) {
+        static Save before;
+        Daily made = {0};
+        Origin origin = seed == 2 ? DAILY_PUZZLE : GENERATED;
+        Date days[] = {{2026, 12, 3}, {2026, 12, 17}};
+        if ((origin == DAILY_PUZZLE ? daily_make(days[0], days[1], DEFAULT_WORK.attempts, &made)
+                                    : make(4242, EASY, DEFAULT_WORK, &made.puzzle)) != MAKE_OK)
+            return 20;
+        im_file_test_fail_next(IM_FILE_FAULT_REPLACE, 0);
+        if (save_edit(&file, UNDO, 0, 20, (Date){0}) != CHANGED || !file.dirty)
+            return 21;
+        im_file_test_reset();
+        if (seed == 3) { // no making gives this puzzle, so only its proof lets the old file be read
+            file.current.seed ^= 1;
+            file.proofs[0].seed ^= 1;
+            if (save_publish(&file) != SAVE_WRITTEN)
+                return 29;
+            return save_replace(&file, origin, &made) == SAVE_WRITTEN ? 0 : 30;
+        }
+        before = file.current;
+        im_file_tx_stage boundary = (im_file_tx_stage)fault;
+        if (im_equal(mode, "replace-crash"))
+            im_file_test_set_observer(interrupt_at, &boundary);
+        else
+            im_file_test_fail_next(fault, 0);
+        report(save_replace(&file, origin, &made));
+        if (memcmp(&before, &file.current, sizeof before) || !file.dirty)
+            return 22;
+        if (!resume())
+            return 23;
+        SaveResult result = save_replace(&file, origin, &made);
+        static SaveFile opened;
+        if (save_open(&opened, 1) != SAVE_RESTORED)
+            return 24;
+        const Save *both[] = {&file.current, &opened.current};
+        for (int k = 0; k < 2; k++) {
+            const Save *s = both[k];
+            const Game *g = &s->game;
+            for (int i = 0; i < 81; i++)
+                if (g->clues[i] != made.puzzle.grid[i] || g->board.grid[i] != g->clues[i] || !g->answer[i] ||
+                    (g->clues[i] && g->answer[i] != g->clues[i]) || g->board.notes[i] || g->board.colour[i] ||
+                    g->board.excluded[i])
+                    return 25;
+            if (s->origin != origin || s->level != made.puzzle.level || s->seed != made.puzzle.seed ||
+                memcmp(&s->selected, &made.selected, sizeof(Date)) ||
+                memcmp(&s->opened, &made.opened, sizeof(Date)) || s->credited || g->used || g->cursor ||
+                g->hint_used || g->elapsed || g->started || g->paused || g->board.solved)
+                return 26;
+            if (memcmp(s->stats, before.stats, sizeof before.stats) ||
+                memcmp(&s->streak, &before.streak, sizeof before.streak) ||
+                memcmp(&s->prefs, &before.prefs, sizeof before.prefs) || s->extra_size != before.extra_size ||
+                memcmp(s->extra, before.extra, before.extra_size) || g->auto_check != before.game.auto_check)
+                return 27;
+        }
+        report(result);
+        return file.dirty ? 28 : 0;
+    }
     if (im_equal(mode, "undo")) {
         if (save_edit(&file, UNDO, 0, 20, (Date){0}) != CHANGED)
             return 7;

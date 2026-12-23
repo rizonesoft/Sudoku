@@ -66,16 +66,68 @@ int store_restart(Save *s, int confirmed) {
     return 1;
 }
 
-Credit store_credit(Save *s, Date today) {
+static int same_date(Date a, Date b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+}
+static int proved(const Save *s, const Proof *p) {
+    if (!p || !p->known || s->origin != p->origin || s->level != p->level || s->seed != p->seed ||
+        !same_date(s->opened, p->opened) || !same_date(s->selected, p->selected))
+        return 0;
+    for (int i = 0; i < 81; i++)
+        if (s->game.clues[i] != p->clues[i])
+            return 0;
+    return 1;
+}
+static void remember(const Save *s, const uint8_t answer[81], Proof *p) {
+    *p = (Proof){s->selected, s->opened, s->seed, s->origin, s->level, 1, {0}, {0}};
+    for (int i = 0; i < 81; i++) {
+        p->clues[i] = s->game.clues[i];
+        p->answer[i] = answer[i];
+    }
+}
+/* The answer of this puzzle, from its proof or by making it again. */
+static int solution(const Save *s, const Proof *p, uint8_t answer[81]) {
+    OwnResult own;
+    int known = proved(s, p);
+    if (!known && !identity(s, &own))
+        return 0;
+    for (int i = 0; i < 81; i++)
+        answer[i] = known ? p->answer[i] : own.solution[i];
+    return 1;
+}
+
+int store_begin(Save *s, Origin origin, const Daily *made, Proof *proof) {
+    if (!s || !made || !proof || (unsigned)made->puzzle.level >= LEVELS || (unsigned)origin > DAILY_PUZZLE)
+        return 0;
+    unsigned auto_check = s->game.auto_check;
+    uint8_t clues[81];
+    for (int i = 0; i < 81; i++)
+        clues[i] = made->puzzle.grid[i];
+    if (game_init(&s->game, clues) != SOLVE_UNIQUE)
+        return 0;
+    s->game.auto_check = auto_check;
+    while (s->game.board.selected < 80 && clues[s->game.board.selected])
+        s->game.board.selected++;
+    s->origin = origin;
+    s->level = made->puzzle.level;
+    s->seed = made->puzzle.seed;
+    s->selected = made->selected;
+    s->opened = made->opened;
+    s->credited = 0;
+    remember(s, s->game.answer, proof);
+    return 1;
+}
+
+Credit store_credit(Save *s, const Proof *proof, Date today) {
     if (!s || s->level >= LEVELS || s->credited > 1 || s->game.hint_used > 1)
         return CREDIT_INVALID;
     if (!s->game.board.solved || s->credited)
         return NO_CREDIT;
-    OwnResult own;
-    if (!identity(s, &own))
+    uint8_t answer[81];
+    if (!solution(s, proof, answer))
         return CREDIT_INVALID;
     for (int i = 0; i < 81; i++)
-        if (s->game.board.grid[i] != own.solution[i])
+        if (s->game.board.grid[i] != answer[i])
             return CREDIT_INVALID;
     Statistics *stats = &s->stats[s->level];
     uint64_t ms = s->game.elapsed;
@@ -83,9 +135,7 @@ Credit store_credit(Save *s, Date today) {
         return CREDIT_INVALID;
     if (s->origin == DAILY_PUZZLE) {
         Daily d = {s->selected, s->opened, {s->seed, s->level, {0}}};
-        for (int i = 0; i < 81; i++)
-            d.puzzle.grid[i] = s->game.clues[i];
-        Credit day = daily_finish(&d, &s->game, today, &s->streak);
+        Credit day = daily_credit(&d, today, &s->streak);
         if (day < NO_CREDIT)
             return day;
     }
@@ -155,22 +205,7 @@ static int transition(const Game *g, const Position *a, const Position *b, const
     return 1;
 }
 
-static int same_date(Date a, Date b) {
-    return a.year == b.year && a.month == b.month && a.day == b.day;
-}
-
-static int same_puzzle(const Save *s, const Save *verified) {
-    if (!verified || s->origin != verified->origin || s->level != verified->level ||
-        s->seed != verified->seed || !same_date(s->opened, verified->opened) ||
-        !same_date(s->selected, verified->selected))
-        return 0;
-    for (int i = 0; i < 81; i++)
-        if (s->game.clues[i] != verified->game.clues[i])
-            return 0;
-    return 1;
-}
-
-static int valid(const Save *s, OwnResult *own, const Save *verified) {
+static int valid(const Save *s, const Proof *proof, uint8_t answer[81]) {
     const Game *g = &s->game;
     const Preferences *p = &s->prefs;
     if ((g->board.solved && !s->credited) || g->truncated > 1 || (g->truncated && !g->used) ||
@@ -183,12 +218,7 @@ static int valid(const Save *s, OwnResult *own, const Save *verified) {
     for (int i = 0; i < LEVELS; i++)
         if (!stats_valid(&s->stats[i]))
             return 0;
-    if (same_puzzle(s, verified)) {
-        for (int i = 0; i < 81; i++)
-            own->solution[i] = verified->game.answer[i];
-    } else if (!identity(s, own))
-        return 0;
-    return valid_position(g, &g->board, own->solution);
+    return solution(s, proof, answer) && valid_position(g, &g->board, answer);
 }
 
 static int history_valid(const Game *g) {
@@ -345,16 +375,16 @@ static void payload(Stream *io, const Save *src, Save *dst) {
 #undef FIELD
 
 StoreStatus store_encode(const Save *s, uint8_t *data, size_t capacity, size_t *length) {
-    return store_encode_replacing(s, 0, data, capacity, length);
+    return store_encode_proved(s, 0, data, capacity, length);
 }
 
-StoreStatus store_encode_replacing(const Save *s, const Save *verified, uint8_t *data, size_t capacity,
-                                   size_t *length) {
-    OwnResult own;
-    if (!s || !data || !length || !valid(s, &own, verified))
+StoreStatus store_encode_proved(const Save *s, const Proof *proof, uint8_t *data, size_t capacity,
+                                size_t *length) {
+    uint8_t answer[81];
+    if (!s || !data || !length || !valid(s, proof, answer))
         return STORE_INVALID;
     for (int i = 0; i < 81; i++)
-        if (s->game.answer[i] != own.solution[i])
+        if (s->game.answer[i] != answer[i])
             return STORE_INVALID;
     if (!history_valid(&s->game))
         return STORE_INVALID;
@@ -373,8 +403,8 @@ StoreStatus store_encode_replacing(const Save *s, const Save *verified, uint8_t 
     return STORE_OK;
 }
 
-StoreStatus store_decode(const uint8_t *data, size_t length, Save *out, Save *scratch) {
-    if (!out || !scratch || out == scratch)
+StoreStatus store_decode(const uint8_t *data, size_t length, Proof proofs[2], Save *out, Save *scratch) {
+    if (!proofs || !out || !scratch || out == scratch)
         return STORE_INVALID;
     StoreStatus status = store_header(data, length);
     if (status != STORE_OK)
@@ -385,15 +415,20 @@ StoreStatus store_decode(const uint8_t *data, size_t length, Save *out, Save *sc
     scratch->minor = data[5];
     scratch->game.head = 0;
     payload(&io, 0, scratch);
-    OwnResult own;
-    if (io.failed || !valid(scratch, &own, 0))
+    uint8_t answer[81];
+    if (io.failed)
+        return STORE_DAMAGED;
+    const Proof *proof = &proofs[!proved(scratch, &proofs[0])];
+    if (!valid(scratch, proof, answer))
         return STORE_DAMAGED;
     for (int i = 0; i < 81; i++)
-        scratch->game.answer[i] = own.solution[i];
+        scratch->game.answer[i] = answer[i];
     if (!history_valid(&scratch->game))
         return STORE_DAMAGED;
     scratch->game.started = scratch->game.paused = 0;
     scratch->game.last = 0;
+    if (!proved(scratch, proof))
+        remember(scratch, answer, &proofs[1]);
     *out = *scratch;
     return STORE_OK;
 }

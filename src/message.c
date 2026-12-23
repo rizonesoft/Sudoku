@@ -115,7 +115,8 @@ bool message_has(const View *v, Command c) {
         return false;
     return c == SAY_CLOSE ? !v->result : c == SAY_NEXT ? hint : v->result;
 }
-bool message_shown(const View *v) { return v->said[0]; }
+/* A pause hides what a message tells of the puzzle too. It is there again when the game goes on. */
+bool message_shown(const View *v) { return v->said[0] && !v->game->paused; }
 
 /* The place of each letter. The strong part stands first in a result and is the digit in a hint. With a
    surface it draws. Returns the number of lines, or 0 when a letter could not be drawn. */

@@ -99,6 +99,12 @@ static bool prepare(void) {
     game.started = 0;
     layout(&view);
     view.menus.today = design_day;
+    game.paused = im_equal(scene, "paused");
+    layout(&view);
+    if (im_equal(scene, "new-puzzle"))
+        return question_show(&view, &(Ask){.title = "Start a new puzzle?",
+                                           .text = "This replaces your current puzzle and its time.",
+                                           .yes = "Start"});
     bool more = im_equal(scene, "more-menu");
     return (!more && !im_equal(scene, "difficulty-menu")) ||
            menu_open(&view, more ? MORE : DIFFICULTY, false, false);
@@ -141,7 +147,6 @@ static bool tool_states(void) {
         scene = states[i];
         if (!prepare())
             return false;
-        game.paused = im_equal(scene, "paused");
         dest.height = view.height;
         if (!render(&view, &dest, &style, false, false))
             return false;
@@ -362,8 +367,13 @@ static void record(im_text *json, const Style *style) {
             if (view.board.cells[i].notes & (1u << d))
                 grid_item(json, style, i, d);
     }
-    Element over[MENU_NODES + 1];
-    int n = menu_elements(&view, over);
+    Element over[1 + MENU_NODES + 1 + QUESTION_NODES];
+    int n = 0;
+    if (game.paused)
+        over[n++] =
+            (Element){.name = "veil", .box = view.grid, .radius = 8, .size = 0, .ink = PRIMARY, .fill = BASE};
+    n += menu_elements(&view, over + n);
+    n += question_elements(&view, over + n);
     for (int i = 0; i < n; i++) {
         im_add(json, ",");
         item(json, style, &over[i]);
@@ -482,7 +492,8 @@ int im_main(void) {
     if (count == (monitor ? 9 : 7) && state && theme && folder && *folder &&
         (im_equal(state, "playing") || im_equal(state, "clash") || im_equal(state, "colours-and-lock") ||
          im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved") ||
-         im_equal(state, "difficulty-menu") || im_equal(state, "more-menu")) &&
+         im_equal(state, "difficulty-menu") || im_equal(state, "more-menu") || im_equal(state, "paused") ||
+         im_equal(state, "new-puzzle")) &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
         status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
                  : capture(folder, im_equal(theme, "dark"), NULL) ? 0

@@ -73,9 +73,10 @@ static int64_t near(int64_t x, im_fixed sigma) {
     return below(x + half) - below(x - half);
 }
 void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_fixed sigma, uint32_t argb) {
-    if (!s->layers || sigma < IM_ONE)
+    if (!s->layers || !s->layers->frame_count || sigma < IM_ONE)
         return;
     im_rect over = box; // it lies on its own shadow, which nobody sees there
+    uint32_t *pixels = s->layers->frames[0].pixels; // the one of surface_foreground
     box.top += drop;
     box.bottom += drop;
     int reach = 3 * sigma / IM_ONE + 1;
@@ -100,8 +101,14 @@ void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_
             int64_t ends = near(FROM(cy, box.top + in), sigma) + near(FROM(cy, box.bottom - in), sigma);
 #undef FROM
             int64_t cover = across * down / IM_ONE - sides * ends / IM_ONE * lack / IM_ONE;
-            if (cover > 0)
-                im_layer_blend_pixel(s->layers, x, y, argb, (uint32_t)cover);
+            if (cover <= 0)
+                continue;
+            // In full precision and, like the browser's, rounded down unless it is all but the next step.
+            const uint64_t one = 255ull * IM_ONE, taken = (uint64_t)(argb >> 24) * cover, left = one - taken;
+            uint32_t *p = &pixels[(size_t)y * s->width + x], out = 0;
+            for (int shift = 0; shift < 24; shift += 8)
+                out |= (uint32_t)(((*p >> shift & 255) * left + one / 8) / one) << shift;
+            *p = out | (uint32_t)(((*p >> 24) * left + 255 * taken + one / 2) / one) << 24;
         }
     }
 }

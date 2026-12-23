@@ -530,7 +530,7 @@ bool menu_draw(View *v, im_surface *s, const Style *style) {
 }
 
 bool window_event(View *v, const im_event *e, Command *out) {
-    if (question_event(v, e, out) || (!question_shown(v) && menu_event(v, e, out)))
+    if (question_event(v, e, out) || (!question_shown(v) && !v->game->paused && menu_event(v, e, out)))
         return true;
     bool key = e->kind == IM_KEY_DOWN || e->kind == IM_KEY_UP;
     if (e->kind == IM_TEXT_INPUT || (key && question_shown(v)))

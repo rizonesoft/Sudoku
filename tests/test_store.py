@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from test_daily import Date, Streak
+from test_daily import Daily, Date, Streak
 from test_game import COLOUR, ERASE, FILL, PLACE, REDO, UNDO, Game
 from test_hint import Hint
 from test_make import Puzzle, Work
@@ -59,6 +59,19 @@ def seal(data):
     return bytes(data)
 
 
+class Proof(c.Structure):
+    _fields_ = [
+        ("selected", Date),
+        ("opened", Date),
+        ("seed", c.c_uint32),
+        ("origin", c.c_uint8),
+        ("level", c.c_uint8),
+        ("known", c.c_uint8),
+        ("clues", c.c_uint8 * 81),
+        ("answer", c.c_uint8 * 81),
+    ]
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "host C compiler")
 class Storage(unittest.TestCase):
     @classmethod
@@ -70,8 +83,16 @@ class Storage(unittest.TestCase):
         cls.lib.store_decode.argtypes = [
             c.c_char_p,
             c.c_size_t,
+            c.POINTER(Proof),
             c.POINTER(Save),
             c.POINTER(Save),
+        ]
+        cls.lib.store_credit.argtypes = [c.POINTER(Save), c.POINTER(Proof), Date]
+        cls.lib.store_begin.argtypes = [
+            c.POINTER(Save),
+            c.c_int,
+            c.POINTER(Daily),
+            c.POINTER(Proof),
         ]
 
     def setUp(self):
@@ -101,7 +122,11 @@ class Storage(unittest.TestCase):
 
     def decode(self, raw, n=None):
         return self.lib.store_decode(
-            raw, len(raw) if n is None else n, c.byref(self.loaded), c.byref(self.tmp)
+            raw,
+            len(raw) if n is None else n,
+            (Proof * 2)(),
+            c.byref(self.loaded),
+            c.byref(self.tmp),
         )
 
     def restore(self):
@@ -125,7 +150,7 @@ class Storage(unittest.TestCase):
         self.assertEqual(g.elapsed, elapsed)
 
     def credit(self):
-        return self.lib.store_credit(c.byref(self.s), self.today)
+        return self.lib.store_credit(c.byref(self.s), None, self.today)
 
     def test_statistics(self):
         avg = c.c_uint64()
@@ -259,27 +284,80 @@ class Storage(unittest.TestCase):
         raw[322 + 6 * i] = 1 << (1 if self.s.game.answer[i] != 1 else 2)
         self.assertEqual(self.decode(seal(raw)), 2)
 
-    def test_replacement_identity(self):
-        self.restore()
+    def test_proof(self):
+        """A puzzle no seed makes passes with its proof only, so with a proof none is made."""
+        made = Daily()
+        made.puzzle.grid[:] = self.s.game.clues[:]
+        made.puzzle.seed = 5  # makes another puzzle
+        proof, solved = Proof(), self.s.stats[0].solved
+        begin = self.lib.store_begin
+        self.s.prefs.theme, self.s.game.auto, self.s.credited = 2, 1, 1
+        self.s.stats[1] = Stats(3, 1, 10, 60)
+        self.assertEqual(begin(self.s, 0, made, proof), 1)
+        g = self.s.game
+        self.assertEqual((self.s.seed, self.s.credited, g.auto), (5, 0, 1))
+        self.assertEqual((self.s.prefs.theme, self.s.stats[1].solved), (2, 3))
+        self.assertEqual(g.board.selected, next(i for i in range(81) if not g.clues[i]))
         n = c.c_size_t()
 
-        def encode():
-            return self.lib.store_encode_replacing(
-                c.byref(self.s),
-                c.byref(self.loaded),
-                self.data,
-                len(self.data),
-                c.byref(n),
+        def encode(p):
+            return self.lib.store_encode_proved(
+                c.byref(self.s), p, self.data, len(self.data), c.byref(n)
             )
 
-        self.assertEqual(encode(), 0)
-        self.s.seed += 1
-        self.assertEqual(encode(), 1)
-        self.s.seed -= 1
-        self.s.game.answer[0] = 0
-        self.assertEqual(encode(), 1)
+        self.assertEqual((encode(None), encode(c.byref(proof))), (1, 0))
+        raw = self.data.raw[: n.value]
+        self.assertEqual(self.decode(raw), 2)
+        for place in (0, 1):
+            known = (Proof * 2)()
+            known[place] = proof
+            before = bytes(known)
+            args = (raw, len(raw), known, self.loaded, self.tmp)
+            self.assertEqual(self.lib.store_decode(*args), 0)
+            self.assertEqual(bytes(known), before)
+        # The proof is of the puzzle alone: each other field is still refused.
+        for at in (18, 39, 69, 230, 231, 312, 316, 322):
+            bad = bytearray(raw)
+            bad[at] = 255
+            args = (seal(bad), len(bad), known, self.loaded, self.tmp)
+            self.assertEqual(self.lib.store_decode(*args), 2, at)
+        for field, value in (("seed", 6), ("level", 1), ("origin", 1), ("known", 0)):
+            other = Proof.from_buffer_copy(proof)
+            setattr(other, field, value)
+            self.assertEqual(encode(c.byref(other)), 1, field)
+        for field in ("selected", "opened"):
+            other = Proof.from_buffer_copy(proof)
+            getattr(other, field).day = 1
+            self.assertEqual(encode(c.byref(other)), 1, field)
+        other = Proof.from_buffer_copy(proof)
+        other.clues[80] ^= 1
+        self.assertEqual(encode(c.byref(other)), 1)
+        g.answer[0] ^= 1
+        self.assertEqual(encode(c.byref(proof)), 1)
+        g.answer[0] ^= 1
+        self.finish(50)
+        self.assertEqual(self.lib.store_credit(self.s, None, self.today), -1)
+        self.assertEqual(self.lib.store_credit(self.s, proof, self.today), 1)
+        self.assertEqual(self.s.stats[0].solved, solved + 1)
+        # A file with another puzzle is made and checked anew, and its proof kept.
         self.puzzle(1, 1)
-        self.assertEqual(encode(), 0)
+        raw = self.encode(self.s)
+        known[0] = proof
+        args = (raw, len(raw), known, self.loaded, self.tmp)
+        self.assertEqual(self.lib.store_decode(*args), 0)
+        self.assertEqual(bytes(known[0]), bytes(proof))
+        self.assertEqual((known[1].known, known[1].seed, known[1].level), (1, 1, 1))
+        self.assertEqual(bytes(known[1].answer), bytes(self.s.game.answer))
+        # Two alike, no level and no origin begin nothing.
+        kept = bytes(self.s)
+        for change in ("grid", "level", "origin"):
+            bad = Daily.from_buffer_copy(made)
+            if change == "grid":
+                bad.puzzle.grid[:2] = [1, 1]
+            if change == "level":
+                bad.puzzle.level = 5
+            self.assertEqual(begin(self.s, 3 * (change == "origin"), bad, proof), 0)
+            self.assertEqual(bytes(self.s), kept)
 
     def test_bytes(self):
         raw = self.encode(self.s)

@@ -27,6 +27,9 @@ class Window(unittest.TestCase):
     def test_events_and_layout(self):
         run_windows([BUILD / "window-tests.exe"], check=True)
 
+    def test_replacing_and_pausing(self):
+        run_windows([BUILD / "flow-tests.exe"], check=True)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
     def test_components(self):
         for name in (

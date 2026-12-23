@@ -1,6 +1,6 @@
-/* A question over the page, with two answers. It is asked before something is lost, so the focus begins on
-   the answer that changes nothing. The SDK's content dialog owns the keys, the presses and
-   the focus. The rectangles and the drawing are those of the design. */
+/* A question over the page, with one answer and Cancel. It is asked before something is lost, so the focus
+   begins on Cancel. The SDK's content dialog owns the keys, the presses and the focus. The rectangles and the
+   drawing are those of the design. */
 #include "window.h"
 #include <layer.h>
 #include <paragraph.h>
@@ -8,7 +8,7 @@
 #include <impossible/win_host.h>
 
 #define DIP(x) ((x) * IM_ONE)
-enum { WIDE = 360, PAD = 24, EDGE = 12 };
+enum { WIDE = 360, PAD = 24, EDGE = 12, BAR = 3 };
 
 bool question_shown(const View *v) { return v->question.open; }
 
@@ -18,7 +18,7 @@ static im_dialog_response answer(im_content_dialog *d, im_dialog_event event, im
     (void)token;
     Question *q = ctx;
     if (event == IM_DIALOG_CLICK && result == IM_DIALOG_RESULT_PRIMARY) {
-        q->yes = true; // the program closes the question once it has done what was asked
+        q->answered = true; // the program closes the question once it has done what was asked
         return IM_DIALOG_CANCEL;
     }
     if (event == IM_DIALOG_CLOSED)
@@ -42,7 +42,9 @@ im_fixed text_lines(const View *v, im_surface *s, const char *text, const TextSt
     if (!im_paragraph_build(&p, v->allocator, text, n, &run, 1, &para))
         return -1;
     im_fixed height = p.height;
-    if (s && !im_paragraph_draw(s, v->allocator, &p, b.left, b.top))
+    // A paragraph counts its lines from the letters' height. Here they stand as all other text does.
+    im_fixed foot = text_foot(run.font, run.font_size, b.top, b.top + para.line_height);
+    if (s && !im_paragraph_draw(s, v->allocator, &p, b.left, foot - p.lines[0].baseline))
         height = -1;
     im_paragraph_destroy(&p);
     return height;
@@ -63,8 +65,9 @@ static bool place(View *v) {
         heights[i] = (im_fixed)((int64_t)h * IM_ONE / v->scale);
     }
     im_fixed button = grown(v, body.line_height) + DIP(12);
-    im_fixed top =
-        DIP(PAD + 12 + PAD) + heights[0] + heights[1] + DIP(10) + (q->warning ? heights[2] + DIP(10) : 0);
+    im_fixed top = DIP(PAD + 12 + PAD) + heights[0] + (q->moving ? DIP(BAR + 10) : 0);
+    for (int i = 1; i < 3; i++)
+        top += texts[i] ? heights[i] + DIP(10) : 0;
     im_fixed below = DIP(1 + 2 * PAD) + button, over = top + below - (high - DIP(2 * EDGE));
     over = over < 0 ? 0 : over; // what does not fit is scrolled, over the buttons that stay
     top -= over;
@@ -87,7 +90,7 @@ static bool place(View *v) {
     im_fixed at = y + DIP(PAD);
     for (int i = 0; i < 3; i++) {
         q->texts[i] = (im_rect){x + DIP(PAD), at, x + width - DIP(PAD), at + heights[i]};
-        at += heights[i] + DIP(i ? 10 : 12);
+        at += !i ? heights[i] + DIP(12) : texts[i] ? heights[i] + DIP(10) : 0;
     }
     l->title = q->texts[0];
     l->content =
@@ -103,26 +106,30 @@ static bool place(View *v) {
     return true;
 }
 
-bool question_open(View *v, Command sends, const char *title, const char *text) {
+bool question_show(View *v, const Ask *ask) {
     Question *q = &v->question;
-    if (q->open)
-        return true;
+    question_close(v); // a press or a key that began on the last face ends with it
     cancel_press(v);
     v->hover = NONE;
     v->hovered_cell = -1;
-    q->sends = sends;
-    q->title = title;
-    q->text = text;
-    q->warning = NULL;
-    q->yes = q->arranged = q->touched = false;
+    q->title = ask->title;
+    q->text = ask->text;
+    q->warning = ask->warning;
+    q->yes = ask->yes;
+    q->moving = ask->moving;
+    q->answered = q->arranged = q->touched = false;
+    q->since = v->now_ms;
     q->keyboard = v->keyboard;
     im_content_dialog_init(&q->dialog);
-    im_dialog_options options = {.title = title,
-                                 .content = text,
-                                 .accessible_name = title,
-                                 .buttons = {{.label = "Start"}, {0}, {.label = "Cancel"}},
+    im_dialog_options options = {.title = q->title,
+                                 .content = q->text ? q->text : q->warning,
+                                 .accessible_name = q->title,
+                                 .buttons = {{.label = q->yes}, {0}, {.label = "Cancel"}},
                                  .reduced_motion = true,
-                                 .default_button = IM_DIALOG_DEFAULT_CLOSE,
+                                 // Nothing is lost by a key that was meant for something else. What was
+                                 // agreed to and failed may be tried again at once.
+                                 .default_button = q->yes && q->warning ? IM_DIALOG_DEFAULT_PRIMARY
+                                                                        : IM_DIALOG_DEFAULT_CLOSE,
                                  .notify = answer,
                                  .ctx = q};
     if (im_content_dialog_show(&q->dialog, &q->window, &options) != IM_DIALOG_OK)
@@ -133,6 +140,10 @@ bool question_open(View *v, Command sends, const char *title, const char *text) 
 void question_warn(View *v, const char *warning) {
     v->question.warning = warning;
     v->question.dialog.offset = INT32_MAX; // its line is the last: the next drawing scrolls down to it
+}
+/* The bar has to move, and with reduced motion the program still looks for what is made. */
+uint32_t question_frame(const View *v) {
+    return !v->question.open || !v->question.moving ? 0 : v->reduced ? 100 : 16;
 }
 /* The focus was never taken from where it was. Its ring is there for the keyboard only. */
 static void closed(View *v) {
@@ -178,9 +189,9 @@ bool question_event(View *v, const im_event *e, Command *out) {
     // A key that is held since before the question, or since a start that failed, answers nothing.
     if (!(in.kind == IM_INPUT_KEY_DOWN && (in.key == 13 || in.key == 32) && e->key_repeat))
         im_content_dialog_input(&q->dialog, &in, false);
-    if (q->yes) {
-        q->yes = false;
-        *out = q->sends;
+    if (q->answered) {
+        q->answered = false;
+        *out = QUESTION_YES;
     }
     if (!q->open) {
         *out = QUESTION_CLOSED;
@@ -220,12 +231,13 @@ int question_elements(const View *v, Element *out) {
                          .size = dialog_heading.size,
                          .face = dialog_heading.face,
                          .fill = ROLE_COUNT};
-    out[n++] = (Element){.name = q->text,
-                         .ink = PRIMARY,
-                         .box = AT(texts[1]),
-                         .size = body.size,
-                         .fill = ROLE_COUNT,
-                         .face = REGULAR};
+    if (q->text)
+        out[n++] = (Element){.name = q->text,
+                             .ink = PRIMARY,
+                             .box = AT(texts[1]),
+                             .size = body.size,
+                             .fill = ROLE_COUNT,
+                             .face = REGULAR};
     if (q->warning)
         out[n++] = (Element){.name = q->warning,
                              .ink = WARN,
@@ -233,14 +245,29 @@ int question_elements(const View *v, Element *out) {
                              .size = body.size,
                              .fill = ROLE_COUNT,
                              .face = REGULAR};
-    out[n++] = (Element){.name = "Start",
-                         .box = AT(l->buttons[IM_DIALOG_PRIMARY]),
-                         .size = 14,
-                         .radius = 4,
-                         .face = SEMIBOLD,
-                         .ink = ACTION_TEXT,
-                         .fill = ACTION_TOP,
-                         .button = SAY_NEXT};
+    if (q->moving) {
+        im_rect bar = AT(texts[2]); // under all that is said
+        bar.top = q->warning ? bar.bottom + DIP(10) : bar.top;
+        bar.bottom = bar.top + DIP(BAR);
+        out[n++] = (Element){.name = "bar", .ink = SECONDARY, .box = bar, .radius = 2, .fill = LINE};
+        // A third of the bar goes by in a second and a half.
+        im_fixed wide = bar.right - bar.left, third = wide / 3;
+        // It is in sight from the first frame on, and has gone once round when it is where it began.
+        im_fixed way = wide + third, gone = (im_fixed)((int64_t)way * ((v->now_ms - q->since) % 1500) / 1500);
+        im_fixed at = v->reduced || !way ? 0 : (third + gone) % way - third; // it may have no size yet
+        bar.right = bar.left + at + third < bar.right ? bar.left + at + third : bar.right;
+        bar.left += at > 0 ? at : 0;
+        out[n++] = (Element){.name = "i", .ink = SECONDARY, .box = bar, .radius = 2, .fill = CYAN};
+    }
+    if (q->yes)
+        out[n++] = (Element){.name = q->yes,
+                             .box = AT(l->buttons[IM_DIALOG_PRIMARY]),
+                             .size = 14,
+                             .radius = 4,
+                             .face = SEMIBOLD,
+                             .ink = ACTION_TEXT,
+                             .fill = ACTION_TOP,
+                             .button = SAY_NEXT};
     out[n++] = (Element){.name = "Cancel",
                          .ink = PRIMARY,
                          .box = AT(l->buttons[IM_DIALOG_CLOSE]),
@@ -280,6 +307,13 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
     bool drawn = true;
     for (; !parts[words].button && drawn; words++) {
         const Element *e = &parts[words];
+        if (!e->size) { // the bar that moves
+            im_fixed round = e->radius * s->scale;
+            if (e->box.right > e->box.left)
+                im_fill_argb(s, device_box(e->box, s->scale), (im_radii){round, round, round, round},
+                             style->colour[e->fill]);
+            continue;
+        }
         drawn = text_lines(v, s, e->name, words == 3 ? &dialog_heading : &body, device_box(e->box, s->scale),
                            style->colour[e->ink]) >= 0;
     }
@@ -310,6 +344,9 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
             w += text_step(&v->fonts.face[e->face], p, grown(v, e->size), false);
         Element word = *e;
         word.box.left = (e->box.left + e->box.right - w) / 2;
+        // Its line has the height of a line of text and is in the middle of the button.
+        word.box.top = (e->box.top + e->box.bottom - grown(v, body.line_height)) / 2;
+        word.box.bottom = word.box.top + grown(v, body.line_height);
         if (!element_text(v, s, &word, grown(v, e->size), style->colour[e->ink]))
             return false;
         if (q->keyboard && v->active && d->focus == which) {

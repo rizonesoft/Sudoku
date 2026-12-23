@@ -280,11 +280,13 @@ bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc
         int end = w - inset;
         if (end > dest->width - left)
             end = dest->width - left;
-        if (!border && end > inset)
+        if (!border && end > inset && v->game->paused) // no digit gets into the frame
+            fill(dest, left + inset, top + j, end - inset, 1, style->colour[BASE]);
+        else if (!border && end > inset)
             memcpy(line + left + inset, g->image.pixels + j * w + inset,
                    (size_t)(end - inset) * sizeof(uint32_t));
     }
-    if (v->grid_keyboard && v->keyboard && v->active && !v->focus_lost) {
+    if (!v->game->paused && v->grid_keyboard && v->keyboard && v->active && !v->focus_lost) {
         im_rect r = grid_focus(v, v->game->board.selected);
         int pad = pixel(DIP(3), v->scale);
         if (r.left >= pad && r.top >= pad && r.right + pad <= dest->width && r.bottom + pad <= dest->height) {

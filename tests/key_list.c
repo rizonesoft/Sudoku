@@ -85,6 +85,8 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
     bool ok = true;
     if (at == BUTTON)
         v.focus = NEW_GAME, v.keyboard = true;
+    else if (at == PAUSED)
+        v.focus = RESUME; // as the program does it
     else if (at == HELD)
         contact(IM_POINTER_KIND_MOUSE, button(DIGIT_1), true, false);
     else if (at == LOCKED)
@@ -94,8 +96,9 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
     else if (at == MENU || at == MORE_MENU || at == CALENDAR)
         ok = menu_open(&v, at == MORE_MENU ? MORE : DIFFICULTY, false, true);
     else if (at == QUESTION)
-        ok = question_open(&v, START_AGAIN, "Start this puzzle again?",
-                           "This clears your entries, notes and time.");
+        ok = question_show(&v, &(Ask){.title = "Start this puzzle again?",
+                                      .text = "This clears your entries, notes and time.",
+                                      .yes = "Start"});
     if (ok && at == MORE_MENU)
         menu_focus(&v, 2); // the third, so that the first, the last and both beside it are others
     if (ok && (at == MENU || at == CALENDAR)) {
@@ -119,11 +122,12 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
 static const char *command(Command c) {
     static char digit[] = "enter 1";
     static const char *const words[] = {
-        [DIFFICULTY] = "levels",     [PAUSE] = "pause",     [NEW_GAME] = "new",      [MORE] = "more",
-        [TOOL_UNDO] = "undo",        [TOOL_REDO] = "redo",  [TOOL_ERASE] = "erase",  [TOOL_NOTES] = "notes",
-        [TOOL_CHECK] = "check",      [TOOL_HINT] = "hint",  [LOCK_CELL] = "place",   [CELL] = "choose",
-        [COLOUR_CELL] = "colour",    [PICK_LEVEL] = "pick", [PICK_DAY] = "pick day", [START_AGAIN] = "start",
-        [QUESTION_CLOSED] = "cancel"};
+        [DIFFICULTY] = "levels",  [PAUSE] = "pause",        [NEW_GAME] = "new",
+        [MORE] = "more",          [TOOL_UNDO] = "undo",     [TOOL_REDO] = "redo",
+        [TOOL_ERASE] = "erase",   [TOOL_NOTES] = "notes",   [TOOL_CHECK] = "check",
+        [TOOL_HINT] = "hint",     [LOCK_CELL] = "place",    [CELL] = "choose",
+        [COLOUR_CELL] = "colour", [PICK_LEVEL] = "pick",    [PICK_DAY] = "pick day",
+        [START_AGAIN] = "again",  [QUESTION_YES] = "start", [QUESTION_CLOSED] = "cancel"};
     if (c >= DIGIT_1 && c <= DIGIT_9) {
         digit[6] = '1' + c - DIGIT_1;
         return digit;
@@ -145,7 +149,7 @@ static const char *step(int from, int to, int down) {
 /* What became of the page, or NULL. */
 static const char *effect(Command c, bool key) {
     static char lock[] = "lock 1";
-    if (c == PAUSE && game.paused)
+    if (c == RESUME)
         return "resume";
     if (c && c == was.focus && key)
         return "press";
@@ -209,7 +213,7 @@ static const char *effect(Command c, bool key) {
     if (was.pressed && !v.pressed && key)
         return "let go";
     if (v.focus != was.focus && key)
-        return game.paused ? "only control" : v.focus == was.focus + 1 ? "next control" : "control before";
+        return v.focus == was.focus + 1 ? "next control" : "control before";
     return NULL;
 }
 static bool line(Place at, const char *key, const char *what) {

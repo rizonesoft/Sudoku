@@ -683,8 +683,84 @@ static bool ask(void) { // through the menu, as a person does, with the key stil
         return false;
     window_event(&v, &(im_event){.kind = IM_KEY_DOWN, .key = 13}, &c);
     window_event(&v, &(im_event){.kind = IM_KEY_UP, .key = 13}, &c);
-    return c == START_AGAIN && question_open(&v, START_AGAIN, "Start this puzzle again?",
-                                             "This clears your entries, notes and time.");
+    return c == START_AGAIN && question_show(&v, &(Ask){.title = "Start this puzzle again?",
+                                                        .text = "This clears your entries, notes and time.",
+                                                        .yes = "Start"});
+}
+static bool faces_shown(void) {
+    Ask ask = {.title = "a", .text = "b", .yes = "Start"};
+    // While a puzzle is made only Cancel is there, and a key that began before does nothing.
+    Command c;
+    if (!question_show(&v, &ask) || v.question.warning || question_frame(&v))
+        return false;
+    window_event(&v, &(im_event){.kind = IM_KEY_DOWN, .key = ' '}, &c);
+    ask = (Ask){.title = "a", .text = "b", .moving = true};
+    if (c || !question_show(&v, &ask) || question_frame(&v) != 16 || next_frame(&v) != 16)
+        return false;
+    window_event(&v, &(im_event){.kind = IM_KEY_UP, .key = ' '}, &c);
+    v.reduced = true;
+    if (c || !question_shown(&v) || question_frame(&v) != 100 || key(9) || key(13) != QUESTION_CLOSED)
+        return false;
+    v.reduced = false;
+    ask = (Ask){.title = "a", .warning = "b", .yes = "Try again"};
+    // Each face has all its text and its buttons in the window, at every scale and text size of Windows.
+    static uint32_t pixels[1350 * 1968];
+    static const Ask faces[] = {
+        {"Start a new puzzle?", "This replaces your current puzzle and its time.", NULL, "Start", false},
+        {"Start a new puzzle?", "Making the puzzle of the day…", NULL, NULL, true},
+        {"Start a new puzzle?", NULL, "Windows gave no date for this puzzle. Try again.", "Try again",
+         false}};
+    static const int scales[] = {IM_ONE, IM_ONE * 3 / 2, IM_ONE * 3};
+    static const unsigned sizes[] = {100, 225};
+    for (int n = 0; n < 18; n++) {
+        im_appearance system;
+        Style style;
+        im_appearance_defaults(&system);
+        if (n % 2)
+            system.palette.theme = IM_CONTRAST;
+        appearance(&style, &system, FOLLOW_WINDOWS);
+        int scale = scales[n / 6];
+        im_surface s = {
+            .pixels = pixels, .width = scaled(450, scale), .height = scaled(656, scale), .scale = scale};
+        s.stride = s.width;
+        v.text_scale = sizes[n % 6 / 3];
+        if (!question_show(&v, &faces[n % 3]) || !render(&v, &s, &style, true, false))
+            return false;
+        Element parts[QUESTION_NODES];
+        int count = question_elements(&v, parts), buttons = 0;
+        im_rect d = parts[1].box, end = {0};
+        if (d.left < DIP(12) || d.right > DIP(438) || d.top < DIP(32) || d.bottom > DIP(656))
+            return false;
+        for (int i = 3; i < count; i++) {
+            im_rect r = parts[i].box;
+            if (r.left < d.left + DIP(24) || r.right > d.right - DIP(24) ||
+                (r.top < end.bottom - DIP(1) && parts[i].fill != CYAN) || r.bottom > d.bottom - DIP(24))
+                return false;
+            if (!parts[i].button) {
+                end = parts[i].size || parts[i].fill == LINE ? r : end;
+                continue;
+            }
+            im_fixed w = 0;
+            for (const char *p = parts[i].name; *p; p += utf8_length(p))
+                w += text_step(&v.fonts.face[parts[i].face], p, DIP(14) * (int)v.text_scale / 100, false);
+            if (w + DIP(8) > r.right - r.left || (int64_t)DIP(20) * v.text_scale / 100 > r.bottom - r.top)
+                return false;
+            buttons++;
+        }
+        if (buttons != (faces[n % 3].yes ? 2 : 1))
+            return false;
+        question_close(&v);
+    }
+    if (!reset())
+        return false;
+    v.scale = IM_ONE;
+    // What was agreed to and failed begins on Try again, and every question that has not been answered on
+    // Cancel.
+    if (!question_show(&v, &ask) || v.question.dialog.focus != IM_DIALOG_PRIMARY ||
+        !question_show(&v, &faces[0]) || v.question.dialog.focus != IM_DIALOG_CLOSE)
+        return false;
+    return question_show(&v, &ask) && !question_frame(&v) && key(' ') == QUESTION_YES && !key(9) &&
+           key(' ') == QUESTION_CLOSED && !question_shown(&v);
 }
 static bool question(void) {
     static uint32_t frame[450 * 656];
@@ -694,17 +770,19 @@ static bool question(void) {
     appearance(&style, &system, USE_DARK);
     im_surface s = {.pixels = frame, .stride = 450, .width = 450, .height = 656, .scale = IM_ONE};
     Command c;
-    if (!reset() || !question_open(&v, START_AGAIN, "Start this puzzle again?",
-                                   "This clears your entries, notes and time."))
+    Ask ask_again = {.title = "Start this puzzle again?",
+                     .text = "This clears your entries, notes and time.",
+                     .yes = "Start"};
+    if (!reset() || !question_show(&v, &ask_again))
         return false;
     // Without a drawing nothing has a place yet; the keys work. No key reaches the page or a menu.
-    if (key('5') || key('P') || key(ALT) || !question_shown(&v) || key(9) || key(13) != START_AGAIN ||
+    if (key('5') || key('P') || key(ALT) || !question_shown(&v) || key(9) || key(13) != QUESTION_YES ||
         !question_shown(&v))
         return false;
     question_warn(&v, "This could not be saved. Try again.");
     if (key(9) || key(SHUT) != QUESTION_CLOSED || question_shown(&v))
         return false;
-    if (!question_open(&v, START_AGAIN, "a", "b") || v.question.warning || key(SHUT) != QUESTION_CLOSED)
+    if (!question_show(&v, &ask_again) || v.question.warning || key(SHUT) != QUESTION_CLOSED)
         return false;
     // It begins on Cancel, so Enter and Space lose nothing. Tab goes round the two, both ways.
     for (int k = 0; k < 2; k++) {
@@ -734,12 +812,12 @@ static bool question(void) {
         window_event(&v, &(im_event){.kind = IM_KEY_DOWN, .key = k ? 32 : 13}, &c);
         Command up;
         window_event(&v, &(im_event){.kind = IM_KEY_UP, .key = k ? 32 : 13}, &up);
-        if ((c == START_AGAIN) + (up == START_AGAIN) != 1)
+        if ((c == QUESTION_YES) + (up == QUESTION_YES) != 1)
             return false;
         question_warn(&v, "This could not be saved. Try again.");
         window_event(&v, &(im_event){.kind = IM_KEY_DOWN, .key = k ? 32 : 13, .key_repeat = true}, &c);
         window_event(&v, &(im_event){.kind = IM_KEY_UP, .key = k ? 32 : 13}, &up);
-        if (c || up || !question_shown(&v) || key(k ? 32 : 13) != START_AGAIN)
+        if (c || up || !question_shown(&v) || key(k ? 32 : 13) != QUESTION_YES)
             return false;
         question_close(&v);
         if (!focused(MORE, true))
@@ -770,7 +848,7 @@ static bool question(void) {
         window_event(&v, &e, &c);
         e = contact(device, r.left + DIP(20), r.top - DIP(30), false);
         window_event(&v, &e, &c);
-        if (c || press(device, r) != START_AGAIN || press(device, r) != START_AGAIN ||
+        if (c || press(device, r) != QUESTION_YES || press(device, r) != QUESTION_YES ||
             press(device, no) != QUESTION_CLOSED || !focused(MORE, false))
             return false;
         // Reached by Alt from the grid, the focus is there again, and its ring only after a key.
@@ -779,13 +857,13 @@ static bool question(void) {
             v.keyboard = v.grid_keyboard = false;
             alt();
             if (key(RIGHT) || key(DOWN) || key(DOWN) || key(DOWN) || key(13) != START_AGAIN ||
-                !question_open(&v, START_AGAIN, "a", "b") || !render(&v, &s, &style, true, false) ||
+                !question_show(&v, &ask_again) || !render(&v, &s, &style, true, false) ||
                 (keyed ? key(SHUT) : press(device, answer_box(IM_DIALOG_CLOSE))) != QUESTION_CLOSED ||
                 !focused(NONE, keyed))
                 return false;
         }
     }
-    return true;
+    return faces_shown();
 }
 
 /* What is under a press is what it was for: another day in its place sends nothing. */
@@ -1047,8 +1125,9 @@ static bool question_fits(void) {
             return false;
         v.text_scale = 225;
         v.client_width = v.client_height = DIP(320);
-        if (!question_open(&v, START_AGAIN, "Start this puzzle again?",
-                           "This clears your entries, notes and time."))
+        if (!question_show(&v, &(Ask){.title = "Start this puzzle again?",
+                                      .text = "This clears your entries, notes and time.",
+                                      .yes = "Start"}))
             return false;
         if (!render(&v, &s, &style, true, false))
             return false;
@@ -1088,7 +1167,7 @@ static bool question_fits(void) {
         for (int y = no.top / IM_ONE; way < 2 && y < no.bottom / IM_ONE; y++) // a key brings the ring
             if (memcmp(first + y * 320, frame + y * 320, 320 * 4))
                 return false;
-        if (press(way ? 1 : 0, still) != START_AGAIN || key(0x24) || !render(&v, &s, &style, true, false) ||
+        if (press(way ? 1 : 0, still) != QUESTION_YES || key(0x24) || !render(&v, &s, &style, true, false) ||
             memcmp(first + 40 * 320, frame + 40 * 320, 320 * 100 * 4))
             return false;
         // A start that failed says so in sight.
@@ -1230,9 +1309,10 @@ static bool failures(void) {
     for (int part = 0; part < 4 && ok; part++) {
         ok = reset() && render(&v, &page, &style, true, false);
         v.scale = s.scale;
-        ok = ok && (part == 3 ? question_open(&v, START_AGAIN, "Start this puzzle again?", "This clears it.")
-                    : part == 2 ? (menu_open(&v, DIFFICULTY, false, true) && calendar_open(&v))
-                                : menu_open(&v, part ? MORE : DIFFICULTY, false, true));
+        ok = ok &&
+             (part == 3 ? question_show(&v, &(Ask){.title = "a", .text = "b", .warning = "c", .moving = true})
+              : part == 2 ? (menu_open(&v, DIFFICULTY, false, true) && calendar_open(&v))
+                          : menu_open(&v, part ? MORE : DIFFICULTY, false, true));
         v.allocator.alloc = sparing;
         v.allocator.realloc = sparing_more;
         left = -1;

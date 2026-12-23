@@ -22,6 +22,8 @@ bool key_available(const View *v, Command c) {
         return true;
     if (c == COLOUR_CELL)
         return !v->entering;
+    if (c == RESUME)
+        return g->paused;
     if (c >= SAY_CLOSE)
         return message_has(v, c);
     if (p->solved)
@@ -35,7 +37,10 @@ bool key_available(const View *v, Command c) {
     return !v->entering;
 }
 
-bool key_enabled(const View *v, Command c) { return !v->game->paused && key_available(v, c); }
+/* A pause leaves Resume and nothing else. */
+bool key_enabled(const View *v, Command c) {
+    return (c == RESUME || !v->game->paused) && key_available(v, c);
+}
 
 Element *element(View *v, int index) {
     return index < v->count ? &v->nodes[index] : &v->keys[index - v->count];

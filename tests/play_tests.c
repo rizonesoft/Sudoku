@@ -175,7 +175,7 @@ static bool reserved(void) {
 /* In a pause Tab stays on the one button that goes on, and no other takes a press. */
 static bool stands(void) {
     for (int n = 0; n < 20; n++)
-        if (down(9, n % 2 ? IM_MOD_SHIFT : 0, false) || v.focus != PAUSE)
+        if (down(9, n % 2 ? IM_MOD_SHIFT : 0, false) || v.focus != RESUME)
             return false;
     static const Command dead[] = {DIFFICULTY, NEW_GAME, MORE};
     for (unsigned i = 0; i < sizeof dead / sizeof dead[0]; i++) {
@@ -220,7 +220,8 @@ int play_tests(void) {
         if (down(silent[i], 0, false))
             return 134;
     v.lock = 3;
-    if (down('Z', IM_MOD_CTRL, false) || down('P', 0, false) != PAUSE || down(27, 0, false) != PAUSE ||
+    if (down('Z', IM_MOD_CTRL, false) || down('P', 0, false) != RESUME || down(27, 0, false) != RESUME ||
+        down('P', IM_MOD_SHIFT, false) != RESUME ||
         down(27, 0, true) || v.lock != 3)
         return 135;
     // The Escape that ended the pause is still held.

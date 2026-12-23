@@ -34,7 +34,7 @@ static im_result quarantine(const char *path) {
     return IM_EXISTS;
 }
 
-static im_result inspect(const char *path, Save *disk, Save *scratch, StoreStatus *status) {
+static im_result inspect(const char *path, Proof proofs[2], Save *disk, Save *scratch, StoreStatus *status) {
     // Check the version before applying this version's size bound.
     im_file_reader *reader = NULL;
     im_result result = im_file_reader_open(path, &reader);
@@ -64,18 +64,15 @@ static im_result inspect(const char *path, Save *disk, Save *scratch, StoreStatu
     }
     if (result != IM_OK)
         return result;
-    *status = store_decode((const uint8_t *)data, length, disk, scratch);
+    *status = store_decode((const uint8_t *)data, length, proofs, disk, scratch);
     im_free(data);
     return IM_OK;
 }
 
-static bool fresh(Save *s, uint32_t seed) {
-    Puzzle p;
-    if (make(seed, EASY, DEFAULT_WORK, &p) != MAKE_OK || game_init(&s->game, p.grid) != SOLVE_UNIQUE)
+static bool fresh(Save *s, uint32_t seed, Proof *proof) {
+    Daily d = {0};
+    if (make(seed, EASY, DEFAULT_WORK, &d.puzzle) != MAKE_OK || !store_begin(s, GENERATED, &d, proof))
         return false;
-    s->origin = GENERATED;
-    s->level = p.level;
-    s->seed = p.seed;
     s->prefs = (Preferences){.clashes = 1, .same = 1, .peers = 1, .remaining = 1, .timer = 1};
     return true;
 }
@@ -87,7 +84,7 @@ static SaveResult transaction(SaveFile *f, im_file_lock *lock, uint32_t seed, Sa
     if (f->error != IM_OK)
         return SAVE_RETRY;
     StoreStatus status = STORE_INVALID;
-    f->error = inspect(path, disk, scratch, &status);
+    f->error = inspect(path, f->proofs, disk, scratch, &status);
     bool missing = f->error == IM_MISSING;
     if (!missing && f->error != IM_OK)
         return SAVE_RETRY;
@@ -106,10 +103,12 @@ static SaveResult transaction(SaveFile *f, im_file_lock *lock, uint32_t seed, Sa
     if (!f->ready) {
         if (missing || damaged) {
             memset(disk, 0, sizeof *disk);
-            if (!fresh(disk, seed))
+            if (!fresh(disk, seed, &f->proofs[0]))
                 return SAVE_BAD_STATE;
         }
         f->current = *disk;
+        if (!missing && !damaged)
+            f->proofs[0] = f->proofs[1];
         f->ready = true;
         f->dirty = missing || damaged;
         return damaged ? SAVE_QUARANTINED : missing ? SAVE_NEW : SAVE_RESTORED;
@@ -127,8 +126,7 @@ static SaveResult transaction(SaveFile *f, im_file_lock *lock, uint32_t seed, Sa
         return SAVE_RETRY;
     }
     size_t length;
-    const Save *verified = status == STORE_OK ? disk : NULL;
-    if (store_encode_replacing(&f->current, verified, bytes, SAVE_MAX, &length) != STORE_OK) {
+    if (store_encode_proved(&f->current, &f->proofs[0], bytes, SAVE_MAX, &length) != STORE_OK) {
         f->error = IM_INVALID;
         im_free(bytes);
         return SAVE_BAD_STATE;
@@ -181,16 +179,9 @@ SaveResult save_publish(SaveFile *f) {
     }
     return run(f, 0);
 }
-SaveResult save_restart(SaveFile *f) {
-    if (!f || !f->ready)
-        return SAVE_BAD_STATE;
-    SaveFile *next = im_alloc(sizeof *next);
-    if (!next) {
-        f->error = IM_NO_MEMORY;
-        return SAVE_RETRY;
-    }
-    *next = *f;
-    SaveResult result = store_restart(&next->current, 1) ? save_publish(next) : SAVE_BAD_STATE;
+/* The new session takes the place of the old one when the file has it, and not before. */
+static SaveResult succeed(SaveFile *f, SaveFile *next, bool made) {
+    SaveResult result = made ? save_publish(next) : SAVE_BAD_STATE;
     if (result == SAVE_WRITTEN || result == SAVE_QUARANTINED)
         *f = *next;
     else {
@@ -199,6 +190,29 @@ SaveResult save_restart(SaveFile *f) {
     }
     im_free(next);
     return result;
+}
+static SaveFile *successor(SaveFile *f) {
+    SaveFile *next = im_alloc(sizeof *next);
+    if (next)
+        *next = *f;
+    else
+        f->error = IM_NO_MEMORY;
+    return next;
+}
+SaveResult save_restart(SaveFile *f) {
+    if (!f || !f->ready)
+        return SAVE_BAD_STATE;
+    SaveFile *next = successor(f);
+    return next ? succeed(f, next, store_restart(&next->current, 1)) : SAVE_RETRY;
+}
+SaveResult save_replace(SaveFile *f, Origin origin, const Daily *made) {
+    if (!f || !f->ready)
+        return SAVE_BAD_STATE;
+    SaveFile *next = successor(f);
+    if (!next)
+        return SAVE_RETRY;
+    next->proofs[1] = next->proofs[0]; // the file still holds the old puzzle
+    return succeed(f, next, store_begin(&next->current, origin, made, &next->proofs[0]));
 }
 bool save_take_notice(SaveFile *f) {
     if (!f || !f->notices)
@@ -214,7 +228,7 @@ static Save *begin_edit(SaveFile *file) {
     return &file->trial;
 }
 static Credit commit_edit(SaveFile *file, Save *next, Date today) {
-    Credit credit = store_credit(next, today);
+    Credit credit = store_credit(next, &file->proofs[0], today);
     if (credit < NO_CREDIT) {
         file->error = IM_INVALID;
         return credit;

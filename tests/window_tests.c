@@ -205,15 +205,15 @@ static bool traversal(void) {
         v.entering = state == 1;
         game.board.solved = state == 2;
         game.paused = state == 3;
-        Command expected[20] = {game.paused ? PAUSE : DIFFICULTY}; // in a pause it is all there is
+        Command expected[20] = {game.paused ? RESUME : DIFFICULTY};
         int n = 1;
-        if (!game.board.solved && !v.entering && !game.paused)
+        if (game.paused) // it is all there is
+            goto walk;
+        if (!game.board.solved && !v.entering)
             expected[n++] = PAUSE;
-        if (!game.paused) {
-            expected[n++] = NEW_GAME;
-            expected[n++] = MORE;
-        }
-        if (!game.board.solved && !game.paused) {
+        expected[n++] = NEW_GAME;
+        expected[n++] = MORE;
+        if (!game.board.solved) {
             if (!v.entering) {
                 expected[n++] = TOOL_NOTES;
                 expected[n++] = TOOL_CHECK;
@@ -222,6 +222,7 @@ static bool traversal(void) {
             for (int i = 0; i < 9; i++)
                 expected[n++] = DIGIT_1 + i;
         }
+    walk:
         for (int reverse = 0; reverse <= 1; ++reverse) {
             v.focus = NONE;
             for (int i = 0; i <= n; ++i) {

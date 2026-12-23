@@ -39,7 +39,9 @@ typedef enum {
     PICK_HELP,
     PICK_SETTINGS,
     MENU_FAILED,
-    QUESTION_CLOSED
+    QUESTION_YES,
+    QUESTION_CLOSED,
+    RESUME
 } Command;
 typedef struct {
     const char *name;
@@ -72,7 +74,8 @@ typedef struct View {
     char said[HINT_TEXT + 1], strong[40]; /* the message, and its strong part */
     char place[32], left[24], clock[24];
     im_rect grid, tools, digits, notice;
-    Element nodes[19], keys[39];
+    char hidden[56]; /* what stands over the grid during a pause */
+    Element nodes[22], keys[39];
     int key_count;
     char digits_text[9][2], remaining[9][7];
     bool hide_counts, double_click, held;
@@ -97,6 +100,7 @@ typedef struct View {
     bool native_unknown;                /* Windows gave no measurement on the last paint */
     uint32_t now_ms;
     unsigned text_scale;
+    bool reduced; /* Windows asks for little motion */
     im_tooltip_service tips;
     im_tooltip tip;
     Command tip_owner;
@@ -192,11 +196,11 @@ void calendar_refresh(View *v);
 Command calendar_pointer(View *v, const im_event *e, const im_input_event *in);
 Command calendar_keys(View *v, const im_input_event *in);
 bool calendar_draw(View *v, im_surface *s, const Style *style);
-/* A question with Start, which sends its command and leaves it open, and Cancel, which sends QUESTION_CLOSED.
- */
-bool question_open(View *v, Command sends, const char *title, const char *text);
+/* Ask, or change what is asked. The answer is QUESTION_YES, which leaves it open, or QUESTION_CLOSED. */
+bool question_show(View *v, const Ask *ask);
 void question_warn(View *v, const char *warning);
 void question_close(View *v);
+uint32_t question_frame(const View *v);
 bool question_shown(const View *v);
 bool question_event(View *v, const im_event *e, Command *out);
 int question_elements(const View *v, Element *out);

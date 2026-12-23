@@ -101,6 +101,19 @@ def verified(root=ROOT):
     }
 
 
+def built(root=ROOT):
+    """Those and the section that is in review: all its steps are ticked, and its stamp is still to come.
+    The program and its guide change together; the table of the README waits for the stamp."""
+    text = (root / "todo/01-sudoku/TODO-01-sudoku.md").read_text(encoding="utf-8")
+    parts = re.split(r"^## (\d+)\. .*\n", text, flags=re.MULTILINE)[1:]
+    found = set()
+    for number, body in zip(parts[::2], parts[1::2], strict=True):
+        steps = re.findall(r"^- \[(.)\] (?!Commit:)", body, re.MULTILINE)
+        if steps and set(steps) == {"x"}:
+            found.add(int(number))
+    return found | verified(root)
+
+
 def table(done):
     rows = ["| What | State |", "| ---- | ----- |"]
     for what, sections in FEATURES:

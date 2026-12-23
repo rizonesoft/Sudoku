@@ -33,21 +33,33 @@ uint32_t daily_count(Streak s, Date today) {
     return valid(s) && day && day <= s.last + 1 ? s.count : 0;
 }
 
-Credit daily_finish(const Daily *daily, const Game *game, Date today, Streak *s) {
+Credit daily_credit(const Daily *daily, Date today, Streak *s) {
     uint32_t day = ordinal(today);
-    if (!s || !valid(*s) || !daily || !game)
+    if (!s || !valid(*s) || !daily)
         return CREDIT_INVALID;
     if (!day)
         return CREDIT_NO_DATE;
     uint32_t selected = ordinal(daily->selected), opened = ordinal(daily->opened);
     if (!selected || selected > opened)
         return CREDIT_INVALID;
-    if (selected != opened || selected != day || day <= s->last || !game->board.solved)
+    if (selected != opened || selected != day || day <= s->last)
         return NO_CREDIT;
+    s->count = day == s->last + 1 ? s->count + 1 : 1;
+    s->last = day;
+    return CREDITED;
+}
+
+Credit daily_finish(const Daily *daily, const Game *game, Date today, Streak *s) {
+    if (!game || !s)
+        return CREDIT_INVALID;
+    Streak next = *s;
+    Credit credit = daily_credit(daily, today, &next);
+    if (credit != CREDITED || !game->board.solved)
+        return credit == CREDITED ? NO_CREDIT : credit;
     /* Verify restored identity and the actual completion, even after a restart. */
     Daily expected;
-    if (daily_make(today, today, DEFAULT_WORK.attempts, &expected) != MAKE_OK || daily->puzzle.seed != day ||
-        daily->puzzle.level != expected.puzzle.level)
+    if (daily_make(today, today, DEFAULT_WORK.attempts, &expected) != MAKE_OK ||
+        daily->puzzle.seed != ordinal(today) || daily->puzzle.level != expected.puzzle.level)
         return CREDIT_INVALID;
     SolveResult r;
     solve(expected.puzzle.grid, SOLVE_BUDGET, &r);
@@ -58,7 +70,6 @@ Credit daily_finish(const Daily *daily, const Game *game, Date today, Streak *s)
             game->board.grid[i] != r.solution[i])
             return CREDIT_INVALID;
     }
-    s->count = day == s->last + 1 ? s->count + 1 : 1;
-    s->last = day;
+    *s = next;
     return CREDITED;
 }

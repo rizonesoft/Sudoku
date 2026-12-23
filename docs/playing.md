@@ -62,10 +62,26 @@ Check says how many digits are wrong and where the first one is, or that everyth
 
 The level above the grid opens the first menu, and More, at the right, opens the second. Fill in all notes, Colour this square and Start this puzzle again work.
 
-The five levels, the puzzle of the day with its calendar, a puzzle of your own, Statistics, How to play and Settings are in the menus too, and lead to nothing yet.
+A puzzle of your own, Statistics, How to play and Settings are in the menus too, and lead to nothing yet.
+
+## How do you get another puzzle?
+<!-- D01 T01 §3, §4, §17, §18 -->
+
+New puzzle gives you one of the level that you are playing. To play another level, open the menu above the grid and choose it: Easy, Medium, Hard, Expert or Master.
+
+The puzzle of the day is the same for everybody who plays on that date. Its date opens a calendar, where you can choose any earlier day.
+
+When you have begun a puzzle, Sudoku asks first, because the new one takes its place and its time. Cancel keeps everything as it is. A hard puzzle can take a moment to make, and you can cancel that too: the old one is still there.
+
+## What does Pause do?
+<!-- D01 T01 §16, §18 -->
+
+Pause stops the clock and hides the grid, so nobody can think ahead while the time stands still. Resume brings the same grid back, with its notes, its steps and the hint that was open.
+
+Sudoku also pauses when you minimise the window, when Windows is locked and when the computer sleeps. It waits for you to press Resume.
 
 ## Which keys are there?
-<!-- D01 T01 §15, §16, §17 -->
+<!-- D01 T01 §15, §16, §17, §18 -->
 
 Shift changes nothing for a key unless a table names it. A tool that is off, such as Undo before the first move, does nothing by key either.
 
@@ -121,9 +137,7 @@ Shift with the same digit unlocks it too.
 
 | Key | What it does |
 | --- | ------------ |
-| P, Escape | Goes on |
-| Tab, Shift+Tab | To the pause button, which goes on |
-| Alt | To the two menus |
+| P, Escape, Enter, Space | Goes on |
 
 ### After Alt
 <!-- keys: alt -->

@@ -35,16 +35,21 @@ typedef struct Calendar {
     im_pointer_device device;
     im_rect box;
 } Calendar;
+/* What a question says. Without `yes` it has only Cancel. A moving bar tells that something is made. */
+typedef struct {
+    const char *title, *text, *warning, *yes;
+    bool moving;
+} Ask;
 typedef struct Question {
     im_dialog_window window;
     im_content_dialog dialog;
-    const char *title, *text, *warning;
-    int sends;        /* the command of Start */
+    const char *title, *text, *warning, *yes;
     im_rect texts[3]; /* the title, the text and the warning, in the dialog before it is scrolled */
-    bool open, yes, arranged, keyboard;
+    uint32_t since;   /* when it opened */
+    bool open, answered, moving, arranged, keyboard;
     bool touched; /* a press began on it */
 } Question;
-enum { QUESTION_NODES = 8 };
+enum { QUESTION_NODES = 10 };
 Date civil(uint32_t ordinal_day);
 Date calendar_day(const Calendar *c, int square);
 void calendar_name(Date d, char out[32]);

@@ -1,5 +1,4 @@
-#include "window.h"
-#include "store_file.h"
+#include "flow.h"
 #include <impossible/appearance.h>
 #include <impossible/text.h>
 #include <impossible/thread.h>
@@ -8,6 +7,7 @@ static SaveFile file;
 static View view;
 static bool failed, icon_ready;
 static uint64_t now(void) { return im_clock_monotonic_ns() / 1000000; }
+static Flow flow = {.view = &view, .file = &file, .now = now};
 /* Publish while the session still owns its window. A failed close can be retried. */
 static bool request_close(im_window *win) {
     (void)win;
@@ -48,6 +48,11 @@ static void paint(im_window *win, im_canvas *canvas) {
                           .scale = (im_fixed)(canvas->scale * IM_ONE)};
     Game *game = view.game;
     uint64_t time = now();
+    view.reduced = system.reduced_animation;
+    if (!flow_tick(&flow)) {
+        display_failure(win);
+        return;
+    }
     game_tick(game, time);
     view.now_ms = (uint32_t)time;
     im_caption_metrics native;
@@ -64,7 +69,9 @@ static void paint(im_window *win, im_canvas *canvas) {
     if (!render(&view, &surface, &style, im_window_is_active(win), win->backdrop_active) ||
         ((delay = next_frame(&view)) && !im_window_request_frame(win, delay))) {
         display_failure(win);
+        return;
     }
+    flow_idle(&flow);
 }
 static void tick(im_window *win) {
     if (!im_window_invalidate(win, 0, 0, win->last_width, win->last_height)) {
@@ -84,10 +91,6 @@ static Date credit_date(void) {
     return due && today(&day) ? day : (Date){0};
 }
 
-static uint64_t best(void) {
-    const Statistics *s = &file.current.stats[view.level < 0 ? 0 : view.level];
-    return view.level < 0 || !s->solved ? NO_BEST : s->best_ms;
-}
 
 static void ask(void) {
     message_clear(&view);
@@ -118,15 +121,14 @@ static void hint_step(void) {
         if (done == HINT_APPLIED && stage == HINT_PLACE)
             view.notes = false;
         message_hint(&view, done);
-        view.best_ms = best();
+        view.best_ms = flow_best(&flow);
         message_result(&view);
     }
 }
 
 /* The puzzle that was kept, with what is said of a finished one. */
 static void begin(void) {
-    view.level = file.current.origin == OWN_PUZZLE ? -1 : file.current.level;
-    view.best_ms = best();
+    flow_identity(&flow);
     message_result(&view);
     layout(&view);
 }
@@ -172,47 +174,23 @@ static void key_action(Command command) {
             message_clear(&view);
         if (view.move == FULL_WRONG)
             view.check = game_check(g);
-        view.best_ms = best();
+        view.best_ms = flow_best(&flow);
         message_move(&view);
     } else if (command == SAY_CLOSE)
         message_clear(&view);
     layout(&view);
 }
 
-/* What the menus send. The levels, the day and the dialogs are received and do nothing yet. */
+/* What the menus, the row and the questions send. */
 static void menu_action(im_window *win, Command command) {
-    static bool running; // the clock went on before the question
-    Game *g = view.game;
-    view.feedback = command;
-    if (command == MENU_FAILED)
-        display_failure(win);
-    else if (command == FILL_CELLS) {
+    if (command == FILL_CELLS) {
+        view.feedback = command;
         view.move = save_edit(&file, FILL, 0, now(), credit_date());
         if (view.move != UNCHANGED)
             message_clear(&view);
         message_move(&view);
-    } else if (command == START_AGAIN && !question_shown(&view)) {
-        game_tick(g, now());
-        running = g->started;
-        g->started = 0;
-        if (!question_open(&view, START_AGAIN, "Start this puzzle again?",
-                           "This clears your entries, notes and time."))
-            display_failure(win);
-    } else if (command == START_AGAIN) {
-        SaveResult result = save_restart(&file);
-        if (result != SAVE_WRITTEN && result != SAVE_QUARANTINED)
-            question_warn(&view, "This could not be saved. Try again.");
-        else {
-            running = false;
-            question_close(&view);
-            message_clear(&view);
-            view.lock = 0;
-            view.notes = false;
-        }
-    } else if (command == QUESTION_CLOSED) {
-        g->started = running;
-        g->last = now();
-    }
+    } else if (command == MENU_FAILED || !flow_command(&flow, command))
+        display_failure(win);
     layout(&view);
 }
 
@@ -252,6 +230,8 @@ static bool event(im_window *win, const im_event *e) {
     view.now_ms = (uint32_t)now();
     int open_hover = shown_hover();
     Command command;
+    flow_tick(&flow); // before what comes after a sleep
+    flow_event(&flow, e);
     if (!window_event(&view, e, &command))
         return false;
     if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE)
@@ -265,9 +245,7 @@ static bool event(im_window *win, const im_event *e) {
         command = NEW_GAME;
     if (command == SAY_STATISTICS)
         command = PICK_STATISTICS;
-    if (command == PAUSE)
-        game_pause(view.game, !view.game->paused, now());
-    else if (command >= PICK_LEVEL || command == NEW_GAME)
+    if (command >= PICK_LEVEL || command == PAUSE || command == NEW_GAME)
         menu_action(win, command);
     else if (command >= TOOL_UNDO)
         key_action(command);
@@ -311,12 +289,7 @@ int im_main(void) {
     save_startup(&file, (uint32_t)now());
     if (!file.ready || !view_init(&view, &file.current.game))
         return 1;
-    view.title = file.current.origin == DAILY_PUZZLE ? LEVELS
-                 : file.current.origin == OWN_PUZZLE ? LEVELS + 1
-                                                     : file.current.level;
     view.menus.today = today;
-    if (file.current.origin == DAILY_PUZZLE)
-        view.day = file.current.selected;
     begin();
     view.peers = file.current.prefs.peers;
     view.same = file.current.prefs.same;
