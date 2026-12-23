@@ -1,6 +1,6 @@
 # Identity
 
-The program's icon, copied from Impossible Brand (`sudoku.png`). Change it there, never here; the desktop shortcuts are made from these copies.
+The program's icon, copied from [Impossible Icons](https://github.com/rizonesoft/ImpossibleIcons): `icon-256.png` is its `icons/color/256/sudoku.png`, and `icon-64.png` its `icons/color/64/sudoku.png`. Change it there, never here; the desktop shortcuts are made from these copies.
 
 ## Banners
 

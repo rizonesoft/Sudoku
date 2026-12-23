@@ -94,4 +94,4 @@ python3 ../SDK/tools/app_build.py .
 
 ## License
 
-GPL-3.0-only. See [LICENSE](LICENSE). The names and icons of the Impossible family are [Impossible Brand's](identity/README.md).
+GPL-3.0-only. See [LICENSE](LICENSE). The names and icons of the Impossible family belong to [Impossible Brand and Impossible Icons](identity/README.md).

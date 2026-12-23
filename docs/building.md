@@ -45,7 +45,7 @@ The tests open their windows on a private desktop of the SDK, so nothing comes u
 | `tests/` | The tests of both, run by `python3 -m unittest` |
 | `tools/` | Checks and generators |
 | `design/` | The working design and [its contract](../design/SPEC.md) |
-| `identity/` | Name and icons, from Impossible Brand |
+| `identity/` | Name and banners from Impossible Brand, icons from Impossible Icons |
 | `todo/` | The roadmap |
 
 ## How is the window held against the design?

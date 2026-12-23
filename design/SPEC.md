@@ -72,7 +72,7 @@ The theme follows Windows until the person chooses one. In a Windows contrast th
 ## Type and symbols
 
 - Selenium UI in Light, Regular, Semibold and Bold, embedded from Impossible Fonts. Body is 14/20, small 12/16, the first row's heading 18/24 Semibold, a dialog's heading 20/28 Semibold. All numbers that change have digits of one width.
-- Every symbol is an Impossible Symbol of the pinned SDK, 16 px in menus and buttons, 18 px in the first row. `check_design.py --symbols` compares the page with the SDK commit it names. The program's own icon comes from Impossible Brand through `identity/`.
+- Every symbol is an Impossible Symbol of the pinned SDK, 16 px in menus and buttons, 18 px in the first row. `check_design.py --symbols` compares the page with the SDK commit it names. The program's own icon comes from Impossible Icons through `identity/`.
 
 ## Controls
 
