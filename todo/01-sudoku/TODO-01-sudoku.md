@@ -57,12 +57,13 @@ title: "TODO-01 -- Sudoku"
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
 | 24 | §24 | Small windows and maximise | §23 | [ ] |
 | 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [ ] |
-| 26 | §26 | Endurance, notices and the archive | §23, §25, §29, §30 | [ ] |
+| 26 | §26 | Endurance, notices and the archive | §23, §25, §29, §32 | [ ] |
 | 27 | §27 | The operator's look | §26 | [ ] |
 | 28 | §28 | Drawing only what changed | §25 | [ ] |
 | 29 | §29 | Speed and resource limits | §28 | [ ] |
-| 30 | §30 | README, pictures and docs | §16 | [ ] |
-| 31 | §31 | Website and drift | §30 | [ ] |
+| 30 | §30 | README, pictures and docs | §16 | [-] |
+| 31 | §31 | Website and drift | §32 | [ ] |
+| 32 | §32 | README, pictures and docs, reviewed whole | §16 | [ ] |
 
 ## 1. Solver
 > **Started:** 2026-12-17T03:02:39Z
@@ -1360,7 +1361,7 @@ What a person downloads, proved over time.
 
 **Corrected 2026-12-22:** After the plan review. What a person reads. `README.txt` in the archive is made from the README. The test reads it out of the archive and finds how to unpack it, how to compare the digest, that Windows will say that the publisher is unknown, where the puzzle is kept, that a read-only folder is enough, that nothing is sent, how to remove program and puzzle, and the address of the source. The path of the kept file in it is the one that the program used in the clean Windows.
 
-**Corrected 2026-12-22:** `README.md`, `tools/pictures.py` and `docs/pictures/` are made in §30, which the operator asked for early. This section keeps the archive's `README.txt` and the last look at both when all is built.
+**Corrected 2026-12-22:** `README.md`, `tools/pictures.py` and `docs/pictures/` are made in §32, which the operator asked for early. This section keeps the archive's `README.txt` and the last look at both when all is built.
 
 **Corrected 2026-12-22:** After the plan review. Version 1.0.0 has its place: an item of §27 sets it after the operator's approval, and makes archive, record and checks again.
 
@@ -1380,7 +1381,7 @@ What a person downloads, proved over time.
 - [ ] Measure start, memory and rest in `tools/measure.py`. Done when: each is in its limit, also with the slowest kept puzzle, and in the record of the archive with commit and machine, and a program that waits 300 ms before its first frame fails. Cheaper substitute: a guess.
 - [ ] Pack program, licence and notices in `tools/package.py`. Done when: two clean clones give the same bytes, `--check` passes on the record, and each fault named above is refused by a test in `tests/test_package.py`. Cheaper substitute: a link.
 - [ ] Unpack, run and remove it on a clean Windows 11 with `tests/clean_windows.py` and `tests/clean_windows.ps1`. Done when: the run passes for the archive of the record, only the kept file and its lock are left, and each planted change is found. Cheaper substitute: the developer's machine.
-- [ ] Bring the README and pictures of §30 to the finished program and make `README.txt` of the archive from them. Done when: `tools/pictures.py --check` passes, each feature that the README names is a verified section, sections §17 to §25 among them, and `README.txt` in the archive has all that is named above. Cheaper substitute: the README as §30 left it.
+- [ ] Bring the README and pictures of §32 to the finished program and make `README.txt` of the archive from them. Done when: `tools/pictures.py --check` passes, each feature that the README names is a verified section, sections §17 to §25 among them, and `README.txt` in the archive has all that is named above. Cheaper substitute: the README as §30 left it.
 - [ ] Commit: `release: endurance, notices and archive`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .`, `python3 tools/soak.py`, `python3 tools/measure.py`, `python3 tools/package.py`, `python3 tools/pictures.py --check` and `python3 tests/clean_windows.py` exit 0 on one commit, and `python3 tools/package.py --check` on the commit of its record.
@@ -1566,6 +1567,8 @@ Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and 
 
 **Test checkpoint:** `python3 -m unittest tests.test_readme` and `python3 tools/pictures.py --check` exit 0, no test of the browser or the pictures is skipped in WSL, and each planted fault above fails. `bosun run -- python3 -m unittest tests.test_store_file` exits 0, and `test_removal` is in it. In clean clones, one after the other through `bosun run`: `python3 ../SDK/tools/app_build.py .` in WSL, `python ..\SDK\tools\app_build.py .` in Windows, and `python3 ../SDK/tools/prove.py .` exit 0. After the push `python3 tools/readme.py --live` exits 0 for that commit; exit 3 means not looked at, and the section stays open.
 
+> **Withdrawn:** 2026-12-23 | Replaced by §32, the same work: it is done and on main, and the operator has not cancelled it. The second replan of §30 was reviewed on the wrong commit and its replans are spent, so it cannot be stamped. Decided by the watcher on 2026-12-23.
+
 ## 31. Website and drift
 
 Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each and make sure the existing pages are correct, up to date, and properly interlinked. Give each a subdomain" and "For all of this, implement drift detection and automatic repair."
@@ -1619,6 +1622,55 @@ Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each an
 - [ ] Commit: `site: sudoku.impossibleos.co`
 
 **Test checkpoint:** `python3 -m unittest tests.test_site` runs the drift check of the pinned SDK's kit on this repository and its live address and exits 0, and each planted drift fails by name.
+
+## 32. README, pictures and docs, reviewed whole
+
+Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and Screensavers, give their repos the premium treatment like SDK, Fonts, Brand, and OS. Update the README, add branding, add badges, add screenshots, complete the docs, etc."
+
+**What this is:** the work of §30, which is built, on `main` and tested, with a chain of reviews that can end in a stamp. The second replan of §30 was committed at 2b19191 together with other files and its plan was reviewed one commit later, so `stamp` refuses it, and its replans are spent. Nothing is built anew. Every pass runs in full over the finished work, and what a pass finds is repaired.
+
+**What there is:** `README.md`, the four guides in `docs/`, six pictures and `docs/claims.json`, both banners in `identity/`, `tools/pictures.py`, `tools/readme.py`, `window-tests.exe --keys` from `tests/key_list.c`, `test_removal` in `tests/storage/transactions.py` and `tests/test_readme.py`. They came between 66534b2 and 4b50ea8, among commits of other sections. Their earlier reviews are `docs/reviews/01-sudoku/D01-T01-s30.md` with its two kept chains, which are the history of this section. What those reviews asked for is built and stands below as it is now.
+
+**Rules:** The README follows the order and look of the SDK's: banner for light and dark, badges, links to the family, status, pictures, what works today, build, docs and licence. It names only what is on `main` and proved, and says that there is no release yet. Pictures come from the capture build of the real program in both themes, never from `design/frames/`, and each has alternative text. The banner is drawn by Impossible Brand from the program's identity; it is asked for by `helio`, and the README has the icon and the name until it comes. Counts, version and commit are computed or left out, never typed. Each section that changes what a player sees or does changes the docs and pictures with it.
+
+What the guide says of keys and gestures is compared with what the program does. `window-tests.exe --keys` sends each virtual key, alone and with Shift, Ctrl and Alt, and each gesture of mouse, touch and pen to the page, both menus, the calendar and the question through the program's own routing, and prints each that does something with its command. `tests/test_readme.py` holds the tables of `docs/playing.md` against that list: a key that is missing, one that does nothing and one with the words of another each fail.
+
+A claim is tied to its section twice. Each row of "What works today?" names its sections, and `tools/readme.py` writes its state from the Implementation Order; each part of a guide names its section in a comment, and it has to be verified. A list in `tests/test_readme.py` says which section delivers which claim, so a claim with the wrong finished section, one without a section and one of an open section each fail. A picture has its section there too: no scene of an open section is made or shown.
+
+`docs/files.md` tells the kept puzzle `puzzle.sdk` from the copies `puzzle.sdk.damaged` and `puzzle.sdk.damaged.1` and so on, says that Sudoku has to be closed first, and that the puzzle, its history, settings and statistics are gone afterwards. It names `puzzle.sdk`, `puzzle.sdk.lock`, `puzzle.sdk.damaged`, those with only a number after it, and what begins with `puzzle.sdk.imtx-` and ends with `.part`, which an interrupted write leaves, and nothing else. The folder goes only when it is empty: a player or another tool may keep files in it. `test_removal` of `tests/storage/transactions.py` does what the guide says, in a folder with damaged copies, half a write and six files with names like these that are not Sudoku's, which stay as they are, and finds a clean first start after it. The guide names the third cause of a refused start too, a folder that Sudoku cannot use, and `test_window_startup_failure` does what it says then.
+
+Pictures are drawn by the program from the puzzles that `tests/capture.c` holds and nothing of the machine. The check compares each pixel with a new drawing and refuses a PNG with any chunk beside the picture itself; a planted text and a planted pixel fail. They are made whole in a folder beside `docs/pictures/` that takes its place at the end: a capture that fails, a full disk and an end in between leave the last whole set, and the next run succeeds. So do an exchange that is refused, an end right after it, and an old set that another program holds: either set is whole, and what is left over goes with a later run.
+
+`tests/test_readme.py` works without a network. `tools/readme.py --live` does what needs one: GitHub renders the README and the guides, and a browser shows them in the light and the dark theme at 320 and 1280 wide, where nothing is wider than the page, each picture has loaded and has words of its own, and the headings go down one step at a time. It opens each outside link, each badge and each part of a page that a link names. It looks at each page at the commit that is meant, never at `main`, so a push in between changes nothing. Each outside link has its whole title in `tools/readme.py` and each page of this repository its file and commit, so an error page that answers 200 and an address that leads to another one fail, and a badge has to say what its words say. Each picture is the one that the browser took in that theme (`currentSrc`), and has to be the file of that commit for that scene and theme, with the words of that scene. An answer over 20 MB, or one without an end after 60 seconds, is "cannot verify". Under Linux the browser tests need Playwright and fail without it. What cannot be reached is told as "cannot verify" with an exit code of its own and never as passed. A dead address, a badge that is no picture and a part that is not there fail in the test through a server of its own. Chromium is given the page that was fetched and says its title, which has to be equal to the whole title. A page whose title it cannot say is "cannot verify".
+
+The address of the GitHub page belongs to §31, which sets it and reads it back once the site answers. Here it is empty, and `tools/readme.py --github` says so. That command reads the page, sets description and topics from the one place that has them, reads them back, and fails by name when GitHub refuses or keeps only a part. A topic too many goes, an address that this project has not set is left alone, told, and no success, and a run after a change that was kept in part finishes it. When GitHub does not answer within a minute the page is read again before anything else is said.
+
+Each picture and the banner have their words in `tools/readme.py`, and each page that shows one says exactly these. Words of another picture, general ones and none fail in `tests/test_readme.py`.
+
+The command of `docs/building.md` runs in a clean clone in WSL, and by Python of Windows in one on a Windows drive, before the stamp, and leaves `build/linux/Sudoku.exe` and `build/windows/Sudoku.exe`, and `tests/test_readme.py` holds its commands, options, folders and the places of the program against the tools.
+
+**Phase:** 2
+**Needs:** display-session
+**Surface:** no
+**Threat model:** a picture or a sentence that is older than the program; a promise of something that is not built; a link that is dead; a reader with a dark or a light page, on a phone or with a screen reader; a picture that shows a person's folder, name or file; a guide that has a player delete what is not Sudoku's, or more than they meant; a capture, a write or a full disk that ends in between and leaves half a set; a file that another program holds; GitHub that refuses, keeps a part or does not answer; an outside page that is gone, slow or answers with something else than it should.
+
+**Build order:**
+
+1. Make the pictures. Done when: the check fails for an old one.
+2. Write README and docs. Done when: every link and claim is checked.
+3. Set the GitHub page. Done when: it says what the README says.
+
+- [ ] Make `docs/pictures/` with `tools/pictures.py` from the capture build, in both themes. Done when: `tools/pictures.py --check` passes, and fails for a picture that the program no longer draws. Cheaper substitute: the design's frames.
+- [ ] Ask lane `impossible/brand` for a light and a dark banner and put them in `identity/`. Done when: `README.md` shows them by theme, or the icon and name while the request is open. Cheaper substitute: a banner drawn here.
+- [ ] Write `README.md` in the order above. Done when: it has working badges, the family's links, status, two pictures, what works today, build, docs and licence, and each feature names its verified section in a comment that `tests/test_readme.py` reads. Cheaper substitute: a list of plans.
+- [ ] Write `docs/playing.md` with what Sudoku does, each key, pointer, touch and pen action, hints and checking. Done when: `tests/test_readme.py` finds each key that `src/keys.c` and `src/play.c` take in it, and none that is not there. Cheaper substitute: a list of digits.
+- [ ] Write `docs/files.md` with where the puzzle is kept, what is in it, that nothing is sent, and how to remove it. Done when: the path is the one that `src/store_file.c` uses, as the test reads it, and `test_removal` follows the steps and leaves a stranger's file alone. Cheaper substitute: the folder's name.
+- [ ] Write `docs/accessibility.md` and `docs/building.md`, the first with what works and what does not yet. Done when: the commands of the second pass in a clean clone, and the first names §23 to §25 as open until they are verified. Cheaper substitute: a promise.
+- [ ] Check links, headings, alternative text and claims in `tests/test_readme.py`. Done when: a dead file link, a missing or wrong alternative text and a feature of an open section each fail. Cheaper substitute: a look.
+- [ ] Set description, topics and address of the GitHub page with `gh repo edit`. Done when: `gh repo view --json description,homepageUrl,repositoryTopics` gives those that `tools/readme.py` has, and an empty address until §31 has set one in `tools/readme.py`. Cheaper substitute: the description of today.
+- [ ] Commit: `docs: README, pictures and docs, reviewed whole`
+
+**Test checkpoint:** `python3 -m unittest tests.test_readme` and `python3 tools/pictures.py --check` exit 0, no test of the browser or the pictures is skipped in WSL, and each planted fault above fails. `bosun run -- python3 -m unittest tests.test_store_file` exits 0, and `test_removal` is in it. In clean clones, one after the other through `bosun run`: `python3 ../SDK/tools/app_build.py .` in WSL, `python ..\SDK\tools\app_build.py .` in Windows, and `python3 ../SDK/tools/prove.py .` exit 0. After the push `python3 tools/readme.py --live` exits 0 for that commit; exit 3 means not looked at, and the section stays open.
 
 ## Verification
 
