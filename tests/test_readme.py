@@ -49,8 +49,8 @@ DELIVERS = {
 }  # fmt: skip
 # Three lines name a new puzzle, settings and statistics as what is in the file, which is the work of §8.
 KEPT = {
-    "6a5f07b0e971 If what is in the file is damaged, Sudoku sets i",
-    "44634663ed44 The file has the puzzle with your digits, notes ",
+    "59392583a413 If what is in the file is damaged, Sudoku tells ",
+    "a982b21f4e7b The file has the puzzle with your digits, notes ",
     "cb779fcbbea7 The third step deletes your puzzle, its steps, y",
 }
 # Lines that say nothing of what Sudoku does; the words above bind them all the same.
@@ -694,6 +694,10 @@ class Readme(unittest.TestCase):
         )
         self.assertIn(f"%LOCALAPPDATA%\\{folder}\\{name}`", text)
         self.assertIn(f"`{name}{aside}.1`", text)
+        # Every sentence in quotation marks is one that the program says.
+        flow = re.sub(r'"\s*\n\s*"', "", guide("src/flow.c"))
+        for words in re.findall(r'"([A-Z].*?[.?])"', text):
+            self.assertIn(words, flow)
         # Only what is Sudoku's own goes, whatever lies beside it.
         steps = text.split("## How do I remove Sudoku?")[1]
         self.assertEqual(

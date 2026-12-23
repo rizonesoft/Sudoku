@@ -1,31 +1,79 @@
 #include "flow.h"
+#include "place.h"
 #include <impossible/appearance.h>
 #include <impossible/text.h>
 #include <impossible/thread.h>
 
+enum { OPENING_MS = 300 }; // so long nobody waits for a window
 static SaveFile file;
 static View view;
 static bool failed, icon_ready;
 static uint64_t now(void) { return im_clock_monotonic_ns() / 1000000; }
 static Flow flow = {.view = &view, .file = &file, .now = now, .own.read = clipboard_text};
-/* Publish while the session still owns its window. A failed close can be retried. */
-static bool request_close(im_window *win) {
-    (void)win;
+/* Publish while the session still owns its window. */
+static bool publish(void) {
+    if (flow_unopened(&flow) || flow.over)
+        return true;
     game_tick(view.game, now());
     SaveResult result = save_publish(&file);
     return result == SAVE_WRITTEN || result == SAVE_QUARANTINED;
 }
-
 static void display_failure(im_window *win) {
     failed = true;
-    if (!file.dirty || request_close(win))
+    if (flow_unopened(&flow) || !file.dirty || publish())
         im_window_close(win);
+}
+/* A closing that would lose changes is asked about in the window. */
+static bool request_close(im_window *win) {
+    if (flow_close(&flow))
+        return true;
+    im_window_invalidate(win, 0, 0, win->last_width, win->last_height);
+    return false;
 }
 
 /* The window grows and shrinks with a message while it has the page's own size, `fitted` high. One that is
    maximised, snapped or sized by hand stays as it is, and so does one the screen has no room for. */
 static int fitted, too_tall;
-static bool at_page_size;
+static bool at_page_size, own_size; // now, and when it was last neither maximised nor minimised
+static bool maximised;              // now, or before it was minimised
+
+/* The window that is saved for, once it is where it belongs. */
+static im_window *housed;
+static void keep_place(Preferences *prefs) {
+    im_window_placement place;
+    if (housed && im_window_get_placement(housed, &place)) {
+        place.state = maximised ? IM_WINDOW_MAXIMIZED : IM_WINDOW_NORMAL;
+        place_keep(prefs, &place, own_size);
+    }
+}
+static bool known_settings(Preferences *out) {
+    if (!flow_unopened(&flow)) {
+        *out = file.current.prefs;
+        return true;
+    }
+    return opening_early(&flow.opening, out);
+}
+/* Put the open window where the file has it, once the title has its height. */
+static void house(im_window *win) {
+    Preferences prefs;
+    im_window_placement place, now_at;
+    if (housed || !known_settings(&prefs))
+        return;
+    if (place_kept(&prefs, 450, view.height, &place) && im_window_get_placement(win, &now_at)) {
+        maximised = place.state == IM_WINDOW_MAXIMIZED;
+        if (place_own_size(&prefs)) { // its size stays, and only the place changes
+            now_at.left = place.left;
+            now_at.top = place.top;
+            place = now_at;
+        }
+        own_size = place_own_size(&prefs);
+        place.state = IM_WINDOW_NORMAL;
+        im_window_set_placement(win, &place); // one that Windows refuses stays where it opened
+        if (maximised)
+            im_window_set_state(win, IM_WINDOW_MAXIMIZED);
+    }
+    housed = win;
+}
 
 static void paint(im_window *win, im_canvas *canvas) {
     if (!icon_ready) {
@@ -40,20 +88,21 @@ static void paint(im_window *win, im_canvas *canvas) {
     im_appearance system;
     im_appearance_read_window(win, &system);
     Style style;
-    appearance(&style, &system, file.current.prefs.theme);
+    Preferences prefs = {0};
+    known_settings(&prefs);
+    appearance(&style, &system, prefs.theme);
     im_surface surface = {.pixels = canvas->pixels,
                           .width = canvas->width,
                           .height = canvas->height,
                           .stride = canvas->width,
                           .scale = (im_fixed)(canvas->scale * IM_ONE)};
-    Game *game = view.game;
     uint64_t time = now();
     view.reduced = system.reduced_animation;
     if (!flow_tick(&flow)) {
         display_failure(win);
         return;
     }
-    game_tick(game, time);
+    game_tick(view.game, time);
     view.now_ms = (uint32_t)time;
     im_caption_metrics native;
     int dpi = surface.scale * 96 / IM_ONE; // of this frame: the view still has that of the last one
@@ -61,19 +110,38 @@ static void paint(im_window *win, im_canvas *canvas) {
     if (canvas->height == (view.height * dpi + 48) / 96)
         fitted = view.height;
     at_page_size = canvas->width == (450 * dpi + 48) / 96 && canvas->height == (fitted * dpi + 48) / 96;
+    im_window_state_kind state = im_window_get_state(win);
+    if (housed && state != IM_WINDOW_MINIMIZED)
+        maximised = state == IM_WINDOW_MAXIMIZED;
+    if (state == IM_WINDOW_NORMAL)
+        own_size = at_page_size;
     title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
     view.text_scale = system.text_scale_percent;
     im_tooltip_set_text_scale(&view.tip, im_scale_text_size(IM_ONE, system.text_scale_percent));
     im_tooltip_set_reduced_motion(&view.tip, system.reduced_animation);
-    uint32_t delay;
-    if (!render(&view, &surface, &style, im_window_is_active(win), win->backdrop_active) ||
-        ((delay = next_frame(&view)) && !im_window_request_frame(win, delay))) {
+    bool drawn = render(&view, &surface, &style, im_window_is_active(win), win->backdrop_active);
+    uint32_t delay = next_frame(&view), again = flow_delay(&flow);
+    if (again && (!delay || again < delay))
+        delay = again;
+    if (view.height != fitted && view.height != too_tall && at_page_size && (!delay || delay > 16))
+        delay = 16; // a message came or went by itself
+    if (!drawn || (delay && !im_window_request_frame(win, delay))) {
         display_failure(win);
         return;
     }
     flow_idle(&flow);
 }
+static void follow(im_window *win);
+static bool frame_theme(im_window *win);
 static void tick(im_window *win) {
+    if (!housed) {
+        house(win);
+        if (housed && !frame_theme(win)) {
+            display_failure(win);
+            return;
+        }
+    }
+    follow(win);
     if (!im_window_invalidate(win, 0, 0, win->last_width, win->last_height)) {
         display_failure(win);
     }
@@ -123,13 +191,6 @@ static void hint_step(void) {
         view.best_ms = flow_best(&flow);
         message_result(&view);
     }
-}
-
-/* The puzzle that was kept, with what is said of a finished one. */
-static void begin(void) {
-    flow_identity(&flow);
-    message_result(&view);
-    layout(&view);
 }
 
 static void key_action(Command command) {
@@ -185,7 +246,9 @@ static bool frame_theme(im_window *win) {
     static const im_window_theme_mode frame[] = {[FOLLOW_WINDOWS] = IM_WINDOW_THEME_AUTO,
                                                  [USE_LIGHT] = IM_WINDOW_THEME_LIGHT,
                                                  [USE_DARK] = IM_WINDOW_THEME_DARK};
-    return im_window_set_theme_mode(win, frame[file.current.prefs.theme]);
+    Preferences prefs = {0};
+    known_settings(&prefs);
+    return im_window_set_theme_mode(win, frame[prefs.theme]);
 }
 /* What the menus, the row and the questions send. */
 static void menu_action(im_window *win, Command command) {
@@ -199,6 +262,8 @@ static void menu_action(im_window *win, Command command) {
                (command == SETTING && view.setting == SET_THEME && !frame_theme(win)))
         display_failure(win);
     layout(&view);
+    if (flow.over && !im_window_close(win))
+        failed = true;
 }
 
 static void follow(im_window *win) {
@@ -240,6 +305,8 @@ static bool event(im_window *win, const im_event *e) {
     int64_t open_hover = shown_hover();
     Command command;
     flow_event(&flow, e);
+    if (e->kind == IM_SESSION_END_QUERY)
+        return false;
     if (!window_event(&view, e, &command))
         return false;
     if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE)
@@ -270,9 +337,12 @@ static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned d
 /* Windows adds its own title when the window opens. Taking that space for ours makes the
    client taller by it, so the design's size is set again. A screen too small for it keeps
    the opened size. Any other refusal is a failure. */
-static bool host_title(im_window *win) {
+static bool host_title(im_window *win, bool sized) {
     if (!im_window_set_caption(win, TITLE_HEIGHT, caption_hit))
         return false;
+    fitted = view.height;
+    if (sized)
+        return true;
     if (im_window_set_client_size(win, 450, view.height)) {
         fitted = view.height;
         return true;
@@ -294,14 +364,13 @@ int im_main(void) {
     im_args_free(argv);
     if (argc != 1)
         return 2;
-    save_startup(&file, (uint32_t)now());
-    if (!file.ready || !view_init(&view, &file.current.game))
+    if (!view_init(&view, &flow.empty))
         return 1;
     view.menus.today = today;
-    begin();
-    settings_apply(&view, &file.current);
-    if (file.dirty)
-        save_publish(&file);
+    file.place = keep_place;
+    if (!flow_open(&flow, OPENING_MS))
+        return 1;
+    layout(&view);
     im_window win = {.title = L"Sudoku",
                      .width = 450,
                      .height = view.height,
@@ -310,13 +379,27 @@ int im_main(void) {
                      .on_close = request_close,
                      .tick = tick,
                      .backdrop = IM_BACKDROP_MICA};
+    Preferences prefs;
+    im_window_placement place;
+    bool kept = known_settings(&prefs) && place_kept(&prefs, 450, view.height, &place);
+    if (kept) {
+        place.state = IM_WINDOW_NORMAL; // it is maximised once the title is hosted
+        im_window_set_placement(&win, &place);
+    }
     bool ran = frame_theme(&win) && im_window_open(&win, true);
-    if (ran && !host_title(&win))
+    if (ran && !host_title(&win, kept && !place_own_size(&prefs)))
         display_failure(&win);
+    else if (ran)
+        house(&win);
     ran = ran && im_window_run_loop();
-    save_late();
+    housed = NULL;
+    bool opened = !flow_unopened(&flow);
+    if (opened && !flow.over)
+        save_late();
     view_release(&view);
     if (!ran || !win.painted || win.failed || failed)
         return 1;
+    if (!opened)
+        return flow.step == FLOW_OPENING ? 0 : 1;
     return file.dirty ? 1 : 0;
 }

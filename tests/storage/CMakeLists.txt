@@ -6,7 +6,7 @@ set(app "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 file(GLOB engine "${app}/engine/*.c")
 set(page "${app}/src/settings.c" "${app}/src/window.c" "${app}/src/keys.c" "${app}/src/play.c" "${app}/src/message.c" "${app}/src/menus.c" "${app}/src/calendar.c" "${app}/src/question.c"
     "${app}/src/grid.c" "${app}/src/typeface.c" "${app}/src/colours.c" "${app}/src/surface.c")
-set(flow "${app}/src/flow.c" "${app}/src/reading.c" "${app}/src/own_view.c" "${app}/src/maker.c")
+set(flow "${app}/src/flow.c" "${app}/src/opening.c" "${app}/src/place.c" "${app}/src/reading.c" "${app}/src/own_view.c" "${app}/src/maker.c")
 add_executable(storage-fixture fixture.c "${app}/src/store_file.c" ${flow} ${page} ${engine})
 add_executable(close-fixture close.c "${app}/src/store_file.c" ${flow} ${page} ${engine})
 # The saving part of the storage fixture makes its puzzles through a count.
@@ -14,7 +14,7 @@ set(counts "$<STREQUAL:$<TARGET_PROPERTY:NAME>,storage-fixture>")
 set_source_files_properties("${app}/engine/store.c" "${app}/src/store_file.c" PROPERTIES COMPILE_DEFINITIONS
     "$<${counts}:make=counted_make>;$<${counts}:daily_make=counted_daily_make>")
 # It also reads what a save came to that the window asked for.
-set_source_files_properties("${app}/src/flow.c" PROPERTIES COMPILE_DEFINITIONS "$<${counts}:save_publish=seen_publish>")
+set_source_files_properties("${app}/src/flow.c" PROPERTIES COMPILE_DEFINITIONS "$<${counts}:save_again=seen_again>")
 foreach(target storage-fixture close-fixture)
     target_include_directories(${target} PRIVATE "${app}/engine" "${app}/src")
     target_compile_features(${target} PRIVATE c_std_23)

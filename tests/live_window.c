@@ -589,6 +589,12 @@ static bool notes_after(const Position *a, const Position *b, int cell, int digi
 }
 
 static SaveFile restored;
+/* The puzzle that was kept, with what is said of a finished one. */
+static void begin(void) {
+    flow_identity(&flow);
+    message_result(&view);
+    layout(&view);
+}
 static bool save_same(int i) {
     memset(&restored, 0, sizeof restored);
     return save_open(&restored, 0) == SAVE_RESTORED && !file.dirty &&

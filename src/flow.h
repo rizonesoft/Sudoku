@@ -1,5 +1,6 @@
 #pragma once
 #include "maker.h"
+#include "opening.h"
 #include "own_view.h"
 #include "store_file.h"
 #include "window.h"
@@ -14,7 +15,11 @@ typedef enum {
     FLOW_NO_DATE,
     FLOW_READING,
     FLOW_SETTINGS,
-    FLOW_RESET
+    FLOW_RESET,
+    FLOW_OPENING, /* the file is read */
+    FLOW_UNREAD,
+    FLOW_NEWER,
+    FLOW_LEAVING /* asks before a closing that loses changes */
 } FlowStep;
 
 /* What replaces a puzzle and what stops its clock. Nothing of the game in progress changes before the
@@ -32,8 +37,24 @@ typedef struct {
     Command focus; // what had it before the pause
     char text[48];
     Reading reading;
+    Opening opening;
+    Game empty;            // the page before the file is read
+    bool over;             // the window may close, whatever is not saved
+    const char *news;      // what the message says of the file, while it stands
+    bool damaged;          // the file at the start was, and that is still to be told
+    bool failing;          // the last look at the file found changes that it does not have
+    bool told;             // that changes are not saved, since the last save
+    uint64_t tried, since; // the newest try, and the first save that failed
 } Flow;
 
+/* Read the file, and wait a moment for it. Then show the puzzle, or say why it cannot be shown. */
+bool flow_open(Flow *f, uint32_t wait_ms);
+/* Nothing of the file is known yet, or never will be. */
+bool flow_unopened(const Flow *f);
+/* Save, and ask when that fails. True when the window may close. */
+bool flow_close(Flow *f);
+/* When to look at the file again, or 0. */
+uint32_t flow_delay(const Flow *f);
 /* The title, level and day of the puzzle in the file. */
 uint64_t flow_best(const Flow *f); /* the best time of the level on the page, or NO_BEST */
 void flow_identity(Flow *f);
@@ -45,5 +66,5 @@ bool flow_tick(Flow *f);
 /* Begin to make the stock, once a frame is drawn. */
 void flow_idle(Flow *f);
 /* Before each event. It stops a running clock while nobody can see the puzzle: minimised, locked or asleep.
- */
+   The end of the session saves the time. */
 void flow_event(Flow *f, const im_event *e);

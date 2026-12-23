@@ -57,6 +57,7 @@ typedef struct {
     bool settings;    /* the seven cards in its place */
     bool moving;
     bool careful; /* nothing brings back what `yes` takes away: Enter means no */
+    bool again;   /* `yes` only tries once more, so Enter means yes */
 } Ask;
 typedef struct Question {
     im_dialog_window window;

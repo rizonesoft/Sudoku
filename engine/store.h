@@ -45,6 +45,9 @@ int store_begin(Save *save, Origin origin, const Daily *made, Proof *proof);
 Credit store_credit(Save *save, const Proof *proof, Date today);
 int store_average(const Statistics *stats, uint64_t *milliseconds);
 StoreStatus store_header(const uint8_t *data, size_t length);
+/* What the window needs before the puzzle is proved. Writes nothing but scratch when the bytes are not whole.
+ */
+int store_preferences(const uint8_t *data, size_t length, Save *scratch, Preferences *out);
 StoreStatus store_encode(const Save *save, uint8_t *data, size_t capacity, size_t *length);
 /* The proof may be null, or of another puzzle: then this one is made and checked anew. */
 StoreStatus store_encode_proved(const Save *save, const Proof *proof, uint8_t *data, size_t capacity,

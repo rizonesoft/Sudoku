@@ -75,6 +75,7 @@ typedef struct View {
     Typeface fonts;
     int title, lock, height;
     bool notes, entering, hide_timer, result;
+    bool vacant;                          /* no puzzle has been read yet, so nothing is told of one */
     int level;                            /* below 0 for a puzzle of one's own */
     uint64_t best_ms;                     /* of that level, NO_BEST before the first */
     char said[HINT_TEXT + 1], strong[40]; /* the message, and its strong part */

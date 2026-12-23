@@ -43,6 +43,23 @@ if (
 NEW, RESTORED, WRITTEN, QUARANTINED, FUTURE, RETRY, INVALID = range(7)
 
 
+PLACE = slice(45, 61)  # x, y, width and height of the window
+
+
+def sealed(data):
+    """The same bytes with the length and the checksum they need."""
+    data = bytearray(data)
+    data[8:12] = len(data).to_bytes(4, "little")
+    data[12:16] = zlib.crc32(data[:12] + data[16:]).to_bytes(4, "little")
+    return bytes(data)
+
+
+def without_place(data):
+    data = bytearray(data)
+    data[PLACE] = bytes(16)
+    return sealed(data)
+
+
 class Transactions(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -852,24 +869,346 @@ class Transactions(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"existing")
             target.unlink()
 
+    def key(self, ui, hwnd, key):
+        down = ui.SendMessageTimeoutW(hwnd, 0x100, key, 0, 2, 15000, None)
+        self.assertTrue(down)
+        # The window can be closed by the key that went down.
+        up = ui.SendMessageTimeoutW(hwnd, 0x101, key, 0, 2, 15000, None)
+        self.assertTrue(up or not ui.IsWindow(hwnd))
+
+    def close(self, ui, hwnd):
+        self.assertTrue(ui.SendMessageTimeoutW(hwnd, 0x10, 0, 0, 2, 15000, None))
+
     def test_window_startup_failure(self):
         self.path.parent.write_bytes(b"blocked")
-        app = subprocess.Popen(
-            [APP],
-            cwd=self.root,
-            env=self.env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-        )
-        self.addCleanup(self.stop, app)
-        self.assertEqual(app.wait(15), 1)
-        self.assertEqual(self.path.parent.read_bytes(), b"blocked")
+        for close in (True, False):
+            ui, windows, app = self.open_window(APP)
+            time.sleep(1)  # the retries are over, and the window says so
+            self.assertIsNone(app.poll())
+            if close:
+                self.close(ui, windows[0])
+            else:
+                self.key(ui, windows[0], 27)
+            self.assertEqual(app.wait(15), 1)
+            self.assertEqual(self.path.parent.read_bytes(), b"blocked")
         # What docs/files.md says to do then: rename that file, and nothing of it is lost.
         self.path.parent.rename(self.root / "Sudoku.old")
         ui, windows, app = self.open_window(APP)
-        ui.SendMessageTimeoutW(windows[0], 0x10, 0, 0, 2, 15000, None)  # WM_CLOSE
+        self.close(ui, windows[0])
         self.assertEqual(app.wait(15), 0)
         self.assertEqual((self.root / "Sudoku.old").read_bytes(), b"blocked")
+
+    def test_kept(self):
+        """Each kind of step is there after its process was ended, and can be undone there."""
+        for kind in range(1, 9):
+            with self.subTest(kind=kind):
+                self.path.unlink(missing_ok=True)
+                p = self.start("keep", kind)
+                self.read(p)
+                self.line(p)
+                self.stop(p)
+                for mode in ("same", "found", "same"):
+                    p = self.start(mode, kind)
+                    self.read(p)
+                    p.stdin.close()
+                    self.assertEqual(p.wait(timeout=30), 0, (mode, p.stdout.read()))
+
+    def hold(self, path):
+        """Keep every other program away from a file."""
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.restype = ctypes.c_void_p
+        handle = kernel.CreateFileW(str(path), 0x80000000, 0, None, 4, 0x80, None)
+        self.assertNotEqual(handle, ctypes.c_void_p(-1).value)
+        held = [handle]
+
+        def release():
+            while held:
+                kernel.CloseHandle(ctypes.c_void_p(held.pop()))
+
+        self.addCleanup(release)
+        return release
+
+    def elapsed(self):
+        return int.from_bytes(self.path.read_bytes()[221:229], "little")
+
+    def test_first_play(self):
+        """A new player: an Easy puzzle of its own, with nothing done and nothing counted."""
+        seen = []
+        for _ in range(2):
+            self.path.unlink(missing_ok=True)
+            ui, windows, app = self.open_window(APP)
+            data = self.path.read_bytes()
+            self.assertEqual(data[16:19], bytes(3))  # made here, Easy, not counted
+            self.assertEqual(data[39:45], bytes([0, 1, 1, 1, 1, 1]))
+            self.assertEqual(data[23:39], bytes(16))  # no day and no days in a row
+            self.assertEqual(data[61:231], bytes(170))  # no statistics, time, hint
+            clues, board = data[231:312], data[318:804]
+            self.assertEqual(data[312:316], bytes(4))  # no steps
+            self.assertEqual(board[::6], clues)
+            for i in range(81):  # no colour, note or excluded note
+                self.assertEqual(board[1 + 6 * i : 6 + 6 * i], bytes(5))
+            seen.append(clues)
+            self.close(ui, windows[0])
+            self.assertEqual(app.wait(15), 0)
+            time.sleep(0.05)
+        self.assertNotEqual(*seen)
+
+    def test_time_is_kept(self):
+        """Hidden, paused or asked to end, the time is in the file before the process is ended."""
+        self.call("save", 1)
+        original = self.path.read_bytes()
+
+        def minimise(ui, hwnd):
+            ui.ShowWindow(hwnd, 6)
+
+        def end(ui, hwnd):
+            self.assertTrue(ui.SendMessageTimeoutW(hwnd, 0x11, 0, 0, 2, 15000, None))
+
+        def pause(ui, hwnd):
+            self.key(ui, hwnd, ord("P"))
+
+        def lock(ui, hwnd):
+            self.assertTrue(ui.SendMessageTimeoutW(hwnd, 0x2B1, 7, 0, 2, 15000, None))
+
+        for hide in (minimise, end, pause, lock):
+            with self.subTest(hide=hide.__name__):
+                self.path.write_bytes(original)
+                ui, windows, app = self.open_window(APP)
+                time.sleep(0.3)
+                self.assertEqual(self.elapsed(), 123)  # nothing runs before a move
+                self.key(ui, windows[0], ord("5"))
+                started = self.elapsed()
+                self.assertLess(started, 200)
+                time.sleep(1.2)
+                hide(ui, windows[0])
+                kept = self.elapsed()
+                self.assertGreater(kept, started + 1100)
+                self.assertLess(kept, started + 4000)
+                if hide is not end:
+                    time.sleep(0.4)
+                self.stop(app)
+                self.assertEqual(self.elapsed(), kept)
+                self.assertEqual(self.call("open")[0][8], 1)
+
+    def test_slow_start(self):
+        """The window does not wait for a file that is held, tells of it, and reads it when it is free."""
+        self.call("save", 1)
+        original = self.path.read_bytes()
+        guard = next(self.path.parent.glob("*.lock"), Path(str(self.path) + ".lock"))
+        release = self.hold(guard)
+        began = time.monotonic()
+        ui, windows, app = self.open_window(APP)
+        self.assertLess(
+            time.monotonic() - began, 1.9
+        )  # the lock is waited for two seconds
+        self.key(ui, windows[0], ord("5"))
+        self.close(
+            ui, windows[0]
+        )  # nothing was read, so nothing is asked and nothing is written
+        self.assertEqual(app.wait(15), 0)
+        self.assertEqual(self.path.read_bytes(), original)
+        release()
+        release = self.hold(self.path)
+        ui, windows, app = self.open_window(APP)
+        time.sleep(1.5)
+        self.key(ui, windows[0], ord("5"))
+        self.key(ui, windows[0], 13)  # Try again, in vain
+        time.sleep(1.5)
+        self.assertIsNone(app.poll())
+        release()
+        self.assertEqual(self.path.read_bytes(), original)
+        self.key(ui, windows[0], 13)
+        time.sleep(1.5)
+        self.assertEqual(without_place(self.path.read_bytes()), without_place(original))
+        self.key(ui, windows[0], ord("5"))
+        self.close(ui, windows[0])
+        self.assertEqual(app.wait(15), 0)
+        self.assertEqual(self.call("open")[0][8], 1)
+
+    def test_newer_and_damaged(self):
+        self.call("save", 1)
+        original = self.path.read_bytes()
+        newer = original[:4] + bytes([2]) + original[5:]
+        self.path.write_bytes(newer)
+        ui, windows, app = self.open_window(APP)
+        self.key(ui, windows[0], ord("5"))
+        self.key(ui, windows[0], 27)
+        self.assertEqual(app.wait(15), 1)
+        self.assertEqual(self.path.read_bytes(), newer)
+        self.assertFalse(Path(str(self.path) + ".damaged").exists())
+        # A newer file that comes while playing seals the session, also when it goes again.
+        self.path.write_bytes(original)
+        ui, windows, app = self.open_window(APP)
+        self.path.write_bytes(newer)
+        self.key(ui, windows[0], ord("5"))
+        self.path.write_bytes(original)
+        self.key(ui, windows[0], ord("6"))
+        self.close(ui, windows[0])
+        self.assertIsNone(app.poll())
+        self.key(ui, windows[0], 27)
+        self.assertIsNone(app.poll())
+        self.close(ui, windows[0])
+        self.key(ui, windows[0], 9)
+        self.key(ui, windows[0], 13)
+        self.assertEqual(app.wait(15), 1)
+        self.assertEqual(self.path.read_bytes(), original)
+        # A damaged one is copied, and the new puzzle is saved at once.
+        damaged = bytearray(original)
+        damaged[100] ^= 1
+        self.path.write_bytes(damaged)
+        ui, windows, app = self.open_window(APP)
+        copy = Path(str(self.path) + ".damaged")
+        self.assertEqual(copy.read_bytes(), damaged)
+        self.assertNotEqual(self.path.read_bytes()[19:23], original[19:23])
+        self.close(ui, windows[0])
+        self.assertEqual(app.wait(15), 0)
+
+    def test_close_without_saving(self):
+        self.call("save", 1)
+        original = self.path.read_bytes()
+        ui, windows, app = self.open_window(APP)
+        self.path.chmod(0o444)
+        self.addCleanup(lambda: self.path.exists() and self.path.chmod(0o666))
+        self.key(ui, windows[0], ord("5"))
+        for _ in range(2):  # Enter is Cancel
+            self.close(ui, windows[0])
+            self.assertIsNone(app.poll())
+            self.key(ui, windows[0], 13)
+            self.assertIsNone(app.poll())
+        self.close(ui, windows[0])
+        self.key(ui, windows[0], 9)
+        self.path.chmod(0o666)  # there is room again, but the person says no
+        self.key(ui, windows[0], 13)
+        self.assertEqual(app.wait(15), 1)
+        self.assertEqual(self.path.read_bytes(), original)
+        # A save that works again closes without a question.
+        ui, windows, app = self.open_window(APP)
+        self.path.chmod(0o444)
+        self.key(ui, windows[0], ord("5"))
+        self.close(ui, windows[0])
+        self.path.chmod(0o666)
+        self.close(ui, windows[0])
+        self.assertEqual(app.wait(15), 0)
+        self.assertEqual(self.call("open")[0][8], 1)
+
+    def test_place(self):
+        from ctypes import wintypes as w
+
+        ui = ctypes.WinDLL("user32", use_last_error=True)
+        ui.SetThreadDpiAwarenessContext.restype = w.HANDLE
+        old = ui.SetThreadDpiAwarenessContext(w.HANDLE(-4))
+        self.assertTrue(old)
+        self.addCleanup(ui.SetThreadDpiAwarenessContext, w.HANDLE(old))
+
+        class Info(ctypes.Structure):
+            _fields_ = [
+                ("size", w.DWORD),
+                ("whole", w.RECT),
+                ("work", w.RECT),
+                ("flags", w.DWORD),
+            ]
+
+        works = []
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HANDLE, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+        def monitor(handle, dc, rect, unused):
+            info = Info(ctypes.sizeof(Info))
+            if ui.GetMonitorInfoW(w.HANDLE(handle), ctypes.byref(info)):
+                r = info.work
+                works.append((r.left, r.top, r.right, r.bottom))
+            return True
+
+        self.assertTrue(ui.EnumDisplayMonitors(None, None, monitor, 0))
+
+        def box(hwnd):
+            rect = w.RECT()
+            self.assertTrue(ui.GetWindowRect(w.HWND(hwnd), ctypes.byref(rect)))
+            return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+
+        def again(ending="close"):
+            nonlocal windows, app
+            if ending == "kill":
+                self.key(ui, windows[0], ord("5"))
+                self.stop(app)
+            else:
+                self.close(ui, windows[0])
+                self.assertEqual(app.wait(15), 0)
+            _, windows, app = self.open_window(APP)
+            time.sleep(0.3)
+
+        def inside(hwnd):
+            x, y, wide, high = box(hwnd)
+            return any(
+                a <= x and b <= y and x + wide <= c and y + high <= d
+                for a, b, c, d in works
+            )
+
+        self.call("save", 1)
+        _, windows, app = self.open_window(APP)
+        for left, top, right, bottom in works:
+            self.assertTrue(
+                ui.SetWindowPos(
+                    w.HWND(windows[0]), None, left + 31, top + 17, 0, 0, 0x15
+                )
+            )
+            own = box(windows[0])
+            for ending in ("close", "kill"):
+                again(ending)
+                self.assertEqual(box(windows[0]), own)
+            # Sized by hand, one pixel can go to the rounding once and none after it.
+            self.assertTrue(
+                ui.SetWindowPos(
+                    w.HWND(windows[0]), None, 0, 0, own[2] + 43, own[3] - 29, 0x16
+                )
+            )
+            by_hand = box(windows[0])
+            again()
+            first = box(windows[0])
+            self.assertEqual(first[:2], by_hand[:2])
+            for a, b in zip(first[2:], by_hand[2:], strict=True):
+                self.assertLessEqual(abs(a - b), 3)
+            again()
+            self.assertEqual(box(windows[0]), first)
+            # Maximised, also when it was minimised after that, with the same place under it.
+            for minimise in (False, True):
+                ui.ShowWindow(w.HWND(windows[0]), 3)
+                if minimise:
+                    ui.ShowWindow(w.HWND(windows[0]), 6)
+                again()
+                self.assertTrue(ui.IsZoomed(w.HWND(windows[0])))
+                ui.ShowWindow(w.HWND(windows[0]), 9)
+                self.assertFalse(ui.IsZoomed(w.HWND(windows[0])))
+                self.assertEqual(box(windows[0]), first)
+            ui.ShowWindow(w.HWND(windows[0]), 6)
+            again()
+            self.assertFalse(ui.IsZoomed(w.HWND(windows[0])))
+            self.assertEqual(box(windows[0]), first)
+            self.assertTrue(
+                ui.SetWindowPos(w.HWND(windows[0]), None, 0, 0, own[2], own[3], 0x16)
+            )
+        self.close(ui, windows[0])
+        self.assertEqual(app.wait(15), 0)
+        # A screen that is gone, a window larger than any, and numbers that mean nothing.
+        saved = self.path.read_bytes()
+        far = 2**31 - 1
+        for x, y, wide, high in (
+            (90000, 90000, 1, 1),
+            (-90000, 50, 600, 800),
+            (works[0][0], works[0][1], 32767, 32767),
+            (far, -far - 1, 0xFFFF, 0xFFFF),
+        ):
+            with self.subTest(x=x, wide=wide):
+                data = bytearray(saved)
+                data[PLACE] = b"".join(
+                    n.to_bytes(4, "little", signed=n < 0) for n in (x, y, wide, high)
+                )
+                self.path.write_bytes(sealed(data))
+                _, windows, app = self.open_window(APP)
+                time.sleep(0.3)
+                ui.ShowWindow(w.HWND(windows[0]), 9)
+                self.assertTrue(inside(windows[0]), box(windows[0]))
+                self.close(ui, windows[0])
+                self.assertEqual(app.wait(15), 0)
 
     def open_window(self, executable):
         from ctypes import wintypes as w
@@ -890,6 +1229,7 @@ class Transactions(unittest.TestCase):
         ui.WaitForInputIdle.argtypes = [w.HANDLE, w.DWORD]
         ui.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
         ui.IsWindowVisible.argtypes = [w.HWND]
+        ui.IsWindow.argtypes = [w.HWND]
         ui.SendMessageTimeoutW.argtypes = [
             w.HWND,
             w.UINT,
@@ -1201,7 +1541,9 @@ class Transactions(unittest.TestCase):
                 self.assertEqual(app.wait(15), 0)
             else:
                 self.stop(app)
-            self.assertEqual(self.path.read_bytes(), original)
+            self.assertEqual(
+                without_place(self.path.read_bytes()), without_place(original)
+            )
 
     def test_title_bar(self):
         """The title bar is ours, and Windows still answers for everything it owns there."""
@@ -1550,7 +1892,7 @@ class Transactions(unittest.TestCase):
             ui.SendMessageTimeoutW(windows[0], 0x104, 0x73, 1 << 29, 2, 15000, None)
         )
         self.assertEqual(app.wait(timeout=15), 0)
-        self.assertEqual(self.path.read_bytes(), pending)
+        self.assertEqual(without_place(self.path.read_bytes()), without_place(pending))
 
     def test_overlapping_writers(self):
         self.call("save")

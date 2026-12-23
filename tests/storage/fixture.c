@@ -22,7 +22,7 @@ MakeStatus counted_daily_make(Date selected, Date today, uint32_t attempts, Dail
 /* The window, with a puzzle of one's own half typed and Settings open over it. */
 static View view;
 static SaveResult asked;
-SaveResult seen_publish(SaveFile *f) { return asked = save_publish(f); }
+SaveResult seen_again(SaveFile *f) { return asked = save_again(f); }
 static uint64_t a_time(void) { return 1000; }
 static Flow flow = {.view = &view, .file = &file, .now = a_time};
 static bool typing(void) {
@@ -104,6 +104,146 @@ static bool resume(void) {
     return ok;
 }
 
+/* What a process that is ended in play leaves, and what the next one makes of it. */
+enum { KEPT_ENTRY = 1, KEPT_NOTE, KEPT_COLOUR, KEPT_SHOWN, KEPT_APPLIED, KEPT_DAILY, KEPT_OWN, KEPT_REDO };
+static const Date today = {2026, 12, 17};
+
+static bool to_file(const char *name) {
+    static Save copy;
+    copy = file.current;
+    copy.game.started = copy.game.paused = 0;
+    copy.game.last = 0;
+    for (unsigned i = copy.game.used; i < HISTORY; i++) // no part of the game
+        copy.game.history[i] = (Position){0};
+    return im_write(name, &copy, sizeof copy, true, "kept") == IM_OK;
+}
+static bool as_in(const char *name) {
+    char *data = NULL;
+    size_t length = 0;
+    bool same = im_read(name, sizeof(Save), &data, &length) == IM_OK && length == sizeof(Save) &&
+                !memcmp(data, &file.current, sizeof(Save));
+    im_free(data);
+    return same;
+}
+static int first_empty(void) {
+    int i = 0;
+    while (file.current.game.board.grid[i])
+        i++;
+    return i;
+}
+static bool put(Action action, unsigned value, uint64_t now) {
+    Move m = save_edit(&file, action, value, now, today);
+    return (m == CHANGED || m == FINISHED || m == WRONG) && !file.dirty;
+}
+static bool finish(uint64_t now) {
+    Game *g = &file.current.game;
+    for (int i = 0; i < 81; i++)
+        if (!g->board.grid[i]) {
+            g->board.selected = i;
+            if (!put(PLACE, g->answer[i], now))
+                return false;
+        }
+    return g->board.solved;
+}
+static int keep(int kind) {
+    Game *g = &file.current.game;
+    Daily made = {0};
+    Hint h;
+    if (kind == KEPT_DAILY) {
+        if (daily_make(today, today, DEFAULT_WORK.attempts, &made) != MAKE_OK ||
+            save_replace(&file, DAILY_PUZZLE, &made) != SAVE_WRITTEN)
+            return 50;
+    } else if (kind == KEPT_APPLIED) { // one whose first step takes notes away
+        bool found = false;
+        for (uint32_t s = 1; s < 60 && !found; s++) {
+            if (make(s, HARD, DEFAULT_WORK, &made.puzzle) != MAKE_OK ||
+                save_replace(&file, GENERATED, &made) != SAVE_WRITTEN)
+                return 51;
+            for (int n = 0; n < 60 && !found; n++) {
+                if (save_hint(&file, &h) != HINT_WHERE)
+                    return 52;
+                while (h.stage != HINT_PLACE && h.stage != HINT_REMOVE)
+                    hint_next(g, &h);
+                found = h.stage == HINT_REMOVE;
+                if (save_apply_hint(&file, &h, 5, today) != HINT_APPLIED || file.dirty)
+                    return 53;
+                if (g->board.solved)
+                    break;
+            }
+        }
+        if (!found)
+            return 54;
+    } else if (kind == KEPT_OWN) {
+        static OwnResult own;
+        if (make(77, EASY, DEFAULT_WORK, &made.puzzle) != MAKE_OK)
+            return 55;
+        uint8_t draft[81];
+        for (int i = 0; i < 81; i++)
+            draft[i] = made.puzzle.grid[i];
+        if (own_check(draft, DEFAULT_WORK, &own) != OWN_READY)
+            return 56;
+        made.puzzle.seed = 0;
+        made.puzzle.level = own.level;
+        if (save_replace(&file, OWN_PUZZLE, &made) != SAVE_WRITTEN)
+            return 57;
+    }
+    int i = g->board.solved || kind == KEPT_APPLIED ? g->board.selected : first_empty();
+    g->board.selected = i; // choosing alone is not saved
+    if ((kind == KEPT_ENTRY || kind == KEPT_REDO || kind == KEPT_OWN) && !put(PLACE, g->answer[i], 10))
+        return 58;
+    if (kind == KEPT_REDO && (!put(COLOUR, 0, 20) || !put(UNDO, 0, 30) || !put(UNDO, 0, 40)))
+        return 59;
+    if (kind == KEPT_NOTE && !put(NOTE, 7, 10))
+        return 60;
+    if (kind == KEPT_COLOUR && !put(COLOUR, 0, 10))
+        return 61;
+    if (kind == KEPT_OWN && !put(NOTE, 3, 11) && file.dirty)
+        return 62;
+    if ((kind == KEPT_SHOWN || kind == KEPT_OWN) && (save_hint(&file, &h) != HINT_WHERE || file.dirty))
+        return 63;
+    if (kind == KEPT_DAILY && !finish(100))
+        return 64;
+    return to_file("kept") ? 0 : 65;
+}
+/* Everything is there, and each step goes back and forth. */
+static int found(int kind) {
+    Game *g = &file.current.game;
+    if (!as_in("kept") || g->started || g->paused)
+        return 70;
+    static Save before;
+    before = file.current;
+    unsigned steps = g->cursor;
+    if (kind == KEPT_SHOWN && (steps || !g->hint_used || save_edit(&file, UNDO, 0, 9, today) != UNCHANGED))
+        return 71;
+    if (kind == KEPT_REDO && (steps || g->used != 2 || !put(REDO, 0, 9) || !put(REDO, 0, 9)))
+        return 72;
+    while (g->cursor)
+        if (!put(UNDO, 0, 1000))
+            return 73;
+    for (int i = 0; i < 81; i++)
+        if (g->board.grid[i] != g->clues[i] || g->board.notes[i] || g->board.colour[i] ||
+            g->board.excluded[i])
+            return 74;
+    if (g->hint_used != before.game.hint_used)
+        return 75;
+    while (g->cursor < steps)
+        if (!put(REDO, 0, 1000))
+            return 76;
+    if (kind != KEPT_REDO && memcmp(&before.game.board, &g->board, sizeof(Position)))
+        return 77;
+    if (!g->board.solved && !finish(2000))
+        return 78;
+    const Statistics *s = &file.current.stats[file.current.level];
+    if (s->solved != 1 || s->clean != !g->hint_used || !file.current.credited ||
+        file.current.streak.count != (kind == KEPT_DAILY))
+        return 79;
+    if (kind == KEPT_OWN && (file.current.origin != OWN_PUZZLE || file.current.seed))
+        return 80;
+    if (kind == KEPT_DAILY && memcmp(&before.stats, &file.current.stats, sizeof before.stats))
+        return 81; // finishing it again is not another one
+    return to_file("kept") ? 0 : 82;
+}
+
 int im_main(void) {
     int count = 0;
     char **args = im_args(&count);
@@ -161,6 +301,18 @@ int im_main(void) {
         }
         return 0;
     }
+    if (im_equal(mode, "keep")) {
+        int wrong = keep((int)seed);
+        if (wrong)
+            return wrong;
+        report(SAVE_WRITTEN);
+        im_thread_sleep_ms(30000); // until it is ended
+        return 0;
+    }
+    if (im_equal(mode, "found"))
+        return found((int)seed);
+    if (im_equal(mode, "same"))
+        return as_in("kept") ? 0 : 70;
     if (im_equal(mode, "snapshot")) {
         static uint8_t data[SAVE_MAX];
         size_t length;
@@ -304,7 +456,9 @@ int im_main(void) {
         rest = file.current;
         for (int i = 0; i < SETTINGS; i++)
             setting_put(&rest, i, 0);
-        uint32_t sum = 0; // of everything else in the file
+        rest.prefs.x = rest.prefs.y = 0; // the window's place goes into the file with each save
+        rest.prefs.width = rest.prefs.height = 0;
+        uint32_t sum = 0;                // of everything else in the file
         for (size_t i = 0; i < sizeof rest; i++)
             sum = sum * 31 + ((unsigned char *)&rest)[i];
         im_text t = {0};

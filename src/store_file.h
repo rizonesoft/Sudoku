@@ -21,11 +21,20 @@ typedef struct {
     im_result error;
     bool ready, dirty;
     unsigned notices;
+    bool sealed;     /* nothing is written any more: a newer version has the file, or the person said so */
+    SaveResult last; /* of the newest save of what is played */
+    /* The window's own: its place just before a save, and the settings before the puzzle is proved. */
+    void (*place)(Preferences *prefs);
+    void (*early)(void *context, const Preferences *prefs);
+    bool (*moves)(void *context); /* may a damaged file be moved at the start? */
+    void *context;
 } SaveFile;
 SaveResult save_open(SaveFile *file, uint32_t fresh_seed);
 /* Retry a transient startup read without ever publishing over it. */
 SaveResult save_startup(SaveFile *file, uint32_t fresh_seed);
 SaveResult save_publish(SaveFile *file);
+/* The same, but another program that holds the file is not waited for, as every edit does. */
+SaveResult save_again(SaveFile *file);
 /* Begin the puzzle again. The old session stays, here and in the file, unless the new one was written. */
 SaveResult save_restart(SaveFile *file);
 /* Put a puzzle that was just made in the place of this one, or leave everything as it is. */

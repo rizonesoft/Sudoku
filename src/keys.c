@@ -39,7 +39,7 @@ bool key_available(const View *v, Command c) {
 
 /* A pause leaves Resume and nothing else. */
 bool key_enabled(const View *v, Command c) {
-    return (c == RESUME || !v->game->paused) && key_available(v, c);
+    return !v->vacant && (c == RESUME || !v->game->paused) && key_available(v, c);
 }
 
 Element *element(View *v, int index) {

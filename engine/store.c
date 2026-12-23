@@ -205,14 +205,16 @@ static int transition(const Game *g, const Position *a, const Position *b, const
     return 1;
 }
 
+static int preferences(const Preferences *p) {
+    return p->theme <= 2 && p->clashes <= 1 && p->same <= 1 && p->peers <= 1 && p->remaining <= 1 &&
+           p->timer <= 1 && p->height <= 65535 && p->width <= 65535 && !p->height == !p->width;
+}
+
 static int valid(const Save *s, const Proof *proof, uint8_t answer[81]) {
     const Game *g = &s->game;
-    const Preferences *p = &s->prefs;
     if ((g->board.solved && !s->credited) || g->truncated > 1 || (g->truncated && !g->used) ||
         g->head >= HISTORY || g->cursor > g->used || g->used > HISTORY || g->hint_used > 1 ||
-        g->auto_check > 1 || s->credited > 1 || p->theme > 2 || p->clashes > 1 || p->same > 1 ||
-        p->peers > 1 || p->remaining > 1 || p->timer > 1 || p->height > 65535 || p->width > 65535 ||
-        !!p->height != !!p->width || s->streak.last > 3652059 || s->streak.count > s->streak.last ||
+        g->auto_check > 1 || s->credited > 1 || !preferences(&s->prefs) || s->streak.last > 3652059 || s->streak.count > s->streak.last ||
         !!s->streak.count != !!s->streak.last || !extensions(s))
         return 0;
     for (int i = 0; i < LEVELS; i++)
@@ -403,9 +405,7 @@ StoreStatus store_encode_proved(const Save *s, const Proof *proof, uint8_t *data
     return STORE_OK;
 }
 
-StoreStatus store_decode(const uint8_t *data, size_t length, Proof proofs[2], Save *out, Save *scratch) {
-    if (!proofs || !out || !scratch || out == scratch)
-        return STORE_INVALID;
+static StoreStatus parse(const uint8_t *data, size_t length, Save *scratch) {
     StoreStatus status = store_header(data, length);
     if (status != STORE_OK)
         return status;
@@ -415,9 +415,23 @@ StoreStatus store_decode(const uint8_t *data, size_t length, Proof proofs[2], Sa
     scratch->minor = data[5];
     scratch->game.head = 0;
     payload(&io, 0, scratch);
+    return io.failed ? STORE_DAMAGED : STORE_OK;
+}
+
+int store_preferences(const uint8_t *data, size_t length, Save *scratch, Preferences *out) {
+    if (!scratch || !out || parse(data, length, scratch) != STORE_OK || !preferences(&scratch->prefs))
+        return 0;
+    *out = scratch->prefs;
+    return 1;
+}
+
+StoreStatus store_decode(const uint8_t *data, size_t length, Proof proofs[2], Save *out, Save *scratch) {
+    if (!proofs || !out || !scratch || out == scratch)
+        return STORE_INVALID;
+    StoreStatus status = parse(data, length, scratch);
+    if (status != STORE_OK)
+        return status;
     uint8_t answer[81];
-    if (io.failed)
-        return STORE_DAMAGED;
     const Proof *proof = &proofs[!proved(scratch, &proofs[0])];
     if (!valid(scratch, proof, answer))
         return STORE_DAMAGED;
