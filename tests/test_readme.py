@@ -1,6 +1,7 @@
 """Hold the README and the guides against the program, the roadmap and each other. Nothing here needs a network."""
 
 import hashlib
+import html
 import itertools
 import json
 import os
@@ -876,7 +877,7 @@ class Live(unittest.TestCase):
             f"{self.at}/{n}": "Good place"
             for n in ("", "none", "good.png", "error", "moved", "home", "busy")
         }
-        places[self.at + "/error"] = ".*place"
+        places[self.at + "/error"] = "Page not found: Good place"
         for path, fault, unknown in (
             ("/", "", ""),
             ("/none", "answers 404", ""),
@@ -908,18 +909,17 @@ class Live(unittest.TestCase):
                 ),
             )
             self.assertEqual(got == ("", ""), title == good, got)
-        # A site of the family is known by its whole title: its name alone stands on its error and sign-in pages too.
+        # A place is known by its whole title: a page that keeps the start, the end or all of it is another one.
         for url, said in readme.PLACES.items():
-            if "github.com" in url:
-                continue
-            name = re.match(r"Impossible (OS fonts|\w+)", said)[0]
-            for title in (name, f"{name}: Sign in", f"{name}: Something went wrong"):
-                page = f"<title>{title}</title>".encode()
+            half = len(said) // 2
+            other = [f"{said} | Sign in", f"Sign in: {said}", said[:half], said[half:]]
+            other += [f"{said[:half]} | Sign in", f"{said.split(':')[0]}: Sign in"]
+            for title in (said, *other):
+                page = f"<title>{html.escape(title)}</title>".encode()
                 got = readme.look_at_link(
                     url, lambda url, page=page: (200, "text/html", page, url)
                 )
-                if title != said:
-                    self.assertIn(repr(title), got[0], url)
+                self.assertEqual(got == ("", ""), title == said, (url, title))
         got = readme.look_at_link(
             "http://127.0.0.1:1/", places={"http://127.0.0.1:1/": "x"}
         )

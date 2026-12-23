@@ -44,15 +44,20 @@ WORDS = {
     "banner": "Impossible Sudoku: Sudoku with a generator, a solver and hints that explain themselves. "
     "Beside the name, one row of a puzzle and the icon.",
 }
-# What stands at each place outside, by its whole title, so that an error page or another place is seen.
+# What stands at each place outside: its whole title and no pattern of it, so that an error page, a sign-in page or another
+# place is seen, whatever part of the title it keeps. When an owner words a title anew, the check names the new one.
 PLACES = {
-    f"{HERE}/actions/workflows/pre-commit-commits.yml": r"pre-commit commits · GitHub",
-    "https://github.com/rizonesoft/ImpossibleSDK": r"GitHub - rizonesoft/ImpossibleSDK: .*",
-    "https://github.com/rizonesoft/impossible-os": r"GitHub - rizonesoft/impossible-os: .*",
-    "https://impossibleos.co/": r"Impossible OS: A Modern Operating System .*",
-    "https://sdk.impossibleos.co/": r"Impossible SDK: A small C kit .*",
-    "https://brand.impossibleos.co/": r"Impossible Brand: the art of Impossible OS",
-    "https://fonts.impossibleos.co/": r"Impossible OS fonts",
+    f"{HERE}/actions/workflows/pre-commit-commits.yml": "pre-commit commits · GitHub",
+    "https://github.com/rizonesoft/ImpossibleSDK": "GitHub - rizonesoft/ImpossibleSDK: The small C kit "
+    "for Windows programs that Impossible OS will run too: one list of functions, Windows 11 controls in portable C "
+    "· GitHub",
+    "https://github.com/rizonesoft/impossible-os": "GitHub - rizonesoft/impossible-os: A 64-bit operating system "
+    "built from scratch for modern x86-64 hardware: UEFI boot, a compositing desktop, and a native Win32 API. "
+    "· GitHub",
+    "https://impossibleos.co/": "Impossible OS: A Modern Operating System with Native Win32 & Linux Compatibility",
+    "https://sdk.impossibleos.co/": "Impossible SDK: A small C kit for Windows programs that Impossible OS will run too.",
+    "https://brand.impossibleos.co/": "Impossible Brand: the art of Impossible OS",
+    "https://fonts.impossibleos.co/": "Impossible OS fonts",
 }
 # What each badge has to say, by its words on the page.
 BADGES = {
@@ -170,7 +175,7 @@ def look_at_link(url, get=fetch, places=PLACES):
     url = urldefrag(url)[0]
     want = places.get(url)
     if file := re.fullmatch(re.escape(HERE) + r"/blob/([0-9a-f]{40})/([\w./-]+)", url):
-        want = re.escape(f"Sudoku/{file[2]} at {file[1]} · rizonesoft/Sudoku · GitHub")
+        want = f"Sudoku/{file[2]} at {file[1]} · rizonesoft/Sudoku · GitHub"
     if not want:
         return f"nobody has said what {url} is", ""
     status, kind, body, at = get(url)
@@ -181,7 +186,7 @@ def look_at_link(url, get=fetch, places=PLACES):
     if at != url:
         return f"{url} leads to {at}", ""
     title = title_of(body)
-    if kind != "text/html" or not re.fullmatch(want, title) or ERROR.search(title):
+    if kind != "text/html" or title != want or ERROR.search(title):
         return f"{url} is {title or kind!r}", ""
     return "", ""
 
