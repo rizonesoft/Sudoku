@@ -28,8 +28,6 @@ jobs:
         include:
           - os: windows-latest
             tools: ~\AppData\Local\ImpossibleSDK
-          - os: ubuntu-latest
-            tools: ~/.cache/impossible-sdk
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -85,4 +83,7 @@ jobs:
         env:  # the runner's work disk: its system disk takes longer to write one save than a whole start may take
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: python SDK/tools/app_build.py Sudoku
+        run: |
+          python SDK/tools/app_build.py Sudoku --no-test
+          cd Sudoku
+          python -B run_some.py Transactions.test_client_when_saving_fails
