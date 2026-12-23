@@ -23,7 +23,7 @@ from PIL import Image, PngImagePlugin
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import pictures, readme
-from tools.windows_test import run_windows
+from tools.windows_test import needs_windows, run_windows
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
 # Each line that says what Sudoku does, with the sections that deliver it. A section below zero is one that the line
@@ -547,6 +547,7 @@ class Readme(unittest.TestCase):
         for n, what in found.items():
             self.assertTrue(what.startswith(OPEN[n]))
 
+    @needs_windows
     def test_keys(self):
         listing = run_windows(
             [BUILD / "window-tests.exe", "--keys"],

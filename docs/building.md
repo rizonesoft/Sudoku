@@ -32,6 +32,10 @@ The program is `build/linux/Sudoku.exe` after a build in WSL and `build/windows/
 
 The tests open their windows on a private desktop of the SDK, so nothing comes up on your screen and nothing takes the keyboard from you.
 
+## What does GitHub build?
+
+[Build](../.github/workflows/build.yml) runs the same command for every pushed change of the program, its tests or its documents, on Windows and on Linux beside each other. GitHub's Linux cannot start a program of Windows, so it skips those tests, and the Windows beside it runs them. Two checks need a PC with WSL: whether Windows and WSL build the same file (`python3 ../SDK/tools/prove.py .` after a commit), and the window on a screen at 150 percent.
+
 ## Where is what?
 
 | Folder | What is in it |

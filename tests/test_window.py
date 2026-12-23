@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.windows_test import capture_root, run_windows
+from tools.windows_test import capture_root, needs_windows, run_windows
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
 CAPTURE = BUILD / "Sudoku-capture.exe"
@@ -23,6 +23,7 @@ def native(folder):
     return subprocess.check_output(["wslpath", "-w", str(folder)], text=True).strip()
 
 
+@needs_windows
 class Window(unittest.TestCase):
     def test_events_and_layout(self):
         run_windows([BUILD / "window-tests.exe"], check=True)

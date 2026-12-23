@@ -2,7 +2,7 @@ name: native input
 
 # Operates the title bar with real mouse, touch, pen and keyboard input. A private desktop receives none, and on a person's own
 # desktop it could land in their work, so tests/native_input.py runs here and nowhere else. The build and every other
-# test are app_build.py and prove.py on a WSL machine.
+# test are in build.yml, and prove.py on a WSL machine.
 on:
   push:
     branches: [main]

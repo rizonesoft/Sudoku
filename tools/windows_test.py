@@ -6,9 +6,14 @@ import runpy
 import shutil
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Windows and WSL always have it. GitHub's Linux has not, and its Windows runs these tests beside it.
+needs_windows = unittest.skipUnless(
+    os.name == "nt" or shutil.which("wslpath"), "starts a program of Windows"
+)
 
 
 @functools.cache

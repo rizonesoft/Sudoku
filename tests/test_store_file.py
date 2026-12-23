@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.windows_test import launcher, run_windows, windows_python
+from tools.windows_test import launcher, needs_windows, run_windows, windows_python
 
 HERE = ROOT / "tests/storage"
 
@@ -65,6 +65,7 @@ def build(folder):
     return folder / "storage-fixture.exe"
 
 
+@needs_windows
 class FileStorage(unittest.TestCase):
     def test_windows_transactions(self):
         with tempfile.TemporaryDirectory() as tmp:

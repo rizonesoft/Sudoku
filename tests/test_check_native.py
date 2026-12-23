@@ -32,7 +32,7 @@ if mode == 'hang':
     child = subprocess.Popen([sys.executable,'-c','import time; time.sleep(40)'])
     (base/'pids').write_text(f'{os.getpid()} {child.pid}')
     time.sleep(40)
-d = Path('design')
+d = Path(DESIGN)
 png = out/(key+'.png')
 layout = out/'layout.json'
 one = json.loads((d/'layout.json').read_text())[s]
@@ -87,7 +87,7 @@ class Capture(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
         self.app = self.base / "stand in"
-        self.app.write_text(FIXTURE)
+        self.app.write_text(FIXTURE.replace("DESIGN", repr(str(DESIGN))))
         self.app.chmod(0o700)
 
     def check(self, mode="", args=("Playing",), ok=False):

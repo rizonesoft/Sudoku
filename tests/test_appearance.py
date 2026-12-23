@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.windows_test import run_windows
+from tools.windows_test import needs_windows, run_windows
 
 APP = (
     Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
@@ -42,6 +42,7 @@ class Appearance(unittest.TestCase):
             self.assertTrue(data in binary, weight)
         self.assertTrue((ROOT / "assets/fonts/OFL.txt").is_file())
 
+    @needs_windows
     def test_palette(self):
         for path in (ROOT / "src").rglob("*"):
             if path.suffix in (".c", ".h") and path.name != "colours.c":
@@ -79,6 +80,7 @@ class Appearance(unittest.TestCase):
             )
         self.assertEqual(i, 1)
 
+    @needs_windows
     def test_embedded_type(self):
 
         for theme in ("--dark", "--light", "--dark-mica", "--light-mica"):
@@ -103,6 +105,7 @@ class Appearance(unittest.TestCase):
                 masks.add(mask)
             self.assertEqual(len(masks), 4)
 
+    @needs_windows
     def test_surface(self):
         for mode in [
             "dark",
@@ -159,6 +162,7 @@ class Appearance(unittest.TestCase):
                         (mode, x, y, pixel, rgb),
                     )
 
+    @needs_windows
     def test_advances(self):
         items = [i for state in LAYOUT.values() for i in state["items"]]
         chars = sorted(set("".join(i.get("text", "") for i in items)))
