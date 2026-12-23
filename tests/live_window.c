@@ -969,7 +969,7 @@ static bool answered(void) {
 static bool levels(im_window *win, im_canvas *canvas, int way) {
     static Position before;
     Game *g = view.game;
-    for (int level = 0, late = 0; level < LEVELS;) {
+    for (int level = 0; level < LEVELS; level++) {
         uint64_t ms = 0, disk = 0;
         int a = 0;
         while (g->clues[a])
@@ -998,11 +998,9 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
         }
         if (!arrives(GENERATED, level))
             return false;
-        // Each level by each way. What the program does itself is held to 25 ms in every start, and there is
-        // no second try. Only when the disk took long to write is the whole start measured again.
-        if (ms - disk <= 25 && ms <= 50)
-            level++, late = 0;
-        else if (ms - disk > 25 || ++late == 10) {
+        // Each level by each way, once: with its save within 50 ms, and what the program does itself
+        // within 25.
+        if (ms > 50 || ms - disk > 25) {
             im_text why = {0};
             im_add(&why, "a start took ");
             im_add_number(&why, ms, 1);

@@ -758,7 +758,10 @@ class Transactions(unittest.TestCase):
                 f"live window {dpi} DPI, six paints, capture process reported {dpi} DPI for both matching themes",
                 file=sys.stderr,
             )
-        # GitHub's Windows has one screen, at 100 percent. Everywhere else both scales have to be there.
+        # GitHub's Windows has one screen, at 100 percent, so its run proves nothing about another scale and
+        # says so. Everywhere else both have to be there.
+        if HOSTED and 144 not in verified:
+            print("no screen at 144 DPI: only a run on a PC proves it", file=sys.stderr)
         scales = {96} if HOSTED else {96, 144}
         self.assertFalse(scales - verified, f"needs a screen at each of {scales} DPI")
         self.assertEqual(paint(8), b"idle hold ok\n")
