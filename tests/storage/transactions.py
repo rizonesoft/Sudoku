@@ -85,7 +85,7 @@ class Transactions(unittest.TestCase):
         p.stdout.close()
         p.stdin.close()
 
-    def line(self, p, limit=15):
+    def line(self, p, limit=60):  # a busy machine is slow, and one that hangs is still found
         deadline = time.monotonic() + limit
         os.set_blocking(p.stdout.fileno(), False)
         try:

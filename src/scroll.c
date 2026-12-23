@@ -32,8 +32,10 @@ void page_limit(View *v, im_fixed limit) {
         limit = v->page.offset;
     int64_t pixel = limit > 0 ? ((int64_t)limit * v->scale + (1LL << 32) - 1) >> 32 : 0;
     v->page.limit = (im_fixed)(pixel * IM_ONE * IM_ONE / v->scale); // the end is a whole pixel too
-    if (!pixel || held(v))
+    if (!pixel || held(v)) {
         page_stop(v);
+        v->page.touched = false; // what covers it has the rest of the contact
+    }
     move_to(v, v->page.offset);
 }
 /* Just as far as it takes. What is higher than the room shows its beginning. */
@@ -112,14 +114,6 @@ void page_step(View *v) {
     if (at <= 0 || at >= p->limit) // the page has no more to show, and does not bounce
         im_scroll_inertia_stop(&p->run);
 }
-/* The control under the pointer is another one now. */
-static void moved(View *v) {
-    cancel_press(v);
-    v->hover = NONE;
-    v->hovered_cell = -1;
-    layout(v);
-}
-
 /* True when the event has moved the page or belongs to a contact that does, and nothing else may have it. */
 bool page_event(View *v, const im_event *e) {
     Scroll *p = &v->page;
@@ -135,12 +129,13 @@ bool page_event(View *v, const im_event *e) {
                 e->kind == IM_SESSION_LOCK_CHANGED;
     if (e->kind == IM_KEY_DOWN) // where the key leads to is where the page stays
         im_scroll_inertia_stop(&p->run);
+    if ((up || lost) && e->pointer_id == p->contact)
+        p->touched = false;
     bool mine = (p->moving || p->dragged) && e->pointer_id == p->contact;
     if (ends) { // the finger may still be down, and what it does from now on is nothing
         im_scroll_inertia_stop(&p->run);
         im_gesture_init(&p->touch, 0);
-        p->dragged = false;
-        p->over = true;
+        p->dragged = p->touched = false;
         return false;
     }
     if (mine && (up || lost)) {
@@ -169,23 +164,23 @@ bool page_event(View *v, const im_event *e) {
         if (!e->dy || (e->mods & IM_MOD_CTRL))
             return false;
         im_fixed before = p->offset;
-        p->rest -= e->dy * DIP(NOTCH); // a touch pad sends parts of a notch, and none is lost
+        p->rest -= (int64_t)e->dy * DIP(NOTCH); // a touch pad sends parts of a notch, and none is lost
         im_scroll_inertia_stop(&p->run);
         move_to(v, before + p->rest / 120);
         p->rest = p->offset == 0 || p->offset == p->limit ? 0 : p->rest - (p->offset - before) * 120;
         if (p->offset != before)
-            moved(v);
+            cancel_press(v);
         return true;
     }
     if (e->kind == IM_KEY_DOWN && !(e->mods & (IM_MOD_CTRL | IM_MOD_ALT | IM_MOD_SHIFT)) && e->key >= 0x21 &&
-        e->key <= 0x24) {
+        e->key <= 0x24 && !(e->physical_shift && e->keypad_digit)) { // Shift and a digit locks it
         int64_t page = room.bottom - room.top - DIP(NOTCH);
         page_stop(v);
         move_to(v, e->key == 0x21   ? p->offset - page
                    : e->key == 0x22 ? p->offset + page
                    : e->key == 0x23 ? p->limit
                                     : 0);
-        moved(v);
+        cancel_press(v);
         return true;
     }
     if (device == IM_POINTER_KIND_MOUSE) {
@@ -199,29 +194,32 @@ bool page_event(View *v, const im_event *e) {
         }
         if (!p->dragged || e->pointer_id != p->contact || !(down || move))
             return false;
+        track_square(v, e, device);
         move_bar(v, y);
-        moved(v);
+        cancel_press(v);
         return true;
     }
     if (!down && !move)
         return false;
-    if (down && (!p->moving || p->over || e->pointer_id == p->contact)) {
+    if (p->touched && e->pointer_id != p->contact)
+        return true; // a second finger does nothing meanwhile
+    if (down) {
         page_stop(v);
         im_gesture_init(&p->touch, 0);
-        p->over = false;
+        p->touched = inside;
         p->rest = 0;
         p->contact = e->pointer_id;
         if (!inside)
             return false;
     }
+    if (!p->touched)
+        return mine;
     im_input_event in = {.kind = down ? IM_INPUT_POINTER_DOWN : IM_INPUT_POINTER_MOVE,
                          .device = device == IM_POINTER_KIND_PEN ? IM_DEVICE_PEN : IM_DEVICE_TOUCH,
                          .pointer_id = e->pointer_id,
                          .timestamp_ms = e->timestamp_ms ? e->timestamp_ms : v->now_ms,
                          .dev_x = DIP(e->x),
                          .dev_y = DIP(e->y)};
-    if (e->pointer_id != p->contact)
-        return p->moving; // a second finger does nothing meanwhile
     im_gesture_event out = {0};
     im_gesture_process(&p->touch, &in, v->scale, &out);
     if (out.kind == IM_GESTURE_DRAG_START) {
@@ -233,7 +231,8 @@ bool page_event(View *v, const im_event *e) {
         p->rest -= out.dy;
         move_to(v, before + p->rest);
         p->rest = p->offset == 0 || p->offset == p->limit ? 0 : p->rest - (p->offset - before);
-        moved(v);
+        cancel_press(v);
+        hover_end(v);
     }
     return p->moving;
 }

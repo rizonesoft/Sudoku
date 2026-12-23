@@ -247,12 +247,19 @@ bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc
         }
         g->image.glyphs = &g->glyphs;
     }
-    bool all = g->scale != v->scale || g->contrast != contrast ||
+    // Between two pixels the grid has the same size elsewhere, and its lines round to others.
+    im_rect edges[9];
+    for (int i = 0; i < 9; i++) {
+        im_rect r = grid_focus(v, i * 10);
+        edges[i] = (im_rect){r.left - left, r.top - top, r.right - left, r.bottom - top};
+    }
+    bool all = g->scale != v->scale || g->contrast != contrast || memcmp(g->edges, edges, sizeof edges) ||
                memcmp(g->colours, style->colour, sizeof g->colours);
     g->scale = v->scale;
     g->contrast = contrast;
     g->repainted = 0;
     if (all) {
+        memcpy(g->edges, edges, sizeof edges);
         memcpy(g->colours, style->colour, sizeof g->colours);
         fill(&g->image, 0, 0, w, h, g->colours[GRID_BASE]);
     }

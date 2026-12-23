@@ -16,6 +16,7 @@ typedef struct {
     Square cells[81];
     uint32_t colours[ROLE_COUNT];
     im_fixed scale;
+    im_rect edges[9]; /* of the squares of the diagonal in the image */
     bool contrast;
     int repainted;
 } Grid;

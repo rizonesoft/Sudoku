@@ -1756,9 +1756,11 @@ static bool reaches(im_window *win, im_canvas *canvas) {
         return false;
     repaint(win, canvas);
     // The arrows through every square, and Tab through every control and back to the first.
+    bool been[81] = {0};
     for (int i = 0; i < 81; i++) {
-        if (!type(win, i % 9 == 8 ? 40 : 39) || !in_room(page_box(p->selected)))
-            return false;
+        if (!type(win, i % 9 == 8 ? 40 : 39) || !in_room(page_box(p->selected)) || been[p->selected])
+            return false; // 81 different ones are all of them
+        been[p->selected] = true;
         repaint(win, canvas);
     }
     if (!type(win, 'C') && !type(win, 'H'))

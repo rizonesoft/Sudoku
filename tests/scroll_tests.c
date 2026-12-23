@@ -95,6 +95,12 @@ static bool in_view(im_rect r) {
 }
 
 static int by_wheel(void) {
+    // Six notches in one event, which a 32-bit product cannot hold. The build stops at one that overflows.
+    fresh();
+    wheel(-720, 0);
+    CHECK(v.page.offset == v.page.limit);
+    wheel(720, 0);
+    CHECK(!v.page.offset);
     fresh();
     im_fixed end = v.page.limit;
     CHECK(end > DIP(150) && end < DIP(200) && !v.page.offset);
@@ -135,6 +141,18 @@ static int by_key(void) {
     CHECK(key(END, 0) && v.page.offset == v.page.limit);
     CHECK(key(PAGE_DOWN, 0) && v.page.offset == v.page.limit);
     CHECK(key(HOME, 0) && !v.page.offset && untouched());
+    // Shift and a digit of the keypad comes as one of these keys without Shift, and locks its digit.
+    static const int navigation[] = {END, 40, PAGE_DOWN, 37, 12, 39, HOME, 38, PAGE_UP};
+    wheel(-60, 0);
+    im_fixed at = v.page.offset;
+    for (int d = 1; d <= 9; d++) {
+        send((im_event){
+            .kind = IM_KEY_DOWN, .key = navigation[d - 1], .physical_shift = true, .keypad_digit = d});
+        CHECK(v.lock == d && at && v.page.offset == at);
+    }
+    // Without Shift it is the key that it says.
+    send((im_event){.kind = IM_KEY_DOWN, .key = HOME, .keypad_digit = 7});
+    CHECK(!v.page.offset && v.lock == 9);
     return 0;
 }
 static int by_bar(void) {
@@ -391,6 +409,26 @@ static void fling(void) {
     clock_ms -= 8;
     contact(IM_POINTER_KIND_TOUCH, UP, 3, 160, 190);
 }
+/* What the page has at a place of the window, from the boxes alone. */
+static bool under(int x, int y, Command on, int square) {
+    int found = -1;
+    Command control = NONE;
+    im_fixed at_x = dip(&v, PIXEL(x)), at_y = dip(&v, PIXEL(y));
+    im_rect room = page_room(&v);
+    bool inside = at_y >= room.top && at_y < room.bottom;
+    for (int i = 0; inside && i < 81; i++) {
+        im_rect r = grid_cell(v.grid, i);
+        if (at_x >= r.left && at_x < r.right && at_y >= r.top && at_y < r.bottom)
+            found = i;
+    }
+    for (int i = 0; i < v.count + v.key_count; i++) {
+        const Element *e = element(&v, i);
+        if (e->button && (inside || e->pinned) && at_x >= e->box.left && at_x < e->box.right &&
+            at_y >= e->box.top && at_y < e->box.bottom)
+            control = e->button;
+    }
+    return found == square && (control ? control : found >= 0 ? CELL : NONE) == on;
+}
 /* A page that moves takes the pointer's place from under it, and what moves it ends what moved it before. */
 static int letting_go(void) {
     enum { WHEEL, KEY, FINGER, BAR_DRAG };
@@ -399,7 +437,8 @@ static int letting_go(void) {
             fresh();
             wheel(-1200, 0); // so far that the tools are seen too
             im_rect r = over ? *place_of(TOOL_NOTES) : grid_cell(v.grid, 80);
-            contact(IM_POINTER_KIND_MOUSE, MOVE, 1, (r.left + r.right) / (2 * IM_ONE), r.top / IM_ONE + 9);
+            int x = (r.left + r.right) / (2 * IM_ONE), y = r.top / IM_ONE + 9;
+            contact(IM_POINTER_KIND_MOUSE, MOVE, 1, x, y);
             CHECK(over ? v.hover == TOOL_NOTES : v.hovered_cell == 80);
             im_event e = {.kind = IM_POINTER_WHEEL, .dy = 120, .timestamp_ms = clock_ms, .y = PIXEL(150)};
             if (way == KEY)
@@ -420,10 +459,30 @@ static int letting_go(void) {
                 v.hover = over ? TOOL_NOTES : NONE;
             }
             im_fixed top = v.grid.top, at = v.page.offset;
+            Command was = v.hover;
+            int square = v.hovered_cell;
             CHECK(window_event(&v, &e, &command) && v.page.offset < at);
-            CHECK(v.hover == NONE && v.hovered_cell == -1 && !v.pressed);
-            CHECK(v.grid.top == top + at - v.page.offset); // laid out before the next event
+            layout(&v);
+            CHECK(!v.pressed && v.grid.top == top + at - v.page.offset);
+            if (way == WHEEL || way == KEY) { // the pointer stands still, over something else
+                CHECK(v.hover != was || v.hovered_cell != square);
+                CHECK(under(x, y, v.hover, v.hovered_cell));
+            } else
+                CHECK(v.hover == NONE && v.hovered_cell == -1);
         }
+    // So it is when the keyboard or a frame moves the page. A pointer that has left is over nothing.
+    for (int left = 0; left < 2; left++) {
+        fresh();
+        contact(IM_POINTER_KIND_MOUSE, MOVE, 1, 160, 200);
+        CHECK(under(160, 200, v.hover, v.hovered_cell) && v.hovered_cell >= 0);
+        int square = v.hovered_cell;
+        if (left)
+            send((im_event){.kind = IM_POINTER_LEAVE, .pointer_id = 1});
+        page_show(&v, (im_rect){0, DIP(300), DIP(320), DIP(432)});
+        layout(&v);
+        CHECK(v.page.offset && v.hovered_cell != square);
+        CHECK(left ? !v.hover && v.hovered_cell < 0 : under(160, 200, v.hover, v.hovered_cell));
+    }
     // At its end the page does not move, and the pointer stays where it is.
     fresh();
     key(0x23, 0);
@@ -449,6 +508,41 @@ static int letting_go(void) {
             contact(IM_POINTER_KIND_MOUSE, DOWN, 1, 316, page_bar(&v).top / IM_ONE + 5);
         CHECK(!v.page.run.active);
     }
+    // A second finger comes while the first presses a digit. The first still moves the page, and enters
+    // nothing.
+    for (im_pointer_kind device = IM_POINTER_KIND_TOUCH; device <= IM_POINTER_KIND_PEN; device++) {
+        fresh();
+        key(0x23, 0);
+        before = game;
+        im_rect five = *place_of(DIGIT_1 + 4);
+        int x = (five.left + five.right) / (2 * IM_ONE), y = five.top / IM_ONE + 5;
+        im_fixed was = v.page.offset;
+        contact(device, DOWN, 7, x, y);
+        CHECK(v.pressed == DIGIT_1 + 4);
+        contact(IM_POINTER_KIND_TOUCH, DOWN, 8, 160, 100);
+        contact(IM_POINTER_KIND_TOUCH, MOVE, 8, 160, 140);
+        CHECK(v.page.offset == was && v.pressed == DIGIT_1 + 4);
+        contact(device, MOVE, 7, x, y + 12);
+        CHECK(v.page.moving && !v.pressed && near(was - v.page.offset, 12));
+        contact(device, UP, 7, x, y + 12);
+        contact(IM_POINTER_KIND_TOUCH, UP, 8, 160, 140);
+        CHECK(untouched() && !v.page.touched);
+        // The next one is a new one.
+        was = v.page.offset;
+        contact(IM_POINTER_KIND_TOUCH, DOWN, 9, 160, 100);
+        contact(IM_POINTER_KIND_TOUCH, MOVE, 9, 160, 120);
+        CHECK(near(was - v.page.offset, 20));
+    }
+    // A menu that opens meanwhile has the rest of the contact, and the one after it is a new one too.
+    fresh();
+    contact(IM_POINTER_KIND_TOUCH, DOWN, 7, 160, 200);
+    CHECK(menu_open(&v, MORE, false, false));
+    contact(IM_POINTER_KIND_TOUCH, UP, 7, 160, 200);
+    menu_close(&v);
+    layout(&v);
+    contact(IM_POINTER_KIND_TOUCH, DOWN, 9, 160, 200);
+    contact(IM_POINTER_KIND_TOUCH, MOVE, 9, 160, 170);
+    CHECK(near(v.page.offset, 30));
     // Windows took the finger away. The next one is a new one, and a third does not disturb it.
     fresh();
     contact(IM_POINTER_KIND_TOUCH, DOWN, 7, 160, 200);
@@ -698,7 +792,7 @@ static int tips(void) {
             else
                 message_say(&v, "Everything is right so far."), layout(&v);
             bool stays = !o && (way == 0 || way == 1 || way == 4); // the row does not scroll
-            CHECK(way > 1 || (v.page.offset != at && v.hover == NONE));
+            CHECK(way > 1 || (v.page.offset != at && under(x, y, v.hover, v.hovered_cell)));
             CHECK(v.tip.is_open == stays && (v.tip_owner == NEW_GAME) == stays);
         }
     v.title = 0;

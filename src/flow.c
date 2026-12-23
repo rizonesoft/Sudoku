@@ -252,8 +252,7 @@ static void pause(Flow *f, bool on) {
         save_again(f->file); // the time of an ended process
     }
     v->focus = on ? RESUME : f->focus;
-    v->hover = NONE;
-    v->hovered_cell = -1;
+    hover_end(v);
 }
 
 bool flow_command(Flow *f, Command c) {

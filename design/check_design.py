@@ -40,6 +40,8 @@ TITLE = 32
 # at the end of a window that keeps room for a message. At 320 the row with the level is under the rule for narrow
 # windows in SPEC.md, and the page lets it run over.
 WIDTHS = {320: (510, 72), 756: (1116, 0)}
+# A wider page than its own has less edge in its area, and the limits of the whole are that much lower.
+OWN = 450
 GROWING = ("playing", "all-notes", "colours-and-lock", "clash")
 MESSAGE = 116  # what two lines of a message add to the window at 320
 
@@ -85,10 +87,10 @@ def replay(only=(), width=None, style=""):
                     window(width, slug(state))[1],
                 )
             for theme in THEMES:
-                width, height = page.evaluate(
+                wide, high = page.evaluate(
                     "([s, t]) => capture(s, t)", [state, theme.title()]
                 )
-                size = round(width), round(height)
+                size = round(wide), round(high)
                 shot = page.screenshot(
                     clip={"x": 0, "y": 0, "width": size[0], "height": size[1]}
                 )
@@ -298,7 +300,7 @@ def compare_frame(want, got, layout, system=SYSTEM):
             *(float((off > level).mean() * 100) for level in (16, 48, 96)),
             float(off.mean()),
         ),
-        LIMITS["whole"],
+        [limit * min(1, OWN / want.shape[1]) for limit in LIMITS["whole"]],
     )
     name, share = undrawn(want, got, layout)
     seen.append((f"missing or other ink in {name!r}:", share, LIMITS["drawn"]))
@@ -353,9 +355,8 @@ def controls(frames, layouts):
     """A comparison that accepts these proves nothing."""
     for key, frame in frames.items():
         layout = layouts[key.rsplit("-", 1)[0]]
-        step = max(1, round(layout["size"][0] / 450))  # larger things have less edge
         for what, changed in (
-            (f"moved by {step} pixels", np.roll(frame, step, axis=1)),
+            ("moved by a pixel", np.roll(frame, 1, axis=1)),
             ("three steps lighter", np.minimum(frame, 252) + 3),
         ):
             if not compare_frame(frame, changed.astype(np.uint8), layout):

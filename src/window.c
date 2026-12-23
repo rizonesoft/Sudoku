@@ -239,6 +239,7 @@ static void place(View *v) {
     page_limit(v, over > 0 ? over + PX(2) : 0);
 }
 static void dismiss(View *v);
+static Command hit(View *v, int x, int y);
 void layout(View *v) {
     if (v->lock && !key_available(v, LOCK_CELL))
         v->lock = 0;
@@ -251,6 +252,12 @@ void layout(View *v) {
         if (v->nodes[i].button == v->tip_owner && (was->left != is->left || was->top != is->top))
             dismiss(v); // the button is elsewhere now, and its tip would be another one's
     }
+    if (v->hovers &&
+        v->page.placed != v->page.offset) { // the pointer stands still, and something else is under it
+        v->hover = hit(v, v->hover_x, v->hover_y);
+        v->hovered_cell = grid_hit(v, v->hover_x, v->hover_y);
+    }
+    v->page.placed = v->page.offset;
 }
 static const im_allocator alloc;
 bool view_init(View *v, Game *game) {
@@ -365,10 +372,10 @@ void cancel_press(View *v) {
     v->contact = 0;
 }
 static bool on_grid(Command c) { return c == LOCK_CELL || c == CELL; }
-static Command hit(View *v, const im_event *e) {
+static Command hit(View *v, int at_x, int at_y) {
     if (v->scale <= 0)
         return NONE;
-    im_fixed x = dip(v, e->x), y = dip(v, e->y);
+    im_fixed x = dip(v, at_x), y = dip(v, at_y);
     bool outside = page_scrolls(v) && (y < page_room(v).top || y >= page_room(v).bottom);
     for (int i = 0; i < v->count + v->key_count; i++) {
         Element *a = element(v, i);
@@ -377,7 +384,7 @@ static Command hit(View *v, const im_event *e) {
             x < b.right && y >= b.top && y < b.bottom)
             return a->button;
     }
-    if (grid_hit(v, e->x, e->y) >= 0 && key_enabled(v, CELL))
+    if (grid_hit(v, at_x, at_y) >= 0 && key_enabled(v, CELL))
         return v->lock && key_enabled(v, LOCK_CELL) ? LOCK_CELL : CELL;
     return NONE;
 }
@@ -441,12 +448,21 @@ uint32_t next_frame(const View *v) {
     return tip && (!delay || tip < delay) ? tip : delay;
 }
 
-static void track_square(View *v, const im_event *e, im_pointer_kind device) {
+void track_square(View *v, const im_event *e, im_pointer_kind device) {
     if (device == IM_POINTER_KIND_TOUCH)
         return;
     v->hover_device = device;
     v->hover_contact = e->pointer_id;
+    v->hovers = true;
+    v->hover_x = e->x;
+    v->hover_y = e->y;
     v->hovered_cell = grid_hit(v, e->x, e->y);
+}
+/* Nothing is under the pointer until it comes back. */
+void hover_end(View *v) {
+    v->hovers = false;
+    v->hover = NONE;
+    v->hovered_cell = -1;
 }
 
 /* Resume, P and Escape are all that the keyboard has during a pause. */
@@ -486,8 +502,11 @@ Command handle(View *v, const im_event *e) {
     bool ends_hover =
         (e->kind == IM_POINTER_LEAVE || e->kind == IM_POINTER_CANCEL || e->kind == IM_TOUCH_CANCEL) &&
         v->hover_device == device && v->hover_contact == e->pointer_id;
-    if (ends_hover || e->kind == IM_WINDOW_FOCUS_LOST || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active))
+    if (ends_hover || e->kind == IM_WINDOW_FOCUS_LOST ||
+        (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active)) {
         v->hovered_cell = -1;
+        v->hovers = false;
+    }
     if (e->kind == IM_WINDOW_FOCUS_LOST)
         v->focus_lost = true;
     if (e->kind == IM_WINDOW_ACTIVE_CHANGED && e->active)
@@ -557,7 +576,7 @@ Command handle(View *v, const im_event *e) {
             v->grid_keyboard = v->keyboard = false;
             v->contact = e->pointer_id;
             v->device = device;
-            v->hover = v->pressed = hit(v, e);
+            v->hover = v->pressed = hit(v, e->x, e->y);
             v->focus = v->game->paused ? RESUME : on_grid(v->pressed) ? NONE : v->pressed;
             v->down_ms = v->now_ms;
             v->hold_locked = false;
@@ -573,7 +592,7 @@ Command handle(View *v, const im_event *e) {
     case IM_POINTER_MOVE:
     case IM_TOUCH_MOVE:
         if (!v->pressed || owns) {
-            v->hover = hit(v, e);
+            v->hover = hit(v, e->x, e->y);
             if (v->pressed >= TOOL_UNDO &&
                 (v->hover != v->pressed || (on_grid(v->pressed) && v->target != grid_hit(v, e->x, e->y))))
                 cancel_press(v);
@@ -587,11 +606,12 @@ Command handle(View *v, const im_event *e) {
     case IM_TOUCH_UP:
         if (owns) {
             track_square(v, e, device);
-            if (v->pressed == hit(v, e) && (!on_grid(v->pressed) || v->target == grid_hit(v, e->x, e->y))) {
+            if (v->pressed == hit(v, e->x, e->y) &&
+                (!on_grid(v->pressed) || v->target == grid_hit(v, e->x, e->y))) {
                 key_contact(v, e, false);
                 cmd = v->pressed >= TOOL_UNDO ? key_release(v, v->pressed) : v->pressed;
             }
-            v->hover = e->kind == IM_TOUCH_UP ? NONE : hit(v, e);
+            v->hover = e->kind == IM_TOUCH_UP ? NONE : hit(v, e->x, e->y);
             cancel_press(v);
         }
         break;

@@ -65,11 +65,11 @@ typedef struct {
 } Element;
 /* What moves the page, and what was last brought into view. */
 typedef struct Scroll {
-    im_fixed offset, limit;
-    int64_t rest; /* less than a pixel, or in 120ths, that the next event adds to */
+    im_fixed offset, limit, placed; /* `placed` is the offset of the last layout */
+    int64_t rest;                   /* less than a pixel, or in 120ths, that the next event adds to */
     im_scroll_inertia run;
     im_gesture_recognizer touch;
-    bool moving, dragged, over; /* a finger or the bar has it, and Windows took the finger away */
+    bool touched, moving, dragged; /* a finger is down on it, that moves it, or the bar has it */
     im_fixed grip;
     uint32_t contact;
     bool known, paused, played;
@@ -114,6 +114,8 @@ typedef struct View {
     bool keyboard, active;
     uint32_t hover_contact;
     im_pointer_kind hover_device;
+    bool hovers;          /* a mouse or a pen is over the window, */
+    int hover_x, hover_y; /* last seen here, in device pixels */
     uint32_t contact;
     im_pointer_kind device;
     int key;
@@ -166,6 +168,8 @@ void page_step(View *v);
 bool page_event(View *v, const im_event *e);
 im_rect page_bar(const View *v);
 void cancel_press(View *v);
+void track_square(View *v, const im_event *e, im_pointer_kind device);
+void hover_end(View *v);
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica);
 void key_layout(View *v);
 bool key_available(const View *v, Command c);

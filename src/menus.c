@@ -233,8 +233,7 @@ bool menu_open(View *v, Command owner, bool touch, bool keyboard) {
         m->back = owner == THEME_BUTTON ? v->focus : owner;
     if (owner != THEME_BUTTON)
         v->focus = owner;
-    v->hover = NONE;
-    v->hovered_cell = -1;
+    hover_end(v);
     return true;
 }
 void menu_close(View *v) {

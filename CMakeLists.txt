@@ -20,6 +20,8 @@ impossible_add_program(Sudoku-capture WINDOW TIER 2 SOURCES tests/capture.c src/
 impossible_add_program(accessible-tests CONSOLE TIER 2 SOURCES tests/accessible_tests.c tests/accessible_store.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c ${ENGINE} ${STYLE})
 impossible_add_program(live-window WINDOW TIER 2 SOURCES tests/live_window.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
 impossible_add_program(clipboard-read CONSOLE TIER 2 SOURCES tests/clipboard_read.c src/own_view.c src/window.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c ${ENGINE} ${STYLE})
+# A signed number that overflows stops this program, so that its tests find one the compiler hides.
+target_compile_options(scroll-tests PRIVATE -fsanitize=signed-integer-overflow -fsanitize-trap=signed-integer-overflow)
 # No grid is known that takes the engine to its limits, so the test of one's own puzzle can give those answers itself.
 set_source_files_properties(src/own_view.c PROPERTIES COMPILE_DEFINITIONS
     "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,own-view-tests>:own_check=check_probe>")

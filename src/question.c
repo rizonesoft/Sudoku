@@ -333,8 +333,7 @@ bool question_show(View *v, const Ask *ask) {
         q->opening = ++v->openings;
     question_close(v); // a press or a key that began on the last face ends with it
     cancel_press(v);
-    v->hover = NONE;
-    v->hovered_cell = -1;
+    hover_end(v);
     q->ask = *ask;
     if (!q->ask.no)
         q->ask.no = "Cancel";

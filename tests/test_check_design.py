@@ -108,6 +108,32 @@ class Compare(unittest.TestCase):
         self.assertIn("not in the design", self.check.compare_layout(want, extra))
 
     @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_the_page_is_replayed_state_after_state(self):
+        frames, layouts = self.check.replay(["playing", "clash"])
+        self.assertEqual(list(layouts), ["playing", "clash"])
+        for state in layouts:
+            self.assertEqual(layouts[state]["size"], self.layouts[state]["size"])
+            self.assertEqual(
+                list(frames[f"{state}-dark"].shape[1::-1]), layouts[state]["size"]
+            )
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_a_pixel_shows_at_every_width(self):
+        for width in self.check.WIDTHS:
+            with self.subTest(width):
+                frames, layouts = self.check.replay(["playing", "all-notes"], width)
+                self.assertEqual(list(self.check.controls(frames, layouts)), [])
+                for key, frame in frames.items():
+                    self.assertIsNotNone(
+                        self.check.compare_frame(
+                            frame,
+                            np.roll(frame, 1, axis=1),
+                            layouts[key.rsplit("-", 1)[0]],
+                        ),
+                        key,
+                    )
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
     def test_a_wrong_proportion_at_another_width(self):
         # A slight one shows in the places and types, a large one in the picture too.
         for width, slight, large in (

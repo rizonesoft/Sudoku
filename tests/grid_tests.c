@@ -270,6 +270,31 @@ int grid_tests(void) {
         grid_release(&view.board);
         view.board = saved;
     }
+    // At 125 percent the same grid a DIP further has as many pixels, and its lines round to others.
+    view.scale = dest.scale = IM_ONE * 5 / 4;
+    dest.width = 460 * 5 / 4;
+    dest.height = 532 * 5 / 4;
+    size_t bytes = (size_t)dest.stride * dest.height * 4;
+    im_rect place = view.grid;
+    int width = 0;
+    for (int further = 0; further < 2; further++) {
+        view.grid.left = place.left + further * IM_ONE;
+        view.grid.right = place.right + further * IM_ONE;
+        memset(a, 0, bytes);
+        memset(b, 0, bytes);
+        if (!grid_draw(&view, &dest, &style, view.allocator) || (width && view.board.image.width != width))
+            return 80;
+        width = view.board.image.width;
+        Grid saved = view.board;
+        view.board = (Grid){0};
+        im_surface fresh = dest;
+        fresh.pixels = b;
+        if (!grid_draw(&view, &fresh, &style, view.allocator) || memcmp(a, b, bytes))
+            return 81;
+        grid_release(&view.board);
+        view.board = saved;
+    }
+    view.grid = place;
     grid_release(&view.board);
     return 0;
 }
