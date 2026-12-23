@@ -6,6 +6,7 @@
    - invoke NAME, and toggle, expand, collapse, select, close, scroll: the pattern of that name
    - set VALUE|NAME: puts a value in the element
    - focus NAME: asks for the keyboard
+   - focused NAME: "yes" when the element says that it has the keyboard, or "no"
    - grid NAME: how many squares the grid gives by row and column, each with the name of its place
    - keep NAME: holds on to the element, also when it has gone
    - kept VERB: uses the held element, with get or a pattern as above
@@ -335,7 +336,12 @@ static void step(IUIAutomationElement *root, wchar_t *line) {
         get(e);
     else if (!wcscmp(line, L"help"))
         help(e);
-    else if (!wcscmp(line, L"where"))
+    else if (!wcscmp(line, L"focused")) {
+        BOOL has = FALSE;
+        answer(FAILED(IUIAutomationElement_get_CurrentHasKeyboardFocus(e, &has)) ? L"failed"
+               : has                                                             ? L"yes"
+                                                                                 : L"no");
+    } else if (!wcscmp(line, L"where"))
         where(e);
     else if (!wcscmp(line, L"grid"))
         grid(e);
@@ -354,7 +360,8 @@ int main(int count, char **args) {
     IUIAutomation5 *five = NULL;
     IUIAutomationCacheRequest *with_name = NULL;
     InitializeCriticalSection(&lock);
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // boxes in pixels of the screen
+    SetProcessDpiAwarenessContext(
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // boxes in pixels of the screen
     HWND window = count >= 2 ? (HWND)(uintptr_t)strtoull(args[1], NULL, 10) : NULL;
     if (!window || FAILED(CoInitializeEx(NULL, COINIT_MULTITHREADED)) ||
         FAILED(CoCreateInstance(&CLSID_CUIAutomation8, NULL, CLSCTX_INPROC_SERVER, &IID_IUIAutomation,

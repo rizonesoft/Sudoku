@@ -9,10 +9,11 @@ set(page "${app}/src/settings.c" "${app}/src/window.c" "${app}/src/keys.c" "${ap
 set(flow "${app}/src/accessible.c" "${app}/src/telling.c" "${app}/src/flow.c" "${app}/src/opening.c" "${app}/src/place.c" "${app}/src/reading.c" "${app}/src/own_view.c" "${app}/src/maker.c")
 add_executable(storage-fixture fixture.c "${app}/src/store_file.c" ${flow} ${page} ${engine})
 add_executable(close-fixture close.c "${app}/src/store_file.c" ${flow} ${page} ${engine})
-# The saving part of the storage fixture makes its puzzles through a count.
+# The saving part of the storage fixture makes its puzzles through a count, and that of the other one writes to a disk
+# that can be full.
 set(counts "$<STREQUAL:$<TARGET_PROPERTY:NAME>,storage-fixture>")
 set_source_files_properties("${app}/engine/store.c" "${app}/src/store_file.c" PROPERTIES COMPILE_DEFINITIONS
-    "$<${counts}:make=counted_make>;$<${counts}:daily_make=counted_daily_make>")
+    "$<${counts}:make=counted_make>;$<${counts}:daily_make=counted_daily_make>;$<$<NOT:${counts}>:im_file_lock_write=on_this_disk>")
 # It also reads what a save came to that the window asked for.
 set_source_files_properties("${app}/src/flow.c" PROPERTIES COMPILE_DEFINITIONS "$<${counts}:save_again=seen_again>")
 foreach(target storage-fixture close-fixture)

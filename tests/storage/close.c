@@ -59,6 +59,15 @@ static bool invalidate(im_window *win, int left, int top, int right, int bottom)
     return !broken && im_window_invalidate(win, left, top, right, bottom);
 }
 
+/* A disk that stays full until it is told otherwise. The SDK writes a part of the file and stops there. */
+static bool full;
+im_result on_this_disk(im_file_lock *lock, const void *data, size_t length, bool replace);
+im_result on_this_disk(im_file_lock *lock, const void *data, size_t length, bool replace) {
+    if (full)
+        im_file_test_fail_next(IM_FILE_FAULT_DISK_FULL, 0);
+    return im_file_lock_write(lock, data, length, replace);
+}
+
 static im_window *host;
 static bool control(im_window *win, const im_event *e) {
     if (e->kind != IM_KEY_DOWN) // its keys act whatever is held: Windows reads that from the real keyboard
@@ -78,6 +87,11 @@ static bool control(im_window *win, const im_event *e) {
         tick(win);
         broken = false;
         im_print(file.dirty ? "pending\n" : "published\n");
+        return true;
+    }
+    if (e->key == 'D') {
+        full = !full;
+        im_print(full ? "full\n" : "free\n");
         return true;
     }
     if (e->key == 'P') { // Windows can no longer show the window

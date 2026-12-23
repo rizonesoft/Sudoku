@@ -88,6 +88,7 @@ static bool did(bool ok, const char *what, const char *name) {
 /* What the bridge would send. */
 static char heard[8192];
 static int focuses, choices, changes[32], dead;
+static im_peer_id told_focus, told_choice;
 static bool refused;
 static im_peer_id meddled;
 static bool meddle; // the listener asks for something while the page is still being told
@@ -102,8 +103,10 @@ static void listen(im_peer_tree *tree, const im_peer_event *e, void *context) {
         }
     } else if (e->kind == IM_PEER_EVENT_FOCUS_CHANGED) {
         focuses++;
+        told_focus = e->peer;
     } else if (e->kind == IM_PEER_EVENT_SELECTION_ITEM_SELECTED) {
         choices++;
+        told_choice = e->peer;
     } else if (e->kind == IM_PEER_EVENT_PROPERTY_CHANGED && e->property < 32)
         changes[e->property]++;
     if (meddle) {
@@ -1371,6 +1374,9 @@ static int elsewhere(void) {
 }
 
 /* The focus is where the page has it after each step, and it comes back. */
+static bool focused_on(int i) {
+    return reader.tree.focused_peer == square(i) && view.game->board.selected == i && !view.focus;
+}
 static int focus(void) {
     CHECK(fresh());
     int i = hole(40);
@@ -1383,16 +1389,44 @@ static int focus(void) {
     for (int n = 0; n < 60; n++)
         CHECK(press_key(9, n < 30 ? 0 : IM_MOD_SHIFT));
     CHECK(accessible_focus(&reader, square(i)) && frame());
+    // Each arrow from each square, over the edges too: one event for the focus and one for the choice, both
+    // of the square that has its row and column in its name, and none with the next drawing.
+    static const struct {
+        int key, down, right;
+    } arrows[] = {{37, 0, 8}, {38, 8, 0}, {39, 0, 1}, {40, 1, 0}};
+    for (int from = 0; from < 81; from++)
+        for (int k = 0; k < 4; k++) {
+            CHECK(accessible_focus(&reader, square(from)) && frame() && focused_on(from));
+            int to = (from / 9 + arrows[k].down) % 9 * 9 + (from % 9 + arrows[k].right) % 9;
+            quiet();
+            CHECK(press_key(arrows[k].key, 0) && focuses == 1 && choices == 1 && focused_on(to));
+            CHECK(told_focus == square(to) && told_choice == square(to) && !heard[0]);
+            CHECK(frame() && focuses == 1 && choices == 1);
+        }
+    // The walk by keys alone, 100 times, with nothing that sets the focus right: each step says where it is.
+    CHECK(accessible_focus(&reader, square(i)) && frame());
     im_peer_id home = square(i);
+    enum { ALT = 18, ESCAPE = 27, ENTER = 13, TAB = 9, UP = 38, DOWN = 40, RIGHT = 39, LEFT = 37 };
     for (int n = 0; n < 100; n++) {
-        CHECK(expands("Difficulty") && press_key(40, 0) && press_key(27, 0));
-        if (reader.tree.focused_peer != home)
-            CHECK(accessible_focus(&reader, home) && frame());
-        CHECK(expands("More") && invokes("Settings") && press_key(9, 0) && press_key(9, 0) &&
-              press_key(27, 0));
-        CHECK(reader.tree.focused_peer == look("More") || reader.tree.focused_peer == home);
-        CHECK(accessible_focus(&reader, home) && frame() && reader.tree.focused_peer == home);
+        CHECK(press_key(ALT, 0) && reader.tree.focused_peer == look("Difficulty"));
+        CHECK(press_key(DOWN, 0) && press_key(DOWN, 0) && menu_shown(&view) && press_key(ESCAPE, 0));
+        CHECK(!menu_shown(&view) && reader.tree.focused_peer == look("Difficulty")); // as Windows' own menus
+        CHECK(press_key(ESCAPE, 0) && reader.tree.focused_peer == home);
+        CHECK(press_key(ALT, 0) && press_key(RIGHT, 0) && reader.tree.focused_peer == look("More"));
+        CHECK(press_key(DOWN, 0) && press_key(UP, 0) && reader.tree.focused_peer == look("Settings"));
+        CHECK(press_key(ENTER, 0) && flow.step == FLOW_SETTINGS && press_key(TAB, 0) && press_key(TAB, 0));
+        CHECK(press_key(ESCAPE, 0) && !question_shown(&view) && reader.tree.focused_peer == home);
+        CHECK(press_key('P', 0) && reader.tree.focused_peer == look("Resume") && press_key(ENTER, 0));
+        CHECK(focused_on(i) && square(i) != home); // a pause takes the squares away, and this is a new one
+        home = square(i);
+        // The next key acts there.
+        CHECK(press_key(RIGHT, 0) && press_key(LEFT, 0) && reader.tree.focused_peer == home);
     }
+    // A client that opens them gives their button the focus, and closing leaves it there.
+    CHECK(expands("Difficulty") && press_key(DOWN, 0) && press_key(ESCAPE, 0));
+    CHECK(reader.tree.focused_peer == look("Difficulty"));
+    CHECK(expands("More") && invokes("Settings") && press_key(TAB, 0) && press_key(ESCAPE, 0));
+    CHECK(reader.tree.focused_peer == look("More"));
     return 0;
 }
 

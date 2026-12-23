@@ -1,5 +1,6 @@
 """Native Windows process checks. Each test owns an isolated local app data root."""
 
+import contextlib
 import ctypes
 import hashlib
 import itertools
@@ -1367,7 +1368,9 @@ class Transactions(unittest.TestCase):
         # First, on some computers, where the focus was when the client came, and that it went to the button. Then it
         # goes to the entry once, and that is where it stays.
         moved = do("heard").split("|")
-        self.assertEqual((moved.count("focus Easy"), moved[-1]), (1, "focus Easy"), moved)
+        self.assertEqual(
+            (moved.count("focus Easy"), moved[-1]), (1, "focus Easy"), moved
+        )
         step("focus Medium")
         heard("focus Medium")
         step("invoke Medium")
@@ -1572,9 +1575,7 @@ class Transactions(unittest.TestCase):
         told(REPLACES)
         step("invoke Cancel", "expand Difficulty", "invoke Enter your own…")
         step("invoke Start")
-        puzzle = (
-            "53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79"
-        )
+        puzzle = "53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79"
         for i, digit in enumerate(puzzle):
             if digit != ".":
                 step(f"set {digit}|Row {i // 9 + 1}, column {i % 9 + 1}*")
@@ -1584,15 +1585,13 @@ class Transactions(unittest.TestCase):
         step("close Sudoku")
         self.assertEqual(app.wait(timeout=15), 0)
 
-    def test_client_when_saving_fails(self):
-        """A held file stops nothing for good: it is said, the question stays, and it is done once it can be."""
-        import _winapi
-
-        self.call("play")
-        _, windows, app = self.open_window(APP)
+    def client_saves_nothing(self, program, trouble, original, square):
+        """What a client is told while saves fail, what it can do then, and that the file is as it was."""
+        _, windows, app = self.open_window(program)
         do = self.reader(windows[0])
         step, value, told = self.steps(do)
-        square = next(
+        # Asking for each name takes half a minute, and the puzzle is the same.
+        square = square or next(
             n
             for n in (
                 do(f"get Row {r}, column {c}*").split("|")[0]
@@ -1602,34 +1601,32 @@ class Transactions(unittest.TestCase):
             if n.endswith(", empty")
         ).removesuffix(", empty")
         step(f"set 5|{square}*")
-        original = self.path.read_bytes()
-
-        def hold():
-            return _winapi.CreateFile(str(self.path), 0x80000000, 0, 0, 3, 0, 0)
+        before = self.path.read_bytes()
+        self.assertNotEqual(before, original)
 
         again = "This could not be saved. Try again."
         for opened, answer in (
             (("invoke Start this puzzle again",), "Start"),
             (("invoke Statistics", "invoke Reset…"), "Reset"),
         ):
-            handle = hold()
-            try:
+            with trouble(windows[0], app):
                 step("expand More", *opened)
                 do("heard")
                 step("invoke " + answer)
                 told(again)
                 self.assertNotEqual(do("get " + again), "none")
                 self.assertNotEqual(do("get Cancel"), "none")
-            finally:
-                _winapi.CloseHandle(handle)
-            self.assertEqual(self.path.read_bytes(), original)
+                self.assertEqual(do("focused " + answer), "yes")
+                step("invoke " + answer)  # and once more: it is said each time
+                told(again)
+                self.assertEqual(do("focused " + answer), "yes")
+            self.assertEqual(self.path.read_bytes(), before)
             step("invoke Cancel")
             if answer == "Reset":
                 step("close Statistics")
             value(square + "*", "5")
         # A setting and an entry wait for the file. Closing asks, and what is given up is not in the file.
-        handle = hold()
-        try:
+        with trouble(windows[0], app):
             step("expand More", "invoke Settings", "toggle Show the timer")
             shown = do("get Show the timer").split("|")[3]
             step("close Settings", f"set 6|{square}*", "close Sudoku")
@@ -1639,28 +1636,92 @@ class Transactions(unittest.TestCase):
             self.assertIsNone(app.poll())
             step("close Sudoku", "invoke Close")
             self.assertEqual(app.wait(timeout=15), 1)  # not all of it is kept
-        finally:
-            _winapi.CloseHandle(handle)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.path.write_bytes(original)
+        return square, shown
+
+    def test_client_when_saving_fails(self):
+        """A held file, a refused write and a full disk: it is said, the question stays, and nothing is lost."""
+        import _winapi
+
+        self.call("play")
+        original = self.path.read_bytes()
+
+        @contextlib.contextmanager
+        def held(hwnd, app):
+            handle = _winapi.CreateFile(str(self.path), 0x80000000, 0, 0, 3, 0, 0)
+            try:
+                yield
+            finally:
+                _winapi.CloseHandle(handle)
+
+        @contextlib.contextmanager
+        def refused(hwnd, app):
+            """Nobody may make a file in the folder or write one that is there: Windows says "access denied"."""
+            folder, everyone = self.path.parent, "*S-1-1-0"
+
+            def rights(*words):
+                subprocess.run(
+                    ["icacls.exe", *words], check=True, capture_output=True, timeout=30
+                )
+
+            rights(str(folder), "/deny", everyone + ":(OI)(CI)(WD,AD)")
+            try:
+                with self.assertRaises(PermissionError):
+                    (folder / "probe").write_bytes(b"")
+                yield
+            finally:
+                rights(str(folder), "/remove:d", everyone)
+
+        @contextlib.contextmanager
+        def full(hwnd, app):
+            """The same window, linked with the SDK's storage that can be full: it writes a part and stops."""
+
+            def turn(said):
+                self.key(ctypes.WinDLL("user32"), hwnd, ord("D"))
+                self.assertEqual(self.line(app), said)
+
+            turn(b"full\n")
+            try:
+                yield
+            finally:
+                if app.poll() is None:
+                    turn(b"free\n")
+
+        square = None
+        for program, trouble in (
+            (APP, held),
+            (APP, refused),
+            (EXE.with_name("close-fixture.exe"), full),
+        ):
+            with self.subTest(trouble.__name__):
+                square, shown = self.client_saves_nothing(
+                    program, trouble, original, square
+                )
         self.assertEqual(self.path.read_bytes(), original)
-        # Done again with the file free, and the program ended from outside right after it.
+        # Done again with nothing in the way, and the program ended from outside right after it.
         _, windows, app = self.open_window(APP)
         do = self.reader(windows[0])
-        step, value, told = self.steps(do)
-        value(square + "*", "5")
-        step("expand More", "invoke Settings", "toggle Show the timer")
+        step, value, _ = self.steps(do)
+        step(
+            f"set 5|{square}*",
+            "expand More",
+            "invoke Settings",
+            "toggle Show the timer",
+        )
         value("Show the timer", shown, 3)
         step("close Settings", f"set 7|{square}*")
         self.stop(app)
         _, windows, app = self.open_window(APP)
         do = self.reader(windows[0])
-        step, value, told = self.steps(do)
+        step, value, _ = self.steps(do)
         value(square + "*", "7")
         step("expand More", "invoke Start this puzzle again", "invoke Start")
         value(square + "*", "")
         self.stop(app)
         _, windows, app = self.open_window(APP)
         do = self.reader(windows[0])
-        step, value, told = self.steps(do)
+        step, value, _ = self.steps(do)
         value(square + "*", "")
         step("expand More", "invoke Settings")
         value("Show the timer", shown, 3)
@@ -1672,7 +1733,9 @@ class Transactions(unittest.TestCase):
         ui, windows, app = self.open_window(live, "text", "200")
         do = self.reader(windows[0])
         step, value, _ = self.steps(do)
-        ui.SetWindowPos.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_int] * 4 + [ctypes.c_uint]
+        ui.SetWindowPos.argtypes = (
+            [ctypes.c_void_p] * 2 + [ctypes.c_int] * 4 + [ctypes.c_uint]
+        )
         ui.GetDpiForWindow.argtypes = [ctypes.c_void_p]
         ui.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
         ui.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
