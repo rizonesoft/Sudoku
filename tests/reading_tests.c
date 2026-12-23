@@ -49,7 +49,7 @@ static int numbers(void) {
     return 0;
 }
 
-static uint32_t pixels[2][1350 * 2250];
+static uint32_t pixels[2][1350 * 3600];
 static Style style;
 static int lowest; /* the height of the window, when it is not the page's own */
 static im_surface page(int i) {
@@ -73,7 +73,7 @@ static bool wheel(int steps) {
     return window_event(&view,
                         &(im_event){.kind = IM_POINTER_WHEEL,
                                     .x = scaled(r.left / IM_ONE + 5, view.scale),
-                                    .y = scaled((r.top + r.bottom) / (2 * IM_ONE) + TITLE_HEIGHT, view.scale),
+                                    .y = scaled((r.top + r.bottom) / (2 * IM_ONE) + title_height(&view) / IM_ONE, view.scale),
                                     .dy = 120 * steps},
                         &c) &&
            !c;
@@ -88,7 +88,7 @@ static bool finger(im_event_kind kind, int y) {
                            .pointer_kind = touches,
                            .pointer_id = 7,
                            .x = scaled(r.left / IM_ONE + 5, view.scale),
-                           .y = scaled((r.top + r.bottom) / (2 * IM_ONE) + TITLE_HEIGHT + y, view.scale)},
+                           .y = scaled((r.top + r.bottom) / (2 * IM_ONE) + title_height(&view) / IM_ONE + y, view.scale)},
                &c) &&
            !c;
 }
@@ -111,7 +111,7 @@ static bool reaches(int way) {
     const Element *last = &parts[question_elements(&view, parts) - 1];
     while (last->button)
         last--;
-    im_fixed down = TITLE_HEIGHT * IM_ONE, line = 20 * IM_ONE * (int)view.text_scale / 100;
+    im_fixed down = title_height(&view), line = 20 * IM_ONE * (int)view.text_scale / 100;
     return last->box.bottom <= d->layout.commands.top + down &&
            last->box.bottom - line >= d->layout.content.top + down - IM_ONE;
 }
@@ -130,7 +130,7 @@ static int low(void) {
         CHECK(l->content.bottom - l->content.top >= line && l->content.bottom <= l->commands.top);
         CHECK(l->title.top >= l->bounds.top + 8 * IM_ONE && l->title.bottom <= l->content.top);
         CHECK(l->bounds.top >= 4 * IM_ONE &&
-              l->bounds.bottom + (TITLE_HEIGHT + 4) * IM_ONE <= lowest * IM_ONE);
+              l->bounds.bottom + title_height(&view) + 4 * IM_ONE <= lowest * IM_ONE);
         Element parts[QUESTION_NODES];
         question_elements(&view, parts);
         im_rect title = parts[3].box;
@@ -168,7 +168,7 @@ static int fits(void) {
         const im_dialog_layout *l = &d->layout;
         im_fixed limit = l->limit;
         scrolled += limit > 0;
-        CHECK(l->bounds.top >= 12 * IM_ONE && l->bounds.bottom <= (view.height - TITLE_HEIGHT - 12) * IM_ONE);
+        CHECK(l->bounds.top >= 12 * IM_ONE && l->bounds.bottom <= (view.height - 12) * IM_ONE - title_height(&view));
         CHECK(l->title.bottom <= l->content.top && l->content.bottom < l->commands.top);
         CHECK(l->content.bottom - l->content.top >= 40 * IM_ONE);
         for (int end = 0; end < 2; end++) {
@@ -176,13 +176,13 @@ static int fits(void) {
             int count = question_elements(&view, parts), buttons = 0, seen = 0;
             CHECK(count <= QUESTION_NODES);
             im_rect room = l->content, last = {0};
-            room.top += TITLE_HEIGHT * IM_ONE - d->offset;
-            room.bottom += TITLE_HEIGHT * IM_ONE - d->offset + limit;
+            room.top += title_height(&view) - d->offset;
+            room.bottom += title_height(&view) - d->offset + limit;
             for (int i = 4; i < count; i++) {
                 const Element *e = &parts[i];
                 if (e->button) {
                     buttons++;
-                    CHECK(e->box.bottom <= (l->bounds.bottom + TITLE_HEIGHT * IM_ONE));
+                    CHECK(e->box.bottom <= (l->bounds.bottom + title_height(&view)));
                     continue;
                 }
                 seen++;
@@ -198,14 +198,14 @@ static int fits(void) {
             CHECK(seen == (n % 2 ? 7 : 18) && buttons == (n % 2 ? 1 : 2));
             if (end)
                 CHECK(last.bottom <=
-                      l->content.bottom + (TITLE_HEIGHT + 1) * IM_ONE); // the last line is seen
+                      l->content.bottom + title_height(&view) + IM_ONE); // the last line is seen
             else if (limit) {
-                CHECK(last.bottom > l->content.bottom + TITLE_HEIGHT * IM_ONE && !d->offset);
+                CHECK(last.bottom > l->content.bottom + title_height(&view) && !d->offset);
                 CHECK(key(38) && !d->offset && key(40) && d->offset > 0 && drawn(1));
                 im_surface s = page(0);
                 im_rect title = device_box(l->title, view.scale),
                         end_of = device_box(l->commands, view.scale);
-                int down = scaled(TITLE_HEIGHT, view.scale), changed = 0;
+                int down = scaled(title_height(&view), view.scale) / IM_ONE, changed = 0;
                 for (int y = 0; y < s.height; y++)
                     if (memcmp(pixels[0] + y * s.stride, pixels[1] + y * s.stride, (size_t)s.width * 4)) {
                         changed++; // only what is between the title and the buttons moves

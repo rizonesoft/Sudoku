@@ -120,7 +120,7 @@ int im_main(void) {
         style.colour[CLASH_TEXT] != style.colour[SELECTED_TEXT] ||
         style.colour[GRID_BASE] != system.palette.slot[IM_SLOT_COLOR_WINDOW_TEXT])
         return 61;
-    static const char slots[] = "wwthhbbhtwttwwht tttgwwbbbtttwwwttttw bbstt";
+    static const char slots[] = "wwthtbbhwwttwwht tttgwwbbbtttwwwttttw bbstt";
     const char *slot = slots;
     if (style.colour[SELECTED_TEXT] != system.palette.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT])
         return 55;

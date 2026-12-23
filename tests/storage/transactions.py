@@ -4,6 +4,7 @@ import contextlib
 import ctypes
 import hashlib
 import itertools
+import json
 import os
 import random
 import re
@@ -17,6 +18,7 @@ import unittest
 import zlib
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
 
 def nearby(folder):
     """The programs, copied to a folder of Windows: hundreds of starts out of WSL's file share take many minutes."""
@@ -1962,9 +1964,10 @@ class Transactions(unittest.TestCase):
         x, y = monitors[96]
         self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
         for _ in ("mouse", "touch", "pen", "keyboard", "everything else"):
-            self.assertEqual(paint(11), b"messages ok\n")
+            self.assertEqual(paint(11, 60), b"messages ok\n")
         for _ in range(4):  # mouse, touch, pen and keyboard
             self.assertEqual(paint(21, 240), b"menus ok\n")
+            self.assertEqual(paint(20, 240), b"controls ok\n")
         # Away for longer than the clock may go on, by Windows' own minimising. It does not resume by itself.
         self.assertEqual(paint(14), b"running\n")
         ui.ShowWindow(hwnd, 6)
@@ -2085,6 +2088,77 @@ class Transactions(unittest.TestCase):
         self.assertEqual(name, b"ms")
         print(f"a frame of 1920 x 1080 takes {median.decode()} ms", file=sys.stderr)
         self.assertLessEqual(int(median), 50)
+        # A change of Windows in the middle of something, at 320 x 480, where the page scrolls.
+        make(320, 480)
+        far = monitors.get(144)  # GitHub has one screen
+        for moment in (
+            "a held pen",
+            "a finger that scrolls",
+            "a page that runs on",
+            "a menu",
+            "the calendar",
+            "a dialog",
+            "a making",
+            "half an own puzzle",
+        ):
+            if not far:
+                break
+            with self.subTest(moment=moment):
+                self.assertEqual(paint(18), b"change ok\n", "text, contrast or motion")
+                self.assertTrue(
+                    ui.SetWindowPos(hwnd, None, far[0] + 10, far[1] + 10, 0, 0, 0x15)
+                )
+                self.assertEqual(ui.GetDpiForWindow(hwnd), 144)
+                self.assertEqual(paint(18), b"change ok\n", "scale")
+                self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
+                self.assertEqual(size(), (320, 480))
+                self.assertEqual(paint(18), b"change ok\n")
+                make(450, 656)
+                self.assertEqual(paint(18), b"change ok\n", "room")
+                make(320, 480)
+        # Every state of the design, by input alone, has what the design has.
+        make(450, 656)
+
+        months = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
+
+        def shown(names):
+            """Without the days, numbers and sentences that belong to a puzzle or to the day of the test."""
+            kept = (
+                re.sub(rf"\d+( ({months}))?", "#", name)
+                for name in names
+                if not name.startswith("Row ")
+            )
+            return {name for name in kept if name and "." not in name} - {
+                "Sudoku",
+                "Sudoku grid",
+                "win",
+                "veil",
+            }
+
+        design = json.loads((ROOT / "design/layout.json").read_text(encoding="utf-8"))
+        for state in (
+            "playing",
+            "all-notes",
+            "hint",
+            "clash",
+            "solved",
+            "paused",
+            "own-puzzle",
+            "colours-and-lock",
+            "new-puzzle",
+            "difficulty-menu",
+            "more-menu",
+            "statistics",
+            "how-to-play",
+            "settings",
+        ):
+            with self.subTest(state=state):
+                names = paint(19).decode().rstrip("\n").split("\t")
+                self.assertEqual(
+                    shown(names), shown(item["name"] for item in design[state]["items"])
+                )
+        # Nothing was shown in all this that mouse, touch, pen and keyboard have not each used.
+        self.assertEqual(paint(19).decode().rstrip("\n").split("\t"), [""])
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 

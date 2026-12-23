@@ -55,7 +55,7 @@ static bool tap_at(im_rect r) {
     im_event e = {.kind = IM_POINTER_DOWN,
                   .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
                   .x = (r.left + r.right) / (2 * IM_ONE),
-                  .y = (r.top + r.bottom) / (2 * IM_ONE) + TITLE_HEIGHT};
+                  .y = (r.top + r.bottom) / (2 * IM_ONE) + title_height(&view) / IM_ONE};
     Command c;
     window_event(&view, &e, &c);
     if (c)

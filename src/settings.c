@@ -123,18 +123,18 @@ static im_rect shown(const View *v, im_rect r) {
     return moved(r, d->layout.content.left, d->layout.content.top - d->offset);
 }
 im_rect settings_button(const View *v) {
-    return moved(shown(v, v->cards.control[SET_THEME]), 0, DIP(TITLE_HEIGHT));
+    return moved(shown(v, v->cards.control[SET_THEME]), 0, title_height(v));
 }
 int settings_elements(const View *v, Element *out) {
     const Cards *c = &v->cards;
     int n = 0;
     for (int i = 0; i < SETTINGS; i++) {
-        im_rect name = moved(shown(v, c->name[i]), 0, DIP(TITLE_HEIGHT));
+        im_rect name = moved(shown(v, c->name[i]), 0, title_height(v));
         name.bottom -= IM_ONE;
         const Element e = {.ink = PRIMARY, .fill = ROLE_COUNT, .face = REGULAR, .wrapped = true};
         out[n] = e;
         out[n].name = "card";
-        out[n].box = moved(shown(v, c->card[i]), 0, DIP(TITLE_HEIGHT));
+        out[n].box = moved(shown(v, c->card[i]), 0, title_height(v));
         out[n].radius = 4;
         out[n++].fill = CARD;
         out[n] = e;
@@ -143,10 +143,10 @@ int settings_elements(const View *v, Element *out) {
         out[n++].size = 14;
         out[n] = e;
         out[n].name = about[i];
-        out[n].box = moved(shown(v, c->about[i]), 0, DIP(TITLE_HEIGHT));
+        out[n].box = moved(shown(v, c->about[i]), 0, title_height(v));
         out[n].ink = SECONDARY;
         out[n++].size = 12;
-        im_rect b = moved(shown(v, c->control[i]), 0, DIP(TITLE_HEIGHT));
+        im_rect b = moved(shown(v, c->control[i]), 0, title_height(v));
         out[n] = e;
         out[n].box = b;
         if (i != SET_THEME) {
@@ -197,38 +197,43 @@ bool settings_draw(View *v, im_surface *s, const Style *style) {
     Element parts[QUESTION_NODES];
     int n = settings_elements(v, parts), i = -1;
     im_fixed line = rounded(s->scale) < IM_ONE ? IM_ONE : rounded(s->scale);
+    bool down = (c->held == SET_THEME && c->over) || c->key, on_button = false;
+    im_button_state state = down ? IM_PRESSED : c->hover ? IM_HOVER : IM_REST;
     for (int k = 0; k < n; k++) {
         const Element *e = &parts[k];
         im_rect b = device_box(e->box, s->scale);
         im_fixed r = e->radius * s->scale;
         if (e->fill == CARD) {
             i++;
+            on_button = false;
             im_fill_argb(s, b, (im_radii){r, r, r, r}, style->colour[CARD]);
             im_stroke_argb(s, b, (im_radii){r, r, r, r}, line, style->colour[CARD_STROKE]);
         } else if (e->icon) {
             im_surface pixel = *s;
             pixel.scale = IM_ONE; // the approved symbols use the 20 grid in a pixel-aligned box
             uint32_t ink = style->colour[PRIMARY];
-            if (style->palette.theme != IM_CONTRAST)
-                ink = quieter(ink);
-            if (!im_icon_draw_grid(&pixel, v->allocator, e->icon, IM_ICON_REGULAR, IM_ICON_GRID_20, b, ink,
-                                   style->colour[CYAN], false))
+            ink = button_ink(style, state, quieter(ink));
+            if (!im_icon_draw_grid(&pixel, v->allocator, e->icon, IM_ICON_REGULAR, IM_ICON_GRID_20,
+                                   symbol_box(e->box, s->scale), ink, style->colour[CYAN], false))
                 return false;
         } else if (e->size) {
             const TextStyle *type = e->size == 12 ? &small : &body;
-            b.right += IM_ONE; // the last letter does not wrap for a rounded edge
-            if (dialog_text(v, s, e->name, 0, REGULAR, type, b, style->colour[e->ink]) < 0)
+            b = text_box(e->box, s->scale);
+            b.right += IM_ONE; // the last letter does not wrap for a part of a pixel
+            uint32_t ink =
+                on_button ? button_ink(style, state, style->colour[e->ink]) : style->colour[e->ink];
+            if (dialog_text(v, s, e->name, 0, REGULAR, type, b, ink) < 0)
                 return false;
         } else if (e->fill == CONTROL) {
-            bool down = (c->held == SET_THEME && c->over) || c->key;
-            message_button(s, style, e, b, down ? IM_PRESSED : c->hover ? IM_HOVER : IM_REST);
+            message_button(s, style, e, b, state);
+            on_button = true; // the words and the symbol after it stand on it
         } else if (!switch_draw(v, s, style, i, b))
             return false;
     }
     if (!v->question.keyboard || !v->active || v->question.dialog.focus != IM_DIALOG_CONTENT)
         return true;
     im_node focus = {.kind = IM_ELEM_BUTTON,
-                     .absolute_rect = moved(shown(v, c->control[c->at]), 0, DIP(TITLE_HEIGHT)),
+                     .absolute_rect = moved(shown(v, c->control[c->at]), 0, title_height(v)),
                      .use_system_focus_visuals = true,
                      .focus_state = IM_FOCUS_KEYBOARD,
                      .focus_visual_margin = {-DIP(3), -DIP(3), -DIP(3), -DIP(3)},
