@@ -1425,6 +1425,24 @@ A hover, a press or a tick of the clock draws its own part of the window, not al
 
 **Rules:** `src/window.c` knows the box of each part that it draws. What an event changes gives the boxes of what was there and of what is there now, with ring, shadow and stroke, and only these go to `im_window_invalidate_rects`. A frame draws only inside `canvas->dirty_rects`, and its pixels are the same as those of a whole frame: the background is the window's own gradient at that place. A new size, scale, theme, contrast or text size, a page that scrolls, a menu, a calendar and a dialog that open or close, a grid that is hidden or replaced, and a surface whose old pixels are gone each ask for all of it. When in doubt it is all of it.
 
+**Corrected 2026-12-23:** After the plan review. The program compares the last picture that it drew without a fault with what the window shows now, part by part: 81 squares, the ring, the message, the tip, the menu, the calendar, the dialog and each button, each with its box and a number made of all that it is drawn from. What differs is asked for, with the box of then and the box of now. So changes before one frame add up, whatever came in between, and a change that was undone again asks for nothing. More than 16 boxes become fewer and larger ones, and a frame that has to draw all of it does so.
+
+**Corrected 2026-12-23:** After the plan review. A frame that fails does not close the game any more. Each part is drawn aside and reaches the window only when all parts have succeeded, so the window keeps its last picture. All of it is tried again after 50 ms, and then after twice as long each time. The sixth failure in a row, after a second and a half, ends the program as before, and that saves the game first. The squares begin anew within the frame when memory is refused once.
+
+**Corrected 2026-12-23:** After the plan review. A tick of the timer is compared like an event: it moves the time, the held digit, the tip, the menu's opening and the clock on, and then asks for what differs. The test holds a digit until it locks, waits for a tip and lets the clock go on, each without an event.
+
+**Corrected 2026-12-23:** After the plan review. Windows can take one box and refuse another. Then all of the window is asked for. When that is refused too, a frame is asked for that draws all of it, and when that is refused, the program ends as with any window that it cannot draw. The test refuses each of the three.
+
+**Corrected 2026-12-23:** After the plan review. The ground of the window counts as one part of all of it: activation, backdrop, transparency, theme, every colour of a contrast theme, size, scale and size of text. The walk changes each of them, and goes through all four contrast themes.
+
+**Corrected 2026-12-23:** After the plan review. The picture to compare with is drawn whole from the same state at the same moment, with squares of its own, so that neither helps the other. The parts are drawn into a window that has a colour of its own everywhere, so that a pixel drawn beside them shows. The walk plays digits, notes, colours, undo, redo, hint, check, lock, pause, settings and one's own puzzle by mouse, pen, touch and keys, and says so when it has met one of the twelve kinds of page less than three times.
+
+**Corrected 2026-12-23:** After the plan review. The test counts the pixels that are asked for after a hover, a press, a digit and a tick of the clock, and the memory that the parts are drawn and kept in, which is that of their own pixels. Drawing or copying the whole window for a part fails it.
+
+**Corrected 2026-12-23:** After the plan review. The comparison is a program of its own, `part-tests`, which `tests/test_window.py` runs four times: at 100, 150 and 300 percent, and at 125 percent in contrast. So the build, `prove.py` and the checkpoint run it, and its three planted faults run with it each time. The window's own events are step 23 of `tests/live_window.c`, which `tests.test_store_file` runs on both screens and after the window was minimised.
+
+**Corrected 2026-12-23:** After the plan review. The times come from `tools/latency.py`, which drives the released program with the SDK's own measuring window (`tools/program_limits.py`): Windows' message goes in, and the window says when the next picture after it was shown. So a hover is measured without a real pointer. It takes 40 hovers, presses, moves off a held key and clicks, and 20 presses that come after 120 moves 4 ms apart, at the size of 150 percent. An input without a picture is a failure and not a missing number. It exits 1 when a 95th percentile is over 50 ms in three rounds in a row, and 2 when it could not measure. That needs the SDK's commit that has this measure, so this section takes it over.
+
 **Phase:** 3
 **Needs:** display-session
 **Surface:** no
@@ -1443,7 +1461,7 @@ A hover, a press or a tick of the clock draws its own part of the window, not al
 - [ ] Measure press, move, click and a press after 120 quick moves to their picture at 150 percent. Done when: each is under 50 ms at the 95th percentile, and `docs/performance.md` has the numbers beside those above. Cheaper substitute: the time of `render` alone.
 - [ ] Commit: `window: draw only what changed`
 
-**Test checkpoint:** `python3 ../SDK/tools/prove.py .` and `python3 tools/check_native.py` exit 0, and `tests/part_tests.c` fails when one box is made a pixel smaller.
+**Test checkpoint:** `python3 ../SDK/tools/prove.py .`, `python3 tools/check_native.py`, `python3 -m unittest tests.test_window.Window.test_parts` and `python3 tools/latency.py` exit 0, and `tests/part_tests.c` fails when one box is made a pixel smaller.
 
 ## 29. Speed and resource limits
 
