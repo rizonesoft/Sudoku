@@ -85,21 +85,22 @@ def dialog(layout):
 
 
 def compare(want, layouts, got, found):
-    """Every difference between the design's questions and the program's."""
+    """Every difference between the design's questions and the program's, by its place in the window."""
     for state, layout in layouts.items():
         within, seen = ("" if state == WHOLE else "dlg"), found[state]
         if within:
             layout, seen = dialog(layout), dialog(seen)
         for theme in design.THEMES:
             key = f"{state}-{theme}"
+            # Both frames are cut where the design has its dialog, so one that stands elsewhere is not in the cut.
             frame, area = design.part(want[key], layout, False, within)
-            other, inside = design.part(got[key], seen, False, within)
+            other, _ = design.part(got[key], layout, False, within)
             fault = design.compare_frame(
                 frame, other, area, (0, 0) if within else design.SYSTEM
             )
             if fault:
                 yield f"{key}: {fault}"
-        fault = design.compare_layout(area, inside)
+        fault = design.compare_layout(layout, seen)
         if fault:
             yield f"{state}: {fault}"
 

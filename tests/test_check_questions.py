@@ -1,3 +1,4 @@
+import copy
 import importlib.util
 import os
 import sys
@@ -48,6 +49,30 @@ class Questions(unittest.TestCase):
                 self.assertIn(old, states[name])
                 other = {name: states[name].replace(old, new)}
                 self.assertTrue(self.faults(self.tool.approved(other)))
+
+    def test_a_dialog_in_another_place_is_noticed(self):
+        """A dialog that is right in itself and stands one pixel away, in the frame, in the layout and in both."""
+        import numpy as np
+
+        frames, layouts = self.got
+        moved = {key: np.roll(frame, 1, axis=0) for key, frame in frames.items()}
+        lower = copy.deepcopy(layouts)
+        for layout in lower.values():
+            names = [item["name"] for item in layout["items"]]
+            for item in layout["items"][names.index("dlg") :]:
+                item["box"][1] += 1
+        every = set(layouts)
+        for what, got in (
+            ("frame", (moved, layouts)),
+            ("layout", (frames, lower)),
+            ("both", (moved, lower)),
+        ):
+            with self.subTest(moved=what):
+                faults = list(self.tool.compare(*self.want, *got))
+                self.assertEqual(
+                    {state for state in every for f in faults if f.startswith(state)},
+                    every,
+                )
 
     def test_a_page_that_ends_otherwise_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
