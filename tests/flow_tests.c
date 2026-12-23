@@ -127,6 +127,12 @@ static bool is_filled(Maker *m) {
     return full;
 }
 static bool is_full(void) { return is_filled(&flow.maker); }
+static bool is_answered(void) {
+    im_mutex_lock(&flow.maker.lock);
+    bool yes = flow.maker.asked == flow.maker.answered;
+    im_mutex_unlock(&flow.maker.lock);
+    return yes;
+}
 static bool is_shown(void) { return flow_tick(&flow) && flow.step != FLOW_MAKING; }
 
 static uint64_t now(void) { return clock_ms; }
@@ -357,6 +363,35 @@ static int waits(void) {
         allow(3); // it comes too late
         CHECK(until(is_held) && flow_tick(&flow) && same_game() && !replaced);
         CHECK(maker_answer(&flow.maker, &flow.made) == MAKE_EMPTY);
+        drain();
+    }
+    // It is made, but not on the page yet: what a person does still belongs to the dialog that they see.
+    for (int press = 0; press < 3; press++) {
+        CHECK(hold() && fresh() && begin(ENTRY));
+        view.picked_level = MEDIUM;
+        CHECK(send(PICK_LEVEL) && key(9) && key(13) && flow.step == FLOW_MAKING);
+        before = *view.game;
+        before.started = 1;
+        allow(3);
+        CHECK(until(is_answered));
+        im_event at = {.kind = IM_KEY_DOWN, .key = press ? 32 : '5'};
+        Command c;
+        flow_event(&flow, &at);
+        window_event(&view, &at, &c);
+        CHECK(!c && flow.step == FLOW_MAKING && !replaced);
+        if (press) { // a frame comes while Cancel is down
+            CHECK(flow_tick(&flow) && flow.step == FLOW_MAKING && !replaced);
+            if (press == 2) // Tab takes the press back: it was no Cancel
+                window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 9}, &c);
+            at.kind = IM_KEY_UP;
+            flow_event(&flow, &at);
+            window_event(&view, &at, &c);
+            CHECK(c == (press == 1 ? QUESTION_CLOSED : NONE) && (!c || send(c)));
+        }
+        if (press == 1)
+            CHECK(flow.step == FLOW_REST && !replaced && same_game());
+        else
+            CHECK(flow_tick(&flow) && flow.step == FLOW_REST && replaced == 1);
         drain();
     }
     // Cancel, and then another level: only that one comes.
@@ -616,8 +651,12 @@ static int pauses(void) {
         flow_event(&flow, &away[i]);
         CHECK(!view.game->paused && begin(ENTRY));
         view.game->board.solved = 1;
+        CHECK(menu_open(&view, MORE, false, false));
+        view.focus = MORE;
         flow_event(&flow, &away[i]);
-        CHECK(!view.game->paused && send(PAUSE) && !view.game->paused);
+        CHECK(!view.game->paused && menu_shown(&view) && view.focus == MORE);
+        menu_close(&view);
+        CHECK(send(PAUSE) && !view.game->paused);
         CHECK(fresh() && begin(ENTRY) && send(PICK_OWN));
         flow_event(&flow, &away[i]);
         CHECK(!view.game->paused && key(27) && view.game->started);
@@ -650,10 +689,11 @@ static int pauses(void) {
             window_event(&view, &at, &c);
             at.kind = device ? IM_TOUCH_UP : IM_POINTER_UP;
             window_event(&view, &at, &up);
-            CHECK(!c && up == (resume ? RESUME : NONE));
+            CHECK(!c && up == (resume ? RESUME : NONE) && view.focus == RESUME);
             pressed += resume;
         }
-        CHECK(pressed == 1); // the square that lies under it
+        CHECK(pressed == 1);                                // the square that lies under it
+        CHECK(key(device ? 13 : 32) && !view.game->paused); // and the keyboard still has it
     }
     // The computer slept: the time of the sleep does not count.
     CHECK(fresh() && begin(ENTRY));

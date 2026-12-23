@@ -33,9 +33,11 @@ uint64_t flow_best(const Flow *f); /* the best time of the level on the page, or
 void flow_identity(Flow *f);
 /* Take one command of the menus, the question or the pause. False when a dialog cannot be shown. */
 bool flow_command(Flow *f, Command c);
-/* Look for the puzzle that is being made, before each drawing. */
+/* Look for the puzzle that is being made, before each drawing and nowhere else: what a person does to
+   the page that they see comes first, and Cancel is never too late for a puzzle that is not shown. */
 bool flow_tick(Flow *f);
 /* Begin to make the stock, once a frame is drawn. */
 void flow_idle(Flow *f);
-/* Stop a running clock while nobody can see the puzzle: minimised, locked or asleep. */
+/* Before each event. It stops a running clock while nobody can see the puzzle: minimised, locked or asleep.
+ */
 void flow_event(Flow *f, const im_event *e);

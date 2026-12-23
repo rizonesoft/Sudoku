@@ -91,7 +91,6 @@ static Date credit_date(void) {
     return due && today(&day) ? day : (Date){0};
 }
 
-
 static void ask(void) {
     message_clear(&view);
     HintStatus stage = save_hint(&file, &view.hint);
@@ -230,7 +229,6 @@ static bool event(im_window *win, const im_event *e) {
     view.now_ms = (uint32_t)now();
     int open_hover = shown_hover();
     Command command;
-    flow_tick(&flow); // before what comes after a sleep
     flow_event(&flow, e);
     if (!window_event(&view, e, &command))
         return false;

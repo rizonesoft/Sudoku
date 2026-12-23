@@ -3,8 +3,9 @@
 /* Make one puzzle for the stock without holding the lock. The window may take from it meanwhile. */
 static MakeStatus refill(Maker *m, int level, Puzzle *out) {
     Stock own = m->stock;
+    MakeStatus (*fill)(Stock *, int) = m->fill;
     im_mutex_unlock(&m->lock);
-    MakeStatus status = m->fill(&own, level);
+    MakeStatus status = fill(&own, level);
     im_mutex_lock(&m->lock);
     m->stock.next = own.next;
     if (status == MAKE_OK)
@@ -38,8 +39,9 @@ static void answer(Maker *m) {
     int level = wish.puzzle.level;
     MakeStatus status;
     if (wish.selected.day) {
+        MakeStatus (*day)(Date, Date, uint32_t, Daily *) = m->day;
         im_mutex_unlock(&m->lock);
-        status = m->day(wish.selected, wish.opened, DEFAULT_WORK.attempts, &made);
+        status = day(wish.selected, wish.opened, DEFAULT_WORK.attempts, &made);
         im_mutex_lock(&m->lock);
     } else
         status = pull(&m->stock, level, &made.puzzle) ? MAKE_OK : refill(m, level, &made.puzzle);

@@ -306,6 +306,7 @@ static bool actions(im_window *win) {
 }
 
 /* One press with a mouse, a pen or a finger in the middle of a box. */
+static im_canvas *between; // a frame of this comes while the button is down
 static bool press(im_window *win, im_pointer_kind device, im_rect box, im_fixed scale) {
     bool touch = device == IM_POINTER_KIND_TOUCH;
     im_event e = {.kind = touch ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
@@ -316,6 +317,8 @@ static bool press(im_window *win, im_pointer_kind device, im_rect box, im_fixed 
                   .y = (int)((int64_t)(box.top + box.bottom) / 2 * scale / IM_ONE / IM_ONE)};
     if (!native_event(win, &e))
         return false;
+    if (between)
+        native_paint(win, between);
     e.kind = touch ? IM_TOUCH_UP : IM_POINTER_UP;
     return native_event(win, &e) && !view.pressed;
 }
@@ -940,12 +943,23 @@ static bool empty_stock(void) {
     }
     return false;
 }
+static bool answered(void) {
+    for (int i = 0; i < 12000; i += 5) {
+        im_mutex_lock(&flow.maker.lock);
+        bool made = flow.maker.asked == flow.maker.answered;
+        im_mutex_unlock(&flow.maker.lock);
+        if (made)
+            return true;
+        im_thread_sleep_ms(5);
+    }
+    return false;
+}
 /* A game that has begun is asked for. From the press of Start to the painted puzzle a stock takes no time. */
 static bool levels(im_window *win, im_canvas *canvas, int way) {
-    static uint32_t took[LEVELS];
     static Position before;
     Game *g = view.game;
-    for (int level = 0; level < LEVELS; level++) {
+    for (int level = 0, late = 0; level < LEVELS;) {
+        uint32_t ms = 0;
         int a = 0;
         while (g->clues[a])
             a++;
@@ -967,13 +981,14 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
             if (flow.step != FLOW_REST)
                 return false;
             native_paint(win, canvas);
-            uint32_t ms = (uint32_t)(now() - from);
-            if (!way || ms < took[level])
-                took[level] = ms; // the best of the four, since the computer has other work
+            ms = (uint32_t)(now() - from);
         }
         if (!arrives(GENERATED, level))
             return false;
-        if (way == 3 && took[level] > 50)
+        // Each level by each way. The computer has other work, so what was late is tried twice more.
+        if (ms <= 50)
+            level++, late = 0;
+        else if (++late == 3)
             return false;
     }
     // Nothing in stock: it shows that it is made, and Cancel leaves the game.
@@ -990,11 +1005,16 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
     native_paint(win, canvas);
     im_thread_sleep_ms(20);
     native_paint(win, canvas);
-    shown = shown && view.question.moving && next_frame(&view) && next_frame(&view) <= 100 &&
+    shown = shown && view.question.moving && next_frame(&view) && next_frame(&view) <= 100;
+    // It is made now, and no frame has shown it: a digit is nobody's, and Cancel is not too late.
+    slow = false;
+    between = canvas;
+    shown = shown && answered() && type(win, '5') && flow.step == FLOW_MAKING &&
             reply(win, way, IM_DIALOG_CLOSE) && !question_shown(&view) && same(&before, &g->board) &&
             g->started && on_disk();
+    between = NULL;
     // And once more, until it comes.
-    shown = shown && pick(win, way, DIFFICULTY, PICK_LEVEL, MASTER, false);
+    shown = shown && empty_stock() && pick(win, way, DIFFICULTY, PICK_LEVEL, MASTER, false);
     native_paint(win, canvas);
     shown = shown && reply(win, way, IM_DIALOG_PRIMARY) && flow.step == FLOW_MAKING;
     slow = false;

@@ -489,7 +489,7 @@ Command handle(View *v, const im_event *e) {
             v->contact = e->pointer_id;
             v->device = device;
             v->hover = v->pressed = hit(v, e);
-            v->focus = on_grid(v->pressed) ? NONE : v->pressed;
+            v->focus = v->game->paused ? RESUME : on_grid(v->pressed) ? NONE : v->pressed;
             v->down_ms = v->now_ms;
             key_contact(v, e, true);
             if (on_grid(v->pressed))

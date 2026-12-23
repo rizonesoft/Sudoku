@@ -97,7 +97,7 @@ static bool go(Flow *f) {
 }
 
 /* A hint shown, a step also when it was undone, or anything in the squares would be lost. */
-static bool begun(const Game *g) { return !g->board.solved && (g->hint_used || game_begun(g)); }
+static bool begun(const Game *g) { return !g->board.solved && game_begun(g); }
 
 static bool want(Flow *f, Origin origin, int level, Date day) {
     f->origin = origin;
@@ -183,21 +183,27 @@ void flow_idle(Flow *f) {
     if (!f->maker.started)
         maker_start(&f->maker, (uint32_t)f->now(), s->origin == GENERATED ? s->level : EASY);
 }
-bool flow_tick(Flow *f) {
+static bool runs(const Game *g) { return g->started && !g->paused && !g->board.solved; }
+static void slept(Flow *f) {
     Game *g = f->view->game;
     uint64_t now = f->now();
-    if (g->started && !g->paused && !g->board.solved && now > g->last + ASLEEP) {
+    if (runs(g) && now > g->last + ASLEEP) {
         g->last = now;
         pause(f, true);
     }
-    if (f->step != FLOW_MAKING)
+}
+bool flow_tick(Flow *f) {
+    slept(f);
+    const im_content_dialog *d = &f->view->question.dialog;
+    if (f->step != FLOW_MAKING || d->captured || d->space_pressed) // Cancel is being pressed
         return true;
     MakeStatus status = maker_answer(&f->maker, &f->made);
     return status == MAKE_EMPTY ? true : status == MAKE_OK ? replace(f) : unmade(f);
 }
 void flow_event(Flow *f, const im_event *e) {
+    slept(f); // before what comes after it
     bool away = (e->kind == IM_WINDOW_MINIMIZED_CHANGED && e->minimized) ||
                 (e->kind == IM_SESSION_LOCK_CHANGED && e->session_locked);
-    if (away && f->view->game->started && !f->view->game->paused)
+    if (away && runs(f->view->game))
         pause(f, true);
 }
