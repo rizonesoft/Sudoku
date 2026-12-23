@@ -6,7 +6,7 @@ set(app "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 file(GLOB engine "${app}/engine/*.c")
 set(page "${app}/src/settings.c" "${app}/src/window.c" "${app}/src/keys.c" "${app}/src/play.c" "${app}/src/message.c" "${app}/src/menus.c" "${app}/src/calendar.c" "${app}/src/question.c"
     "${app}/src/grid.c" "${app}/src/typeface.c" "${app}/src/colours.c" "${app}/src/surface.c")
-set(flow "${app}/src/flow.c" "${app}/src/opening.c" "${app}/src/place.c" "${app}/src/reading.c" "${app}/src/own_view.c" "${app}/src/maker.c")
+set(flow "${app}/src/accessible.c" "${app}/src/telling.c" "${app}/src/flow.c" "${app}/src/opening.c" "${app}/src/place.c" "${app}/src/reading.c" "${app}/src/own_view.c" "${app}/src/maker.c")
 add_executable(storage-fixture fixture.c "${app}/src/store_file.c" ${flow} ${page} ${engine})
 add_executable(close-fixture close.c "${app}/src/store_file.c" ${flow} ${page} ${engine})
 # The saving part of the storage fixture makes its puzzles through a count.

@@ -275,6 +275,12 @@ void settings_reveal(View *v) {
     if (d->offset > card.top)
         d->offset = card.top;
 }
+void settings_choose(View *v, int which) {
+    settings_cancel(v);
+    v->question.dialog.focus = IM_DIALOG_CONTENT;
+    v->cards.at = which;
+    settings_reveal(v);
+}
 static void turned(View *v, int i, bool was, Command *out) {
     if (v->cards.switches[i].is_on == was)
         return;

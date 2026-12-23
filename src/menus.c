@@ -216,6 +216,7 @@ bool menu_open(View *v, Command owner, bool touch, bool keyboard) {
     if (!im_menu_show(&m->menu, &options, m->items, count, m->rows, act, m))
         return false;
     m->owner = owner;
+    m->opening = ++v->openings;
     if (!place(v, touch)) {
         im_menu_close(&m->menu);
         return false;

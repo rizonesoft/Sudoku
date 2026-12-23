@@ -233,8 +233,11 @@ static bool content_draw(View *v, im_surface *s, const Style *style) {
 }
 /* What is told under the title in lines of its own, which scroll while the title stays. */
 static bool lines(const Question *q) { return q->ask.reading || q->ask.settings; }
-static bool place(View *v) {
+/* The boxes of the question for the window as it is now. */
+bool question_place(View *v) {
     Question *q = &v->question;
+    if (!q->open)
+        return true;
     im_dialog_layout *l = &q->dialog.layout;
     im_fixed width = DIP(WIDE), room = v->client_width - DIP(24), high = v->client_height - DIP(TITLE_HEIGHT);
     if (width > room)
@@ -326,6 +329,8 @@ static bool plain(const Question *q) { return q->ask.careful || q->ask.reading |
 
 bool question_show(View *v, const Ask *ask) {
     Question *q = &v->question;
+    if (!q->open || !im_equal(q->ask.title, ask->title))
+        q->opening = ++v->openings;
     question_close(v); // a press or a key that began on the last face ends with it
     cancel_press(v);
     v->hover = NONE;
@@ -533,7 +538,7 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
     Question *q = &v->question;
     if (!q->open)
         return true;
-    if (!place(v))
+    if (!question_place(v))
         return false;
     Element parts[QUESTION_NODES];
     int n = question_elements(v, parts);

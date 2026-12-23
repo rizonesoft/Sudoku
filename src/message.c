@@ -26,6 +26,7 @@ void message_say(View *v, const char *text) {
     memcpy(v->said, text, n);
     v->said[n] = 0;
     v->strong[0] = 0;
+    v->times_said++;
 }
 /* None, one or several wrong entries. */
 void message_check(View *v) {
@@ -50,6 +51,7 @@ void message_result(View *v) {
     message_clear(v);
     put(clock_time(put(v->strong, "Solved in "), v->game->elapsed), ".");
     v->result = true;
+    v->times_said++;
     v->said[0] = ' ';
     v->said[1] = 0;
     if (v->level < 0 || v->best_ms == NO_BEST)

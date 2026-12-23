@@ -1,7 +1,11 @@
 # Accessibility
-<!-- D01 T01 §14, §15 -->
+<!-- D01 T01 §14, §15, §23 -->
 
-You can play with the keyboard alone, by mouse, by touch or by pen. Screen readers are not supported yet.
+<!-- review -->
+In review: Screen reader. The program on `main` does it, and its last checks still run.
+<!-- /review -->
+
+You can play with the keyboard alone, by mouse, by touch or by pen. Screen readers such as Narrator read the whole page and can play it.
 
 ## What works?
 
@@ -9,6 +13,13 @@ You can play with the keyboard alone, by mouse, by touch or by pen. Screen reade
 <!-- D01 T01 §15 -->
 
 Tab reaches every button in order, and a ring shows where you are. [How to play](playing.md#which-keys-are-there) lists every key.
+
+### Screen readers
+<!-- D01 T01 §16, §17, §18, §21, §23 -->
+
+The puzzle is a grid of 9 by 9 squares. A reader says the row, the column, the digit or the notes, and whether a digit is a clue or clashes with another one. After each entry it hears what became of the square, and messages such as a hint are read once when they come. Every button, menu, day and setting has a name.
+
+While the puzzle is paused, a reader finds no squares either.
 
 ### Signs beside colours
 <!-- D01 T01 §13 -->
@@ -29,7 +40,6 @@ The words of the two menus, the calendar and a question grow with the text size 
 
 | Missing | Section |
 | ------- | ------- |
-| Screen readers such as Narrator | §23 |
 | Small windows, where the page has to scroll | §24 |
 | Contrast themes and larger text on the whole page | §25 |
 

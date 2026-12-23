@@ -79,6 +79,7 @@ typedef struct View {
     int level;                            /* below 0 for a puzzle of one's own */
     uint64_t best_ms;                     /* of that level, NO_BEST before the first */
     char said[HINT_TEXT + 1], strong[40]; /* the message, and its strong part */
+    unsigned times_said;                  /* another number for each message, also for the same words */
     char place[32], left[24], clock[24];
     im_rect grid, tools, digits, notice;
     char hidden[56]; /* what stands over the grid during a pause */
@@ -116,6 +117,7 @@ typedef struct View {
     Menus menus;
     Calendar calendar;
     Question question;
+    unsigned openings; /* how often a menu, the calendar or a question has opened */
     Cards cards;
     int setting;
     unsigned setting_to;
@@ -139,6 +141,7 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
 void key_layout(View *v);
 bool key_available(const View *v, Command c);
 bool key_enabled(const View *v, Command c);
+bool command_enabled(const View *v, Command c);
 Element *element(View *v, int index);
 /* One more part of the page. */
 Element *node(View *v, const char *name, im_rect rect, Role ink);
@@ -204,6 +207,7 @@ bool window_event(View *v, const im_event *e, Command *out);
 bool calendar_open(View *v);
 void calendar_close(View *v);
 void calendar_refresh(View *v);
+bool calendar_focus(View *v, uint32_t ordinal_day);
 Command calendar_pointer(View *v, const im_event *e, const im_input_event *in);
 Command calendar_keys(View *v, const im_input_event *in);
 bool calendar_draw(View *v, im_surface *s, const Style *style);
@@ -213,6 +217,7 @@ void question_warn(View *v, const char *warning);
 void question_close(View *v);
 uint32_t question_frame(const View *v);
 bool question_shown(const View *v);
+bool question_place(View *v);
 bool question_event(View *v, const im_event *e, Command *out);
 int question_elements(const View *v, Element *out);
 bool question_draw(View *v, im_surface *s, const Style *style);
@@ -235,6 +240,7 @@ int settings_look(const View *v); /* another number when a pointer has changed h
 bool settings_event(View *v, const im_input_event *in, Command *out);
 void settings_cancel(View *v);
 void settings_reveal(View *v);
+void settings_choose(View *v, int which); /* it has the focus, and is scrolled to */
 /* A pen that touches with its end or with its button held down is not one that writes. */
 static inline bool pen_writes(uint32_t valid, uint32_t flags) {
     return !(valid & IM_POINTER_HAS_PEN_FLAGS) || !(flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER));

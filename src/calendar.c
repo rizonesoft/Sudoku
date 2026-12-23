@@ -115,7 +115,7 @@ bool calendar_open(View *v) {
     Calendar *c = &v->calendar;
     bool keyboard = v->menus.menu.keyboard;
     menu_close(v);
-    *c = (Calendar){.hover = -1, .pressed = -1, .keyboard = keyboard};
+    *c = (Calendar){.hover = -1, .pressed = -1, .keyboard = keyboard, .opening = ++v->openings};
     c->open = true;
     if (!read_day(v))
         return true;
@@ -124,6 +124,14 @@ bool calendar_open(View *v) {
     return true;
 }
 void calendar_close(View *v) { v->calendar.open = false; }
+bool calendar_focus(View *v, uint32_t n) {
+    Calendar *c = &v->calendar;
+    if (!c->open || n < 1 || n > ordinal(c->today))
+        return false;
+    look_at(c, n);
+    c->keyboard = true;
+    return true;
+}
 
 /* The two buttons of 36 at the right of the head, then seven columns of a seventh under it. */
 im_rect calendar_box(const Calendar *c, int part) {

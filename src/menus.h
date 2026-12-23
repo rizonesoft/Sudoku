@@ -11,6 +11,7 @@ typedef struct Menus {
     im_menu_item items[MENU_ROWS];
     im_menu_row rows[MENU_ROWS];
     int sends[MENU_ROWS], levels[MENU_ROWS];
+    unsigned opening;  /* another number each time it opens */
     int owner, chosen; /* the command of the button it belongs to and the row chosen, or -1 */
     im_rect box;       /* where it stands in the window, in 16.16 DIPs */
     char day[8];
@@ -27,7 +28,8 @@ typedef struct Menus {
 } Menus;
 typedef struct Calendar {
     bool open, keyboard, held;
-    int year, month; /* the page shown */
+    unsigned opening; /* as that of the menus */
+    int year, month;  /* the page shown */
     Date today, focus, chosen;
     int hover, pressed; /* the month buttons are 0 and 1, the 42 days follow, and -1 is none. Another page
                            ends the press. */
@@ -65,6 +67,7 @@ typedef struct Question {
     Ask ask;
     im_rect texts[3];   /* the title, the text and the warning, in the dialog before it is scrolled */
     uint32_t since;     /* when it opened */
+    unsigned opening;   /* another number for each question, the same for its faces after an answer */
     im_rect laid_for;   /* the scale, the size of the text and the room that it is laid out for */
     im_rect tapped_box; /* the button that was pressed last with a pointer, and when */
     uint32_t tapped_ms;

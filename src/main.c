@@ -1,12 +1,15 @@
+#include "accessible.h"
 #include "flow.h"
 #include "place.h"
 #include <impossible/appearance.h>
 #include <impossible/text.h>
 #include <impossible/thread.h>
+#include <impossible/uia.h>
 
 enum { OPENING_MS = 300 }; // so long nobody waits for a window
 static SaveFile file;
 static View view;
+static Accessible reader;
 static bool failed, icon_ready;
 static uint64_t now(void) { return im_clock_monotonic_ns() / 1000000; }
 static Flow flow = {.view = &view, .file = &file, .now = now, .own.read = clipboard_text};
@@ -129,6 +132,7 @@ static void paint(im_window *win, im_canvas *canvas) {
         display_failure(win);
         return;
     }
+    accessible_update(&reader);
     flow_idle(&flow);
 }
 static void follow(im_window *win);
@@ -294,7 +298,18 @@ static int64_t shown_hover(void) {
            : view.calendar.open ? view.calendar.hover
                                 : -2;
 }
-static bool event(im_window *win, const im_event *e) {
+static void perform(im_window *win, Command command) {
+    // The buttons under the result are the button in the row and the entry of the menu.
+    if (command == SAY_NEW)
+        command = NEW_GAME;
+    if (command == SAY_STATISTICS)
+        command = PICK_STATISTICS;
+    if (command >= PICK_LEVEL || command == PAUSE || command == NEW_GAME || (view.entering && command))
+        menu_action(win, command);
+    else if (command >= TOOL_UNDO)
+        key_action(command);
+}
+static bool take(im_window *win, const im_event *e) {
     if (e->kind == IM_KEY_DOWN && (e->mods & IM_MOD_ALT) && e->key == 0x73) { // Alt+F4
         if (!e->key_repeat && request_close(win) && !im_window_close(win))
             failed = true;
@@ -317,17 +332,39 @@ static bool event(im_window *win, const im_event *e) {
     // Where the window stands now there may be room for the message.
     if (e->kind == IM_WINDOW_MOVED || e->kind == IM_DPI_CHANGED || e->kind == IM_DISPLAYS_CHANGED)
         too_tall = 0;
-    // The buttons under the result are the button in the row and the entry of the menu.
-    if (command == SAY_NEW)
-        command = NEW_GAME;
-    if (command == SAY_STATISTICS)
-        command = PICK_STATISTICS;
-    if (command >= PICK_LEVEL || command == PAUSE || command == NEW_GAME || (view.entering && command))
-        menu_action(win, command);
-    else if (command >= TOOL_UNDO)
-        key_action(command);
+    perform(win, command);
     follow(win);
     return true;
+}
+
+/* What an event has changed is told before the next picture: another program can ask until then. Where the
+   pointer is belongs to the picture alone. */
+static bool event(im_window *win, const im_event *e) {
+    bool taken = take(win, e);
+    if (e->kind != IM_POINTER_MOVE && e->kind != IM_TOUCH_MOVE) {
+        layout(&view);
+        accessible_update(&reader);
+    }
+    return taken;
+}
+
+/* What a screen reader does goes to the window that it reads. */
+static im_window *read_window;
+static bool read_event(const im_event *e) {
+    bool taken = event(read_window, e);
+    im_window_invalidate(read_window, 0, 0, read_window->last_width, read_window->last_height);
+    return taken;
+}
+static void read_command(Command command) {
+    flow_tick(&flow);
+    perform(read_window, command);
+    im_window_invalidate(read_window, 0, 0, read_window->last_width, read_window->last_height);
+}
+static bool read_focus(im_window *win, im_peer_tree *tree, uint64_t id, void *context) {
+    (void)tree;
+    bool moved = accessible_focus(context, id);
+    im_window_invalidate(win, 0, 0, win->last_width, win->last_height);
+    return moved;
 }
 static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned dpi) {
     (void)win;
@@ -368,6 +405,10 @@ int im_main(void) {
         return 2;
     if (!view_init(&view, &flow.empty))
         return 1;
+    if (!accessible_init(&reader, &view, view.allocator))
+        return 1;
+    reader.send = read_event;
+    reader.run = read_command;
     view.menus.today = today;
     file.place = keep_place;
     if (!flow_open(&flow, OPENING_MS))
@@ -393,7 +434,14 @@ int im_main(void) {
         display_failure(&win);
     else if (ran)
         house(&win);
+    if (ran) { // the program is played on without a bridge that Windows does not give
+        read_window = &win;
+        if (im_uia_attach(&win, &reader.tree))
+            im_uia_set_focus_callback(&win, read_focus, &reader);
+    }
     ran = ran && im_window_run_loop();
+    im_uia_detach(&win);
+    accessible_release(&reader);
     housed = NULL;
     bool opened = !flow_unopened(&flow);
     if (opened && !flow.over)
