@@ -186,10 +186,26 @@ uint32_t hold_delay(const View *v) {
 
 void hold_step(View *v) {
     if (hold_delay(v) && v->now_ms - v->down_ms >= HOLD_MS) {
+        v->lock_before = v->lock;
         toggle(v, v->pressed);
         v->held = true;
+        v->hold_locked = v->lock != v->lock_before;
+        v->lock_held = v->lock;
     }
 }
+/* The finger that held the key moves the page after all. */
+void hold_undo(View *v) {
+    if (v->hold_locked && v->lock == v->lock_held)
+        v->lock = v->lock_before;
+    v->hold_locked = false;
+}
+/* How long the second click on a digit may still take. Until then its key stays where it is. */
+uint32_t second_click(const View *v) {
+    uint32_t since = v->now_ms - v->down_ms;
+    return digit(v->last_tap) && !v->keyboard && !v->grid_keyboard && since < 500 ? 500 - since : 0;
+}
+/* While a digit is pressed and may be clicked again, the page does not move away from under the pointer. */
+bool page_waits(const View *v) { return (digit(v->pressed) && !v->key) || second_click(v); }
 
 bool lock_shortcut(View *v, const im_event *e) {
     if (e->key == 27) { // it ends one thing at a time: a press or a pause comes before the lock

@@ -239,6 +239,7 @@ static bool traversal(void) {
 
 int grid_tests(void);
 int key_list(void);
+int size_tests(void);
 int key_tests(void);
 int play_tests(void);
 int message_tests(void);
@@ -573,5 +574,7 @@ int im_main(void) {
         keys = message_tests();
     if (!keys)
         keys = menu_tests();
+    if (!keys)
+        keys = size_tests();
     return keys ? keys : grid_tests();
 }

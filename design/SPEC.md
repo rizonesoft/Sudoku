@@ -84,7 +84,9 @@ Escape closes what was opened last: menu, then dialog. A click beside a menu clo
 
 450 wide and 656 high. From the top: a row of 40 with the level as heading and menu, time, pause, New puzzle and More; the grid with 16 at its sides, square, radius 8; six tools in a row of 52; the nine digits; the message, when there is one; a foot of 40 with the place, a bar of progress and how many are to go. A message makes the window taller and never moves the grid.
 
-Sizes inside follow the width of the grid, so that a wider window makes all of it grow: digit 6.2 percent, note 2.9, key 12.4 high with digits of 5.8 and gaps of 1. The least width is 320, where a digit key is 29 wide; nothing is cut, and what is too tall scrolls.
+Sizes inside follow the width of the grid, so that a larger window makes all of it grow: digit 6.2 percent, note 2.9, key 12.4 high with digits of 5.8 and gaps of 1. In a window of w x h the grid is as wide as the smaller of w - 32 and the larger of 418 and (h - 302) / 1.124, in whole units, and stands in the middle: 692 in 1920 x 1080. The tools, the texts, the lines and the radii keep their size. The first row and the foot stay at the ends of the window, over its whole width.
+
+The least window is 320 x 320, where a digit key is 29 wide. Nothing is cut. In a narrow row first the time goes under the level, then New puzzle shows its symbol alone in 40 x 36, then the level is in 14. Two buttons of a message that do not fit side by side stand in two lines, the orange one below. What is too tall scrolls between the row and the foot: by wheel, touch pad, finger, pen, Page Up, Page Down, Home, End and a bar of 3 at the right, and by itself to a new message, the control with the keyboard's focus or the chosen square when one of them changes. The calendar has rows of 32 to 40, so that six weeks fit into a height of 312.
 
 ## Grid
 
@@ -92,7 +94,7 @@ Sizes inside follow the width of the grid, so that a wider window makes all of i
 - Clues are in primary text, entries in cyan, both Semibold. Notes stand 3 x 3 in Regular; those of the chosen or locked digit are Bold and orange.
 - The chosen square is `pick` with dark digits (white in light). Its row, column and box are tinted, the same digits more strongly. Both can be turned off.
 - A clash is `warn` and underlined, for entries and never for clues. Of one's own puzzle all are.
-- A colour lies as a tint over the square's state, orange, green or violet. C goes through the three and none.
+- A colour lies as a tint over the square's state, orange, green or violet, with a mark of 6 in a corner without a note: a circle, a triangle and a square. C goes through the three and none.
 - A hint's square has an orange ring of 3.
 
 ## Keys
@@ -186,6 +188,8 @@ Printing, and variants with diagonals or extra boxes. The operator left both out
 2. **Every text and symbol is drawn.** Of the ink of each one that nothing covers, at most 60 percent may be missing or strange; an erased one measures 73 percent and more, a correct one at most 43.
 3. **Fills are exact.** Away from text, symbols and edges no more than 0.05 percent of the pixels differ by more than 2 of 255.
 4. **The whole frame is equal but for the smoothing of text.** At most 6.5 percent of the pixels differ by more than 16, 3.5 percent by more than 48 and 1 percent by more than 96, and the mean is at most 3.5.
+
+With `--width 320` and `--width 756` it compares playing, all notes, colours and lock, and clash with the page replayed at that width, by the same limits: at 756 with the foot at the end of a window that keeps room for a message, and at 320 below the first row, which there follows the rule under Layout.
 
 Two correct renderers never smooth a letter alike, so a demand for zero different pixels can only be met by shipping the picture. The limits are about 1.5 times the most that was measured between Chromium on Linux and Edge on Windows with Windows' own text, over every state and both themes on 2026-12-17. All 28 Windows frames pass them. They are never raised to let a frame pass. The checker first proves itself: the same frame moved by one pixel, made three steps lighter, with a text erased, or with an element moved, missing or added has to be refused. The system buttons (138 x 32, top right) are Windows' and are left out.
 

@@ -571,6 +571,8 @@ bool window_event(View *v, const im_event *e, Command *out) {
     if (key && (e->key == ALT || (e->mods & IM_MOD_ALT)) && (e->kind == IM_KEY_DOWN || e->key != v->key))
         return false;
     im_pointer_kind device = v->device;
+    if (page_event(v, e))
+        return true;
     *out = handle(v, e);
     if (*out == DIFFICULTY || *out == MORE) {
         bool touch = e->kind != IM_KEY_UP && device == IM_POINTER_KIND_TOUCH;

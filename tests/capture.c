@@ -6,7 +6,9 @@
 
 static Game game;
 static View view;
-static uint32_t pixels[450 * 800];
+/* The window that is drawn: the page's own, or one of --size, moved down by so much. */
+static int wide = 450, high, down;
+static uint32_t *pixels;
 static const char *scene;
 static SaveFile file;
 static uint64_t still(void) { return 0; }
@@ -178,6 +180,8 @@ static const char *const states[] = {"playing",     "all-notes",       "hint",  
                                      "new-puzzle",  "difficulty-menu", "more-menu",  "statistics",
                                      "how-to-play", "settings"};
 static bool tool_states(void) {
+    if (!(pixels = im_alloc(450 * 800 * sizeof *pixels)))
+        return false;
     im_text rows = {0};
     im_appearance system;
     im_appearance_defaults(&system);
@@ -374,10 +378,12 @@ static void item(im_text *json, const Style *style, const Element *e) {
 static void record(im_text *json, const Style *style) {
     im_add(json, "{\"");
     im_add(json, scene);
-    im_add(json, "\":{\"size\":[450,");
-    im_add_number(json, view.height, 1);
+    im_add(json, "\":{\"size\":[");
+    im_add_number(json, wide, 1);
+    im_add(json, ",");
+    im_add_number(json, high, 1);
     im_add(json, "],\"items\":[{\"name\":\"win");
-    bounds(json, (im_rect){0, 0, 450 * IM_ONE, view.height * IM_ONE});
+    bounds(json, (im_rect){0, 0, wide * IM_ONE, high * IM_ONE});
     im_add(json, "],\"radius\":0,\"ink\":");
     colour(json, style, PRIMARY);
     im_add(json, ",\"fill\":\"linear-gradient(160deg, ");
@@ -494,11 +500,19 @@ static bool capture(const char *folder, bool dark, const im_canvas *host) {
     system.reduced_animation = true;
     Style style;
     appearance(&style, &system, dark ? USE_DARK : USE_LIGHT);
-    im_surface dest = {.pixels = pixels, .width = 450, .height = view.height, .stride = 450, .scale = IM_ONE};
-    if (!render(&view, &dest, &style, true, false))
+    if (high)
+        view.own_size = false;
+    else
+        high = view.height;
+    size_t bytes = (size_t)wide * high * 4;
+    pixels = im_alloc(bytes);
+    im_surface dest = {.pixels = pixels, .width = wide, .height = high, .stride = wide, .scale = IM_ONE};
+    if (!pixels || !render(&view, &dest, &style, true, false))
         return false;
-    im_image image = {
-        450, view.height, 450 * 4, IM_PIXEL_BGRA8, (uint8_t *)pixels, (size_t)view.height * 450 * 4};
+    view.page.offset = down * IM_ONE;
+    if (down && !render(&view, &dest, &style, true, false))
+        return false;
+    im_image image = {wide, high, wide * 4, IM_PIXEL_BGRA8, (uint8_t *)pixels, bytes};
     im_png_alloc alloc = {allocate, release, NULL};
     uint8_t *png = NULL;
     size_t size = 0;
@@ -508,6 +522,7 @@ static bool capture(const char *folder, bool dark, const im_canvas *host) {
     record(&json, &style);
     bool ok = capture_output(folder, scene, dark, png, size, &json);
     im_free(png);
+    im_free(pixels);
     im_text_free(&json);
     return ok;
 }
@@ -566,7 +581,7 @@ int im_main(void) {
         im_args_free(args);
         return accessible_states() ? 0 : 1;
     }
-    const char *state = NULL, *theme = NULL, *folder = NULL, *monitor = NULL;
+    const char *state = NULL, *theme = NULL, *folder = NULL, *monitor = NULL, *size = NULL;
     for (int i = 1; i + 1 < count; i += 2) {
         if (im_equal(args[i], "--design-state"))
             state = args[i + 1];
@@ -576,10 +591,20 @@ int im_main(void) {
             folder = args[i + 1];
         else if (im_equal(args[i], "--monitor"))
             monitor = args[i + 1];
+        else if (im_equal(args[i], "--size"))
+            size = args[i + 1];
     }
     int status = 2;
+    // "320x480", or "320x480+100" for a page that is scrolled by 100
+    const char *rest = size;
+    if (size &&
+        (!coordinate(&rest, &wide) || *rest++ != 'x' || !coordinate(&rest, &high) || wide < LEAST_SIZE ||
+         high < 312 || (*rest == '+' && (rest++, !coordinate(&rest, &down))) || *rest)) {
+        im_args_free(args);
+        return 2;
+    }
     scene = state;
-    if (count == (monitor ? 9 : 7) && state && theme && folder && *folder &&
+    if (count == 7 + (monitor ? 2 : 0) + (size ? 2 : 0) && state && theme && folder && *folder &&
         (im_equal(state, "playing") || im_equal(state, "clash") || im_equal(state, "colours-and-lock") ||
          im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved") ||
          im_equal(state, "difficulty-menu") || im_equal(state, "more-menu") || im_equal(state, "paused") ||

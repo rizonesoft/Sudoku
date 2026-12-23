@@ -36,14 +36,25 @@ SYSTEM = (138, 32)  # the system buttons, drawn by Windows: width from the right
 # one at least 0.73.
 LIMITS = {"fill": 0.05, "whole": (6.5, 3.5, 1, 3.5), "drawn": 0.6}
 TITLE = 32
+# The page at other widths than its own: the height of the window, and where the comparison begins. At 756 the foot is
+# at the end of a window that keeps room for a message. At 320 the row with the level is under the rule for narrow
+# windows in SPEC.md, and the page lets it run over.
+WIDTHS = {320: (510, 72), 756: (1116, 0)}
+GROWING = ("playing", "all-notes", "colours-and-lock", "clash")
+MESSAGE = 116  # what two lines of a message add to the window at 320
+
+
+def window(width, state):
+    """The size of the window that shows a state of GROWING at another width."""
+    return width, WIDTHS[width][0] + MESSAGE * (width == 320 and state == "clash")
 
 
 def slug(state):
     return re.sub(r"[^a-z0-9]+", "-", state.lower())
 
 
-def replay(only=()):
-    """({state-theme: RGB array}, {state: layout}) of the approved page."""
+def replay(only=(), width=None, style=""):
+    """({state-theme: RGB array}, {state: layout}) of the approved page, in a window of another width if one is given."""
     from playwright.sync_api import sync_playwright
 
     frames, layouts = {}, {}
@@ -52,17 +63,27 @@ def replay(only=()):
             args=["--disable-lcd-text", "--font-render-hinting=none"]
         )
         page = browser.new_page(
-            viewport={"width": 1000, "height": 1000},
+            viewport={"width": 1000, "height": 1200 if width else 1000},
             device_scale_factor=1,
             reduced_motion="reduce",
         )
         faults = []
         page.on("pageerror", lambda error: faults.append(str(error)))
         page.goto(PAGE.as_uri())
+        if width:
+            page.add_style_tag(
+                content=f"{style}.win{{width:{width}px!important;height:var(--high)!important}}"
+                ".body{flex:1}.foot{margin-top:auto}"
+            )
         for state in page.evaluate("Object.keys(states)"):
             if only and slug(state) not in only:
                 continue
             seen = []
+            if width:
+                page.evaluate(
+                    "h => win.style.setProperty('--high', h + 'px')",
+                    window(width, slug(state))[1],
+                )
             for theme in THEMES:
                 width, height = page.evaluate(
                     "([s, t]) => capture(s, t)", [state, theme.title()]
@@ -112,6 +133,9 @@ def away_from_ink(layout, shape, system=SYSTEM):
                 (slice(max(0, top), bottom), slice(max(0, right - 6), right)),
             ):
                 free[rows, cols] = False
+            if item["name"].startswith("Row ") and "gradient" in str(item.get("fill")):
+                # the mark of 6 with which the program tells the colours apart by shape
+                free[max(0, top) : max(0, top + 12), max(0, right - 12) : right] = False
             if (w, h, item.get("radius")) == (
                 40,
                 20,
@@ -224,9 +248,9 @@ def has_box(item):
     )
 
 
-def part(frame, layout, below_title, within, reference=None):
-    """The frame and layout without the title bar, or of the inside of one element alone."""
-    items, title = layout["items"], TITLE if below_title else 0
+def part(frame, layout, title, within, reference=None):
+    """The frame and layout from `title` on, or of the inside of one element alone."""
+    items = layout["items"]
     left, top, right, bottom = 0, title, layout["size"][0], layout["size"][1]
     if within:
         found = [
@@ -329,8 +353,9 @@ def controls(frames, layouts):
     """A comparison that accepts these proves nothing."""
     for key, frame in frames.items():
         layout = layouts[key.rsplit("-", 1)[0]]
+        step = max(1, round(layout["size"][0] / 450))  # larger things have less edge
         for what, changed in (
-            ("moved by one pixel", np.roll(frame, 1, axis=1)),
+            (f"moved by {step} pixels", np.roll(frame, step, axis=1)),
             ("three steps lighter", np.minimum(frame, 252) + 3),
         ):
             if not compare_frame(frame, changed.astype(np.uint8), layout):
@@ -398,6 +423,9 @@ def main():
     parser.add_argument("--symbols", action="store_true")
     parser.add_argument("--pinned", action="store_true")
     parser.add_argument("--below-title", action="store_true")
+    parser.add_argument(
+        "--width", type=int, choices=WIDTHS, help="with --candidate: this width"
+    )
     parser.add_argument("--within", default="")
     parser.add_argument("--sdk", type=Path, default=HERE.parents[1] / "SDK")
     args = parser.parse_args()
@@ -429,7 +457,12 @@ def main():
             + "\n}\n",
             encoding="utf-8",
         )
-    want = json.loads(LAYOUT.read_text(encoding="utf-8"))
+    if args.width:
+        if not args.candidate:
+            parser.error("--width compares a --candidate")
+        references, want = replay(only or GROWING, args.width)
+    else:
+        references, want = None, json.loads(LAYOUT.read_text(encoding="utf-8"))
     unknown = only - set(want)
     if unknown:
         raise SystemExit(
@@ -441,7 +474,7 @@ def main():
         if not only or state in only
         for theme in THEMES
     ]
-    references = {
+    references = references or {
         key: np.asarray(Image.open(FRAMES / f"{key}.png").convert("RGB"))
         for key in keys
     }
@@ -458,7 +491,9 @@ def main():
         )
     else:
         got, layouts = replay(only)
-    some = args.below_title or args.within
+    top = WIDTHS[args.width][1] if args.width else 0
+    top = max(top, TITLE if args.below_title else 0)
+    some = top or args.within
     system = (0, 0) if some else SYSTEM
     for key in keys:
         state = key.rsplit("-", 1)[0]
@@ -470,8 +505,8 @@ def main():
             faults.append(f"{key}: frame is {drawn.shape}, expected {frame.shape}")
             continue
         if some:
-            drawn, _ = part(drawn, layout, args.below_title, args.within)
-            frame, layout = part(frame, layout, args.below_title, args.within)
+            drawn, _ = part(drawn, layout, top, args.within)
+            frame, layout = part(frame, layout, top, args.within)
         fault = compare_frame(frame, drawn, layout, system)
         if fault:
             faults.append(f"{key}: {fault}")
@@ -498,7 +533,7 @@ def main():
                         continue
                 blank = references[f"{state}-{THEMES[0]}"]
                 first, second = (
-                    part(blank, one, args.below_title, args.within, first)[1]
+                    part(blank, one, top, args.within, first)[1]
                     for one in (first, second)
                 )
             fault = compare_layout(first, second)

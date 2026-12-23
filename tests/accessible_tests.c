@@ -695,6 +695,48 @@ static int settings(void) {
     return 0;
 }
 
+/* In a window that is too low for the page, what is out of sight says so and can be brought back. */
+static int small_window(void) {
+    CHECK(fresh());
+    view.own_size = false;
+    view.client_width = view.client_height = 320 * IM_ONE;
+    CHECK(frame() && page_scrolls(&view));
+    static const char *const moving[] = {"Hint", "Notes", "Check"};
+    static const char *const staying[] = {"New puzzle", "Pause", "More"};
+    im_peer_info info;
+    for (int turn = 0; turn < 2; turn++) { // at the end of the page, and at its beginning
+        CHECK(press_key(turn ? 0x24 : 0x23, 0) && frame());
+        for (int i = 0; i < 3; i++) {
+            im_peer_get_info(&reader.tree, look(moving[i]), &info);
+            CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) == !turn);
+            CHECK(info.pattern_mask & IM_PAT_SCROLL_ITEM);
+        }
+        im_peer_get_info(&reader.tree, square(0), &info);
+        CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) == !!turn);
+        for (int i = 0; i < 3; i++) {
+            im_peer_get_info(&reader.tree, look(staying[i]), &info);
+            CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) && !(info.pattern_mask & IM_PAT_SCROLL_ITEM));
+        }
+    }
+    Position before = view.game->board;
+    im_peer_id hint = look("Hint"), first = square(0);
+    CHECK(im_peer_scroll_into_view(&reader.tree, hint) == IM_PEER_OK && frame());
+    im_peer_get_info(&reader.tree, hint, &info);
+    CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) && info.bounds.bottom <= page_room(&view).bottom);
+    im_peer_get_info(&reader.tree, first, &info);
+    CHECK(info.state_flags & IM_PEER_STATE_OFFSCREEN);
+    CHECK(im_peer_scroll_into_view(&reader.tree, first) == IM_PEER_OK && frame());
+    im_peer_get_info(&reader.tree, first, &info);
+    CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) && info.bounds.top >= page_room(&view).top);
+    CHECK(!memcmp(&before, &view.game->board, sizeof before));
+    view.client_width = 450 * IM_ONE;
+    view.client_height = 656 * IM_ONE;
+    view.own_size = true;
+    CHECK(frame() && !page_scrolls(&view));
+    im_peer_get_info(&reader.tree, look("Hint"), &info);
+    CHECK(!(info.pattern_mask & IM_PAT_SCROLL_ITEM));
+    return 0;
+}
 static bool chosen(const char *name) {
     bool yes = false;
     im_peer_id id = look(name);
@@ -1619,6 +1661,18 @@ static int low_window(void) {
     view.text_scale = 100;
     view.client_height = 656 * IM_ONE;
     CHECK(frame() && press_key(27, 0) && press_key(27, 0) && !question_shown(&view));
+    // The page under a finger, in a window that it does not fit into.
+    view.own_size = false;
+    view.client_width = view.client_height = 320 * IM_ONE;
+    CHECK(frame() && page_scrolls(&view) && press_key(0x24, 0) && !view.page.offset);
+    CHECK(touches(IM_TOUCH_DOWN, IM_POINTER_KIND_TOUCH, 160, 260));
+    for (int y = 240; y > 160; y -= 20)
+        CHECK(touches(IM_TOUCH_MOVE, IM_POINTER_KIND_TOUCH, 160, y));
+    CHECK(view.page.offset > 0 && touches(IM_TOUCH_UP, IM_POINTER_KIND_TOUCH, 160, 180));
+    view.client_width = 450 * IM_ONE;
+    view.client_height = 656 * IM_ONE;
+    view.own_size = true;
+    CHECK(frame());
     return 0;
 }
 static int quickly(void) {
@@ -1656,10 +1710,10 @@ static int quickly(void) {
 }
 
 int im_main(void) {
-    static int (*const parts[])(void) = {squares,     covered,    page_commands, own_entry, settings,
-                                         particulars, news,       at_once,       openings,  errors,
-                                         locks,       beginnings, by_hints,      elsewhere, focus,
-                                         no_memory,   half_done,  low_window,    quickly};
+    static int (*const parts[])(void) = {squares,     covered,      page_commands, own_entry,  settings,
+                                         particulars, small_window, news,          at_once,    openings,
+                                         errors,      locks,        beginnings,    by_hints,   elsewhere,
+                                         focus,       no_memory,    half_done,     low_window, quickly};
     int argc, failures = 0;
     char **argv = im_args(&argc);
     if (!argv || argc != 2)
