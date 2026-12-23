@@ -215,7 +215,7 @@ static bool send(Command c) {
     return ok;
 }
 static uint32_t held_keys;
-static bool key(int k) {
+[[maybe_unused]] static bool key(int k) {
     Command c;
     window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = k, .mods = held_keys}, &c);
     if (!c)

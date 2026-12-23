@@ -1,5 +1,6 @@
 #pragma once
 #include <font.h>
+#include <dirty.h>
 #include <gradient.h>
 
 typedef enum { FOLLOW_WINDOWS, USE_LIGHT, USE_DARK } Preference;
@@ -66,8 +67,17 @@ typedef struct {
 } Style;
 
 void appearance(Style *style, const im_appearance *system, Preference preference);
-/* Render the window background as premultiplied ARGB for the SDK's backdrop buffer. */
-void surface_draw(im_surface *dest, const Style *style, bool active, bool mica);
+/* A piece of a window of `width` x `height` pixels: the pixels from `box.left`, `box.top` on, a line of them
+   `stride` long. */
+typedef struct {
+    uint32_t *pixels;
+    int stride, width, height;
+    im_irect box;
+} Piece;
+/* `n` pixels of its line `y` from `x` on, cut off at its edges. `n` is what is left, or 0 outside. */
+uint32_t *piece_line(const Piece *piece, int x, int y, int *n);
+/* The background of the window there, premultiplied ARGB for the SDK's backdrop buffer. */
+void surface_draw(const Piece *piece, const Style *style, bool active, bool mica);
 typedef enum { LIGHT_FACE, REGULAR, SEMIBOLD, BOLD, FACE_COUNT } Face;
 typedef struct {
     im_font face[FACE_COUNT];
@@ -87,6 +97,11 @@ uint32_t quieter(uint32_t argb); /* four fifths as strong */
 /* The CSS shadow of a rounded box in device pixels: moved down by `drop` and blurred to `sigma`. */
 void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_fixed sigma, uint32_t argb);
 
-/* Draw SDK controls in a premultiplied layer above the surface. */
-bool surface_foreground(im_surface *dest, const Style *style, im_allocator alloc,
-                        bool (*draw)(im_surface *, const Style *, void *), void *context);
+/* Draw pieces of the window, each in a premultiplied layer of its own, first by `under` and then with the
+   SDK's controls by `draw`. `dest` gets all of them, or keeps its pixels when one fails. */
+typedef bool Under(const Piece *piece, const Style *style, void *context);
+typedef bool Draw(im_surface *dest, const Style *style, void *context);
+bool surface_pieces(im_surface *dest, const Style *style, im_allocator alloc, const im_dirty_list *pieces,
+                    Under *under, Draw *draw, void *context);
+/* Whether a box in device pixels has a pixel that is drawn now. */
+bool surface_shows(const im_surface *dest, im_rect box);

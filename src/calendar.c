@@ -96,7 +96,7 @@ static void turn(Calendar *c, int by) {
 }
 
 /* Where the menu was that it came from, as far as the window has room now. */
-static void place(View *v) {
+void calendar_place(View *v) {
     Calendar *c = &v->calendar;
     im_fixed left = v->menus.box.left, top = v->menus.box.top;
     if (left > v->client_width - DIP(WIDTH + 4))
@@ -120,7 +120,7 @@ bool calendar_open(View *v) {
     if (!read_day(v))
         return true;
     look_at(c, ordinal(c->chosen.day ? c->chosen : c->today));
-    place(v);
+    calendar_place(v);
     return true;
 }
 void calendar_close(View *v) { v->calendar.open = false; }
@@ -292,7 +292,6 @@ static void month_name(const View *v, char *out, im_fixed room) {
 }
 bool calendar_draw(View *v, im_surface *s, const Style *style) {
     Calendar *c = &v->calendar;
-    place(v); // the window may have another size now
     flyout_draw(s, style, c->box);
     char text[32];
     month_name(v, text, DIP(200 - 16));

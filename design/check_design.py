@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 PAGE = HERE / "sudoku.html"
 FRAMES, LAYOUT = HERE / "frames", HERE / "layout.json"
 THEMES = ("dark", "light")
-SDK_COMMIT = "5d562437c63be76303ed7d21c9bd0fe16a2b698e"
+SDK_COMMIT = "6353fbcaefd05578a3c0b2689229749e0d6fd68b"
 SYSTEM = (138, 32)  # the system buttons, drawn by Windows: width from the right edge, height
 # Measured between two correct renderers: Chromium on Linux and Edge on Windows with Windows' own text.
 # Fill: percent of pixels away from text, symbols and edges that differ by more than 2 of 255.

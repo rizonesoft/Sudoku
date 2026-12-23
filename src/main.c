@@ -26,11 +26,40 @@ static void display_failure(im_window *win) {
     if (flow_unopened(&flow) || !file.dirty || publish())
         im_window_close(win);
 }
+/* What the window shows: the last picture that was drawn without a fault. */
+static Picture drawn;
+static int faults; /* pictures in a row that could not be drawn */
+enum { MOST_FAULTS = 5 };
+/* Windows is asked to have those parts drawn that look different now. The SDK has all of the window drawn
+   after an event that asks for nothing, so then it is asked for one pixel. When Windows takes less than it
+   was asked for, all of it is drawn, and without that the next frame asks again. */
+static bool leaving; // the window closes; one that waits for its save first goes on asking
+static void ask_for_changes(im_window *win) {
+    if (leaving)
+        return;
+    static Picture is;
+    im_dirty_list list;
+    layout(&view);
+    bool all = !menu_step(&view);
+    picture_take(&view, &is, win->last_width, win->last_height);
+    im_dirty_init(&list, win->last_width, win->last_height);
+    picture_changes(&drawn, &is, &list);
+    if (!list.count)
+        im_dirty_add(&list, (im_irect){0, 0, 1, 1});
+    for (uint32_t i = 0; i < list.count && !all; i++) {
+        im_irect r = list.rects[i];
+        all = !im_window_invalidate(win, r.left, r.top, r.right, r.bottom);
+    }
+    if (all && !im_window_invalidate(win, 0, 0, win->last_width, win->last_height) &&
+        !im_window_request_frame(win, 50))
+        display_failure(win);
+}
 /* A closing that would lose changes is asked about in the window. */
 static bool request_close(im_window *win) {
-    if (flow_close(&flow))
+    leaving = flow_close(&flow);
+    if (leaving)
         return true;
-    im_window_invalidate(win, 0, 0, win->last_width, win->last_height);
+    ask_for_changes(win);
     return false;
 }
 
@@ -87,6 +116,42 @@ static int own_height(void) {
     return page.height;
 }
 
+/* What the time has done since the last frame. */
+static bool step_on(im_window *win, int width, int height, im_fixed scale) {
+    if (!flow_tick(&flow))
+        return false;
+    uint64_t time = now();
+    game_tick(view.game, time);
+    view.now_ms = (uint32_t)time;
+    im_caption_metrics native;
+    title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
+    return view_step(&view, width, height, scale, im_window_is_active(win));
+}
+/* After a frame, also one that had nothing to draw: when the next one is due, and what waits for a rest. */
+static void rest(im_window *win) {
+    uint32_t delay = next_frame(&view), again = flow_delay(&flow);
+    if (again && (!delay || again < delay))
+        delay = again;
+    if (view.height != fitted && view.height != too_tall && at_page_size && (!delay || delay > 16))
+        delay = 16; // a message came or went by itself
+    if (delay && !im_window_request_frame(win, delay)) {
+        display_failure(win);
+        return;
+    }
+    accessible_update(&reader);
+    flow_idle(&flow);
+}
+/* The window keeps its last picture, or is empty when that had another size, and all of it is tried again. A
+   program that cannot draw for a second and a half has nothing more to show, and ends as with any failure. */
+static void draw_again(im_window *win, im_canvas *canvas, uint32_t bare) {
+    if (drawn.width != canvas->width || drawn.height != canvas->height)
+        for (size_t i = 0; i < (size_t)canvas->width * canvas->height; i++)
+            canvas->pixels[i] = bare;
+    drawn = (Picture){.width = canvas->width, .height = canvas->height};
+    if (++faults > MOST_FAULTS || !im_window_request_frame(win, 25u << faults))
+        display_failure(win);
+}
+
 static void paint(im_window *win, im_canvas *canvas) {
     if (!icon_ready) {
         uint32_t *pixels = window_icon();
@@ -108,15 +173,7 @@ static void paint(im_window *win, im_canvas *canvas) {
                           .height = canvas->height,
                           .stride = canvas->width,
                           .scale = (im_fixed)(canvas->scale * IM_ONE)};
-    uint64_t time = now();
     view.reduced = system.reduced_animation;
-    if (!flow_tick(&flow)) {
-        display_failure(win);
-        return;
-    }
-    game_tick(view.game, time);
-    view.now_ms = (uint32_t)time;
-    im_caption_metrics native;
     int dpi = surface.scale * 96 / IM_ONE; // of this frame: the view still has that of the last one
     at_page_size = canvas->width == (450 * dpi + 48) / 96 && canvas->height == (fitted * dpi + 48) / 96;
     if (!at_page_size && canvas->width == (450 * dpi + 48) / 96) {
@@ -132,22 +189,46 @@ static void paint(im_window *win, im_canvas *canvas) {
     if (state == IM_WINDOW_NORMAL)
         own_size = at_page_size;
     view.own_size = at_page_size && view.height != too_tall;
-    title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
     view.text_scale = system.text_scale_percent;
     im_tooltip_set_text_scale(&view.tip, im_scale_text_size(IM_ONE, system.text_scale_percent));
     im_tooltip_set_reduced_motion(&view.tip, system.reduced_animation);
-    bool drawn = render(&view, &surface, &style, im_window_is_active(win), win->backdrop_active);
-    uint32_t delay = next_frame(&view), again = flow_delay(&flow);
-    if (again && (!delay || again < delay))
-        delay = again;
-    if (view.height != fitted && view.height != too_tall && at_page_size && (!delay || delay > 16))
-        delay = 16; // a message came or went by itself
-    if (!drawn || (delay && !im_window_request_frame(win, delay))) {
-        display_failure(win);
+    bool active = im_window_is_active(win), mica = win->backdrop_active;
+    if (!step_on(win, canvas->width, canvas->height, surface.scale)) {
+        draw_again(win, canvas, style.colour[BASE]);
         return;
     }
-    accessible_update(&reader);
-    flow_idle(&flow);
+    view_style(&view, &style, active, mica);
+    static Picture is;
+    picture_take(&view, &is, canvas->width, canvas->height);
+    im_dirty_list changed, list;
+    im_dirty_init(&changed, canvas->width, canvas->height);
+    picture_changes(&drawn, &is, &changed);
+    list = changed;
+    for (int i = 0; i < canvas->dirty_count; i++) {
+        im_dirty_rect r = canvas->dirty_rects[i];
+        im_dirty_add(&list, (im_irect){r.left, r.top, r.right, r.bottom});
+    }
+    if (canvas->full_redraw)
+        im_dirty_add(&list, (im_irect){0, 0, canvas->width, canvas->height});
+    if (!render_pieces(&view, &surface, &style, active, mica, &list)) {
+        draw_again(win, canvas, style.colour[BASE]);
+        return;
+    }
+    faults = 0;
+    drawn = is;
+    // Windows shows what it asked for. What has changed besides stands in the pixels, and is asked for now.
+    for (uint32_t i = 0; i < changed.count; i++) {
+        im_irect r = changed.rects[i];
+        im_dirty_rect d = canvas->dirty;
+        if ((r.left < d.left || r.top < d.top || r.right > d.right || r.bottom > d.bottom) &&
+            !im_window_invalidate(win, r.left, r.top, r.right, r.bottom)) {
+            drawn.whole = 0;
+            if (!im_window_request_frame(win, 50))
+                display_failure(win);
+            return;
+        }
+    }
+    rest(win);
 }
 static void follow(im_window *win);
 static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned dpi);
@@ -160,10 +241,10 @@ static void tick(im_window *win) {
             return;
         }
     }
+    if (drawn.whole && !step_on(win, win->last_width, win->last_height, view.scale))
+        drawn.whole = 0; // the frame tries it again
     follow(win);
-    if (!im_window_invalidate(win, 0, 0, win->last_width, win->last_height)) {
-        display_failure(win);
-    }
+    ask_for_changes(win);
 }
 static bool today(Date *day) {
     im_local_date local;
@@ -282,6 +363,8 @@ static void menu_action(im_window *win, Command command) {
     } else if (command == MENU_FAILED || !flow_command(&flow, command) ||
                (command == SETTING && view.setting == SET_THEME && !frame_theme(win)))
         display_failure(win);
+    if (command == SETTING && view.setting == SET_THEME)
+        drawn.whole = 0; // other colours everywhere
     layout(&view);
     if (flow.over && !im_window_close(win))
         failed = true;
@@ -382,6 +465,8 @@ static bool event(im_window *win, const im_event *e) {
         layout(&view);
         accessible_update(&reader);
     }
+    if (taken && e->kind != IM_THEME_CHANGED && e->kind != IM_DPI_CHANGED)
+        ask_for_changes(win);
     return taken;
 }
 
@@ -389,18 +474,18 @@ static bool event(im_window *win, const im_event *e) {
 static im_window *read_window;
 static bool read_event(const im_event *e) {
     bool taken = event(read_window, e);
-    im_window_invalidate(read_window, 0, 0, read_window->last_width, read_window->last_height);
+    ask_for_changes(read_window);
     return taken;
 }
 static void read_command(Command command) {
     flow_tick(&flow);
     perform(read_window, command);
-    im_window_invalidate(read_window, 0, 0, read_window->last_width, read_window->last_height);
+    ask_for_changes(read_window);
 }
 static bool read_focus(im_window *win, im_peer_tree *tree, uint64_t id, void *context) {
     (void)tree;
     bool moved = accessible_focus(context, id);
-    im_window_invalidate(win, 0, 0, win->last_width, win->last_height);
+    ask_for_changes(win);
     return moved;
 }
 static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned dpi) {
