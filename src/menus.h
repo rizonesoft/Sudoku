@@ -62,8 +62,6 @@ typedef struct Question {
     im_content_dialog dialog;
     Ask ask;
     im_rect texts[3];   /* the title, the text and the warning, in the dialog before it is scrolled */
-    im_fixed lines;     /* where the lines of a reading begin, in the same way */
-    bool title_stays;   /* the lines scroll under it */
     uint32_t since;     /* when it opened */
     im_rect tapped_box; /* the button that was pressed last with a pointer, and when */
     uint32_t tapped_ms;

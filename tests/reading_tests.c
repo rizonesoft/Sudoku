@@ -91,11 +91,30 @@ static bool finger(im_event_kind kind, int y) {
                &c) &&
            !c;
 }
-/* In the lowest window that Windows gives, a line of the text is always in view between the buttons and the
- * top. */
+/* From the first line, with one way of scrolling alone, until the last is in view. */
+static bool reaches(int way) {
+    const im_content_dialog *d = &view.question.dialog;
+    if (!key(36) || d->offset)
+        return false;
+    for (int n = 0; n < 60 && d->offset < d->layout.limit; n++)
+        if (way == 0   ? !wheel(-1)
+            : way == 1 ? !finger(IM_TOUCH_DOWN, 8) || !finger(IM_TOUCH_MOVE, -8) || !finger(IM_TOUCH_UP, -8)
+                       : !key((int[]){40, 34, 35}[way - 2]))
+            return false;
+    if (d->offset != d->layout.limit)
+        return false;
+    Element parts[QUESTION_NODES];
+    const Element *last = &parts[question_elements(&view, parts) - 1];
+    while (last->button)
+        last--;
+    im_fixed down = TITLE_HEIGHT * IM_ONE, line = 20 * IM_ONE * (int)view.text_scale / 100;
+    return last->box.bottom <= d->layout.commands.top + down &&
+           last->box.bottom - line >= d->layout.content.top + down - IM_ONE;
+}
+/* In a low window the title and the buttons stay, and between them is always a line of the text. */
 static int low(void) {
     static const unsigned sizes[] = {100, 150, 225};
-    int whole = 0;
+    int scrolled = 0;
     for (int n = 0; n < 6 * 12; n++) {
         CHECK(fresh());
         view.scale = IM_ONE;
@@ -105,27 +124,21 @@ static int low(void) {
         CHECK(send(n / 3 % 2 ? PICK_HELP : PICK_STATISTICS) && drawn(0));
         const im_dialog_layout *l = &view.question.dialog.layout;
         CHECK(l->content.bottom - l->content.top >= line && l->content.bottom <= l->commands.top);
-        CHECK(l->bounds.top >= 12 * IM_ONE &&
-              l->bounds.bottom + (TITLE_HEIGHT + 12) * IM_ONE <= lowest * IM_ONE);
+        CHECK(l->title.top >= l->bounds.top + 8 * IM_ONE && l->title.bottom <= l->content.top);
+        CHECK(l->bounds.top >= 4 * IM_ONE &&
+              l->bounds.bottom + (TITLE_HEIGHT + 4) * IM_ONE <= lowest * IM_ONE);
         Element parts[QUESTION_NODES];
-        int count = question_elements(&view, parts);
-        im_fixed title = parts[3].box.top;
-        CHECK(title >= l->bounds.top + TITLE_HEIGHT * IM_ONE);
-        whole += !view.question.title_stays;
-        if (l->limit) {
-            CHECK(wheel(-1) && view.question.dialog.offset > 0 && wheel(-100) && drawn(1));
-            count = question_elements(&view, parts);
-            const Element *last = &parts[count - 1];
-            while (last->button)
-                last--;
-            CHECK(last->box.bottom <= l->commands.top + TITLE_HEIGHT * IM_ONE);
-            CHECK(last->box.bottom - line >=
-                  l->content.top + TITLE_HEIGHT * IM_ONE - IM_ONE); // its last line
-            CHECK((parts[3].box.top < title) == !view.question.title_stays);
+        question_elements(&view, parts);
+        im_rect title = parts[3].box;
+        for (int way = 0; way < 5 && l->limit; way++) {
+            scrolled++;
+            CHECK(reaches(way));
+            question_elements(&view, parts);
+            CHECK(!memcmp(&parts[3].box, &title, sizeof title)); // it stays
         }
         CHECK(key(27) && !question_shown(&view));
     }
-    CHECK(whole > 0 && whole < 6 * 12);
+    CHECK(scrolled > 100);
     lowest = 0;
     return 0;
 }
@@ -203,6 +216,8 @@ static int fits(void) {
                 CHECK(wheel(100) && !d->offset && key(34) && d->offset > 0 && key(33) && !d->offset);
                 CHECK(finger(IM_TOUCH_DOWN, 0) && finger(IM_TOUCH_MOVE, -15) && finger(IM_TOUCH_UP, -15));
                 CHECK(d->offset > 0 && d->offset <= limit && question_shown(&view));
+                for (int way = 0; way < 5; way++)
+                    CHECK(reaches(way));
                 CHECK(key(35) && key(40) && d->offset == limit && wheel(-100) && d->offset == limit &&
                       drawn(1));
             } else

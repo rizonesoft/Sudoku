@@ -124,19 +124,13 @@ static im_fixed read_place(View *v, Reading *r, im_fixed width) {
     }
     return y + DIP(r->below);
 }
-/* Where the lines begin, moved by what is scrolled. */
-static im_rect read_box(const Question *q) {
-    im_rect b = q->texts[0];
-    b.top = q->lines - q->dialog.offset;
-    return b;
-}
 /* The boxes of the lines, moved by what is scrolled. A paragraph has its strong words as a part of its own.
  */
 static int read_elements(const View *v, Element *out) {
     const Question *q = &v->question;
     const Reading *r = q->ask.reading;
-    im_rect b = read_box(q);
-    im_fixed down = DIP(TITLE_HEIGHT) + b.top, width = b.right - b.left;
+    im_rect b = q->dialog.layout.content;
+    im_fixed down = DIP(TITLE_HEIGHT) + b.top - q->dialog.offset, width = b.right - b.left;
     int n = 0;
     Element *whole = NULL;
     for (int i = 0; i < r->count; i++) {
@@ -190,9 +184,8 @@ static bool read_draw(View *v, im_surface *s, const Style *style) {
     const Question *q = &v->question;
     const Reading *r = q->ask.reading;
     const im_dialog_layout *l = &q->dialog.layout;
-    im_rect b = read_box(q);
-    im_fixed top = DIP(TITLE_HEIGHT) + b.top, x = b.left;
-    im_fixed width = b.right - x, high = l->commands.top - l->content.top;
+    im_fixed top = DIP(TITLE_HEIGHT) + l->content.top - q->dialog.offset, x = l->content.left;
+    im_fixed width = l->content.right - x, high = l->commands.top - l->content.top;
     im_rect view = {l->bounds.left, DIP(TITLE_HEIGHT) + l->content.top, l->bounds.right,
                     DIP(TITLE_HEIGHT) + l->commands.top};
     if (!im_layer_push_clip_rect(s->layers, device_box(view, s->scale)))
@@ -247,17 +240,27 @@ static bool place(View *v) {
         heights[i] = (im_fixed)((int64_t)h * IM_ONE / v->scale);
     }
     // Of what is read only the lines scroll, and of a question all that is said, over the buttons that stay.
-    // Where the title would leave less than a line for them, it scrolls with them.
     im_fixed told = q->ask.reading ? read_place(v, q->ask.reading, width - DIP(2 * PAD)) : 0;
     if (told < 0)
         return false;
     im_fixed button = grown(v, body.line_height) + DIP(12);
-    im_fixed top = DIP(PAD + 12 + PAD) + heights[0] + told + (q->ask.moving ? DIP(BAR + 10) : 0);
+    im_fixed said = heights[0] + told + (q->ask.moving ? DIP(BAR + 10) : 0);
     for (int i = 1; i < 3; i++)
-        top += texts[i] ? heights[i] + DIP(10) : 0;
-    im_fixed below = DIP(1 + 2 * PAD) + button, over = top + below - (high - DIP(2 * EDGE));
-    over = over < 0 ? 0 : over;
-    bool title_stays = told && told - over >= grown(v, body.line_height) + DIP(q->ask.reading->below);
+        said += texts[i] ? heights[i] + DIP(10) : 0;
+    // Where the title and the buttons would leave less than a line of the text, the empty space gives way.
+    im_fixed pad = DIP(PAD), after = DIP(12), top, below, over;
+    for (;;) {
+        im_fixed edge = pad / 2;
+        top = 2 * pad + after + said;
+        below = DIP(1) + 2 * pad + button;
+        over = top + below - (high - 2 * edge);
+        over = over < 0 ? 0 : told && over > told ? told : over;
+        if (!told || !over || pad == DIP(8) ||
+            told - over >= grown(v, body.line_height) + DIP(q->ask.reading->below))
+            break;
+        pad = DIP(8);
+        after = DIP(4);
+    }
     top -= over;
     im_fixed height = top + below;
     im_dialog_measure measure = {.palette = v->palette,
@@ -275,23 +278,21 @@ static bool place(View *v) {
     if (y < 0)
         y = 0;
     l->bounds = (im_rect){x, y, x + width, y + height};
-    im_fixed at = y + DIP(PAD);
+    im_fixed at = y + pad;
     for (int i = 0; i < 3; i++) {
         q->texts[i] = (im_rect){x + DIP(PAD), at, x + width - DIP(PAD), at + heights[i]};
-        at += !i ? heights[i] + DIP(12) : texts[i] ? heights[i] + DIP(10) : 0;
+        at += !i ? heights[i] + after : texts[i] ? heights[i] + DIP(10) : 0;
     }
     l->title = q->texts[0];
     // The SDK scrolls where the wheel and a finger are in it.
-    l->content = title_stays ? (im_rect){l->title.left, at, l->title.right, y + top - DIP(PAD)}
-                             : (im_rect){x, y, x + width, y + top};
-    q->lines = at;
-    q->title_stays = title_stays;
+    l->content = q->ask.reading ? (im_rect){l->title.left, at, l->title.right, y + top - pad}
+                                : (im_rect){x, y, x + width, y + top};
     l->limit = over;
     if (q->dialog.offset > over)
         q->dialog.offset = over;
     l->commands = (im_rect){x, y + top, x + width, y + height};
     im_fixed half = q->ask.yes ? (width - DIP(2 * PAD + 8)) / 2 : width - DIP(2 * PAD);
-    im_fixed by = y + top + DIP(1 + PAD);
+    im_fixed by = y + top + DIP(1) + pad;
     if (q->ask.yes)
         l->buttons[IM_DIALOG_PRIMARY] = (im_rect){x + DIP(PAD), by, x + DIP(PAD) + half, by + button};
     l->buttons[IM_DIALOG_CLOSE] =
@@ -425,7 +426,7 @@ int question_elements(const View *v, Element *out) {
     int n = 0;
     im_rect texts[3];
     for (int i = 0; i < 3; i++) {
-        im_fixed gone = q->title_stays ? 0 : q->dialog.offset;
+        im_fixed gone = q->ask.reading ? 0 : q->dialog.offset;
         texts[i] = q->texts[i];
         texts[i].top -= gone;
         texts[i].bottom -= gone;
