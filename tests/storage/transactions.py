@@ -2,6 +2,7 @@
 
 import contextlib
 import ctypes
+import errno
 import hashlib
 import itertools
 import os
@@ -1311,7 +1312,9 @@ class Transactions(unittest.TestCase):
             ctypes.c_void_p,
         ]
         if not painted:
-            self.assertEqual(ui.WaitForInputIdle(int(app._handle), 15000), 0)
+            # Usually at once. On GitHub, from about the tenth program of a test on, Windows never says that it waits
+            # for input, though it does and uses no processor. So the window is asked too, below.
+            ui.WaitForInputIdle(int(app._handle), 5000)
         windows = []
 
         @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -1328,9 +1331,11 @@ class Transactions(unittest.TestCase):
         end = time.monotonic() + 15
         # Windows also says no to a desktop that has no window yet.
         while not ui.EnumWindows(collect, 0) or not windows:
-            self.assertTrue(painted and time.monotonic() < end)
+            self.assertTrue(time.monotonic() < end)
             time.sleep(0.002)
         self.assertEqual(len(windows), 1)
+        if not painted:
+            self.assertTrue(ui.SendMessageTimeoutW(windows[0], 0, 0, 0, 2, 15000, None))
         if painted:  # the frame that waits is drawn when this comes back; the moving bar asks for the next at once
             self.assertTrue(ui.UpdateWindow(w.HWND(windows[0])))
         return ui, windows, app
@@ -1637,8 +1642,55 @@ class Transactions(unittest.TestCase):
             step("close Sudoku", "invoke Close")
             self.assertEqual(app.wait(timeout=15), 1)  # not all of it is kept
         self.assertEqual(self.path.read_bytes(), before)
+        # Opened again: the 5 that was kept is there, and nothing of what was given up.
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        step, value, _ = self.steps(do)
+        value(square + "*", "5")
+        step("expand More", "invoke Settings")
+        self.assertNotEqual(do("get Show the timer").split("|")[3], shown)
+        step("close Settings", "close Sudoku")
+        self.assertEqual(app.wait(timeout=15), 0)
         self.path.write_bytes(original)
         return square, shown
+
+    @contextlib.contextmanager
+    def small_disk(self):
+        """The program's folder on a disk of 32 MB of its own. Only an administrator can make one."""
+
+        def diskpart(*lines):
+            script = whole / "diskpart.txt"
+            script.write_text("\n".join(lines) + "\n", "ascii")
+            done = subprocess.run(
+                ["diskpart.exe", "/s", str(script)],
+                check=False,
+                capture_output=True,
+                timeout=120,
+            )
+            self.assertEqual(done.returncode, 0, done.stdout.decode(errors="replace"))
+
+        whole, path, env = self.root, self.path, self.env
+        used = ctypes.WinDLL("kernel32").GetLogicalDrives()
+        letter = next(c for c in "SUVWXY" if not used >> ord(c) - ord("A") & 1)
+        image = whole / "small.vhd"
+        chosen = f'select vdisk file="{image}"'
+        diskpart(f'create vdisk file="{image}" maximum=32')
+        try:
+            diskpart(
+                chosen,
+                "attach vdisk",
+                "create partition primary",
+                "format fs=ntfs quick",
+                f"assign letter={letter}",
+            )
+            self.root = Path(letter + ":\\")
+            self.path = self.root / path.relative_to(whole)
+            self.env = dict(env, LOCALAPPDATA=str(self.root))
+            self.path.parent.mkdir()
+            yield
+        finally:
+            self.root, self.path, self.env = whole, path, env
+            diskpart(chosen, "detach vdisk")
 
     def test_client_when_saving_fails(self):
         """A held file, a refused write and a full disk: it is said, the question stays, and nothing is lost."""
@@ -1688,6 +1740,24 @@ class Transactions(unittest.TestCase):
                 if app.poll() is None:
                     turn(b"free\n")
 
+        @contextlib.contextmanager
+        def filled(hwnd, app):
+            """Windows itself has no room left on the disk for as much as the program has to write."""
+            filler, probe = self.root / "filler", self.root / "probe"
+            with filler.open("wb", buffering=0) as f:
+                for size in (1 << 20, 1 << 12):
+                    with contextlib.suppress(OSError):
+                        while f.write(bytes(size)) == size:
+                            pass
+            with self.assertRaises(OSError) as error:
+                probe.write_bytes(bytes(len(original)))
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+            probe.unlink()
+            try:
+                yield
+            finally:
+                filler.unlink()
+
         square = None
         for program, trouble in (
             (APP, held),
@@ -1698,6 +1768,10 @@ class Transactions(unittest.TestCase):
                 square, shown = self.client_saves_nothing(
                     program, trouble, original, square
                 )
+        if HOSTED:  # this account is an administrator there
+            with self.subTest("filled"), self.small_disk():
+                self.path.write_bytes(original)
+                self.client_saves_nothing(APP, filled, original, square)
         self.assertEqual(self.path.read_bytes(), original)
         # Done again with nothing in the way, and the program ended from outside right after it.
         _, windows, app = self.open_window(APP)
