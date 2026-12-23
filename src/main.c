@@ -7,7 +7,7 @@ static SaveFile file;
 static View view;
 static bool failed, icon_ready;
 static uint64_t now(void) { return im_clock_monotonic_ns() / 1000000; }
-static Flow flow = {.view = &view, .file = &file, .now = now};
+static Flow flow = {.view = &view, .file = &file, .now = now, .own.read = clipboard_text};
 /* Publish while the session still owns its window. A failed close can be retried. */
 static bool request_close(im_window *win) {
     (void)win;
@@ -243,7 +243,7 @@ static bool event(im_window *win, const im_event *e) {
         command = NEW_GAME;
     if (command == SAY_STATISTICS)
         command = PICK_STATISTICS;
-    if (command >= PICK_LEVEL || command == PAUSE || command == NEW_GAME)
+    if (command >= PICK_LEVEL || command == PAUSE || command == NEW_GAME || (view.entering && command))
         menu_action(win, command);
     else if (command >= TOOL_UNDO)
         key_action(command);

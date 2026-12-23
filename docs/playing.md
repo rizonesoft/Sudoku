@@ -1,6 +1,10 @@
 # How to play
 <!-- D01 T01 §3, §13, §14, §17 -->
 
+<!-- review -->
+In review: One's own puzzle in the window. The program on `main` does it, and its last checks still run.
+<!-- /review -->
+
 Fill the grid so that each row, each column and each box of nine squares has the digits 1 to 9 once. Each puzzle has one solution, and you never have to guess.
 
 <picture>
@@ -63,7 +67,7 @@ Check says how many digits are wrong and where the first one is, or that everyth
 
 The level above the grid opens the first menu, and More, at the right, opens the second. Fill in all notes, Colour this square and Start this puzzle again work.
 
-A puzzle of your own, Statistics, How to play and Settings are in the menus too, and lead to nothing yet.
+Statistics, How to play and Settings are in the menus too, and lead to nothing yet.
 
 ## How do you get another puzzle?
 <!-- D01 T01 §3, §4, §17, §18 -->
@@ -86,6 +90,15 @@ Sometimes that fails. The window then says which of these it was, and Try again 
 
 Whatever happens, your old puzzle stays until the new one is saved. Cancel takes you back to it.
 
+## How do you play a puzzle from a newspaper?
+<!-- D01 T01 §5, §16, §17, §19 -->
+
+Open the menu above the grid and choose Enter your own. The grid is empty then: type the numbers, or copy a whole grid as text and paste it with Ctrl+V. In a pasted grid a dot or a 0 stands for an empty square.
+
+Start checks the puzzle. It has to have exactly one solution, and Sudoku says what is wrong if it has none or several, so you can correct the number that you mistyped. Its level is found for you, and hints work as in any other puzzle.
+
+Cancel brings back the puzzle that you were playing, as you left it. What you typed is not kept, and closing the window loses it too.
+
 ## What does Pause do?
 <!-- D01 T01 §16, §18 -->
 
@@ -94,7 +107,7 @@ Pause stops the clock and hides the grid, so nobody can think ahead while the ti
 Sudoku also pauses when you minimise the window, when Windows is locked and when the computer sleeps, if the clock is running. Before your first entry and after your last it stands still, and nothing happens. After a pause Sudoku waits for you to press Resume.
 
 ## Which keys are there?
-<!-- D01 T01 §15, §16, §17, §18 -->
+<!-- D01 T01 §15, §16, §17, §18, §19 -->
 
 Shift changes nothing for a key unless a table names it. A tool that is off, such as Undo before the first move, does nothing by key either.
 
@@ -151,6 +164,15 @@ Shift with the same digit unlocks it too.
 | Key | What it does |
 | --- | ------------ |
 | P, Escape, Enter, Space | Goes on |
+
+### While you type in your own puzzle
+<!-- keys: typing -->
+
+| Key | What it does |
+| --- | ------------ |
+| Ctrl+V | Pastes a whole grid |
+
+The arrows, the digits, the keys that erase, Tab and Alt work as while you play. The other keys of the page do nothing here.
 
 ### After Alt
 <!-- keys: alt -->

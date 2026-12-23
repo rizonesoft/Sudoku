@@ -264,11 +264,13 @@ int im_main(void) {
     if (im_equal(mode, "replace") || im_equal(mode, "replace-crash")) {
         static Save before;
         Daily made = {0};
-        Origin origin = seed == 2 ? DAILY_PUZZLE : GENERATED;
+        Origin origin = seed == 2 ? DAILY_PUZZLE : seed == 4 ? OWN_PUZZLE : GENERATED;
         Date days[] = {{2026, 12, 3}, {2026, 12, 17}};
         if ((origin == DAILY_PUZZLE ? daily_make(days[0], days[1], DEFAULT_WORK.attempts, &made)
                                     : make(4242, EASY, DEFAULT_WORK, &made.puzzle)) != MAKE_OK)
             return 20;
+        if (seed == 4)
+            made.puzzle.seed = 0;
         im_file_test_fail_next(IM_FILE_FAULT_REPLACE, 0);
         if (save_edit(&file, UNDO, 0, 20, (Date){0}) != CHANGED || !file.dirty)
             return 21;

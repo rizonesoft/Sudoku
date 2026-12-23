@@ -37,6 +37,8 @@ static void leave(Flow *f, bool running) {
 static void begin(Flow *f) {
     View *v = f->view;
     question_close(v);
+    if (v->entering)
+        own_close(&f->own, v, &f->file->current.game, f->now(), false);
     leave(f, false);
     message_clear(v);
     v->lock = 0;
@@ -96,20 +98,36 @@ static bool go(Flow *f) {
     return show(f, FLOW_MAKING, (Ask){.title = "Start a new puzzle?", .text = f->text, .moving = true});
 }
 
+static bool enter(Flow *f) {
+    own_open(&f->own, f->view, f->now());
+    return true;
+}
+/* Take the typed numbers for the puzzle, if they are one and the file has it. */
+static void start(Flow *f) {
+    Daily made = {0};
+    OwnStatus status = own_puzzle(&f->own, &made.puzzle);
+    const char *words = own_message(status);
+    if (status == OWN_READY) {
+        if (saved(save_replace(f->file, OWN_PUZZLE, &made)))
+            begin(f);
+        else
+            words = "This could not be saved. Try again.";
+    }
+    message_say(f->view, words);
+}
+
 /* A hint shown, a step also when it was undone, or anything in the squares would be lost. */
 static bool begun(const Game *g) { return !g->board.solved && game_begun(g); }
 
 static bool want(Flow *f, Origin origin, int level, Date day) {
     f->origin = origin;
     f->wish = (Daily){.selected = day, .puzzle.level = level};
-    if (begun(f->view->game))
+    if (begun(&f->file->current.game) || (f->view->entering && own_typed(&f->own)))
         return show(f, FLOW_ASKED,
                     (Ask){.title = "Start a new puzzle?",
                           .text = "This replaces your current puzzle and its time.",
                           .yes = "Start"});
-    if (origin == OWN_PUZZLE)
-        return true;
-    return go(f);
+    return origin == OWN_PUZZLE ? enter(f) : go(f);
 }
 static bool confirmed(Flow *f) {
     if (f->step == FLOW_AGAIN) {
@@ -125,8 +143,7 @@ static bool confirmed(Flow *f) {
         return go(f);
     question_close(f->view);
     leave(f, f->running);
-    f->view->feedback = PICK_OWN;
-    return true;
+    return enter(f);
 }
 
 static void pause(Flow *f, bool on) {
@@ -174,7 +191,15 @@ bool flow_command(Flow *f, Command c) {
     case RESUME:
         pause(f, !v->game->paused);
         return true;
+    case OWN_START:
+        start(f);
+        return true;
+    case OWN_CANCEL:
+        own_close(&f->own, v, &f->file->current.game, f->now(), true);
+        return true;
     default:
+        if (v->entering)
+            own_command(&f->own, v, c);
         return true;
     }
 }

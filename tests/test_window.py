@@ -31,6 +31,9 @@ class Window(unittest.TestCase):
     def test_replacing_and_pausing(self):
         run_windows([BUILD / "flow-tests.exe"], check=True)
 
+    def test_puzzle_of_ones_own(self):
+        run_windows([BUILD / "own-view-tests.exe"], check=True)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
     def test_components(self):
         for name in (

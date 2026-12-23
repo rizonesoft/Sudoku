@@ -348,7 +348,7 @@ class Transactions(unittest.TestCase):
         data[8:12] = len(data).to_bytes(4, "little")
         data[12:16] = zlib.crc32(data[:12] + data[16:]).to_bytes(4, "little")
         original = bytes(data)
-        for seed in (1, 2):  # a new puzzle, and that of an older day
+        for seed in (1, 2, 4):  # a new puzzle, that of an older day and one's own
             for fault in (3, 4, 5, 6, 9) if seed == 1 else (5,):
                 self.path.write_bytes(original)
                 p = self.start("replace", seed, fault)
@@ -929,6 +929,24 @@ class Transactions(unittest.TestCase):
             self.assertEqual(self.line(app), b"making\n")
             got = self.line(app)
             self.assertEqual(got, told)
+
+    def test_end_while_typing(self):
+        self.call("play")
+        original = self.path.read_bytes()
+        for close in (True, False):
+            ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
+            self.assertTrue(
+                ui.SendMessageTimeoutW(
+                    windows[0], 0x100, ord("0") + 16, 0, 2, 15000, None
+                )
+            )
+            self.assertEqual(self.line(app), b"typing\n")
+            if close:
+                ui.SendMessageTimeoutW(windows[0], 0x10, 0, 0, 2, 15000, None)
+                self.assertEqual(app.wait(15), 0)
+            else:
+                self.stop(app)
+            self.assertEqual(self.path.read_bytes(), original)
 
     def test_title_bar(self):
         """The title bar is ours, and Windows still answers for everything it owns there."""

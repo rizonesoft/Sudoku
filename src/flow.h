@@ -1,5 +1,6 @@
 #pragma once
 #include "maker.h"
+#include "own_view.h"
 #include "store_file.h"
 #include "window.h"
 
@@ -20,6 +21,7 @@ typedef struct {
     SaveFile *file;
     uint64_t (*now)(void);
     Maker maker;
+    Own own;
     FlowStep step;
     Origin origin;
     Daily wish, made;
