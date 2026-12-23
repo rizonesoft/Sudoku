@@ -50,7 +50,7 @@ title: "TODO-01 -- Sudoku"
 | 16 | §16 | Messages: hint, check and result | §15, §7, §8 | [x] |
 | 17 | §17 | Level and More menus | §15, §4, §5 | [x] |
 | 18 | §18 | New puzzle and pause | §16, §17 | [x] |
-| 19 | §19 | One's own puzzle in the window | §18, §5 | [ ] |
+| 19 | §19 | One's own puzzle in the window | §18, §5 | [x] |
 | 20 | §20 | Statistics and help | §8, §17, §19 | [ ] |
 | 21 | §21 | Settings | §8, §19, §20 | [ ] |
 | 22 | §22 | The puzzle that waits | §8, §18 | [ ] |
@@ -893,9 +893,12 @@ Type it in, start, and play it like any other.
 - [x] Start only with exactly one solution. Done when: each other answer of §5 and a failed save show their words and keep what was typed and the old puzzle, and an accepted one is read back from the file with its origin, level and clues. Cheaper substitute: starting all.
 - [x] Cancel back to the puzzle that was there. Done when: board, steps, square, message, lock, notes mode, file and clock are as they were, from an untouched, a running, a hinted and a solved puzzle. Cheaper substitute: a new one.
 - [x] Ask before another puzzle takes the place of typed numbers in `src/flow.c`. Done when: a level, the day, an earlier day and New puzzle ask, Cancel gives the numbers back and Start ends the entry. Cheaper substitute: dropping them.
-- [ ] Commit: `window: one's own puzzle`
+- [x] Commit: `window: one's own puzzle`
 
 **Test checkpoint:** `python3 tools/check_native.py "Own puzzle"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+> **Verified:** 2026-12-23 | §19 | 28d782223e49886b2260d6f910f051fe751d1952
+> **Review:** `docs/reviews/d01-t01-s19.json`
 
 ## 20. Statistics and help
 
