@@ -153,8 +153,7 @@ static bool peers_are_the_list(void) {
         } else
             im_peer_get_info(t, at[0], &info);
         char name[2200];
-        uint32_t states = p->states | (p->selected ? IM_PEER_STATE_SELECTED : 0) |
-                          (p->fixed ? IM_PEER_STATE_READONLY : 0) |
+        uint32_t states = p->states | (p->fixed ? IM_PEER_STATE_READONLY : 0) |
                           (i == list->focus ? IM_PEER_STATE_FOCUSED : 0);
         if (im_peer_compute_name(t, at[i], name, sizeof name, NULL) != IM_PEER_OK ||
             !im_equal(name, p->name) || info.role != p->role || info.pattern_mask != p->patterns ||
@@ -595,7 +594,7 @@ static int page_commands(void) {
     CHECK(expands("Difficulty") && invokes("Puzzle of the day") && until_made() && view.title == LEVELS);
     CHECK(file.current.selected.day == 17 && expands("Difficulty") && expands("Puzzle of the day"));
     CHECK(view.calendar.open && look("December 2026") && !look("Next month"));
-    CHECK(look("Thursday 17 December 2026, today") && !look("Friday 18 December 2026"));
+    CHECK(look("Thursday 17 December 2026, today, open now") && !look("Friday 18 December 2026"));
     CHECK(invokes("Previous month") && look("November 2026") && invokes("Next month") &&
           look("December 2026"));
     im_peer_id grid = look("Puzzle of the day"), day;
@@ -735,12 +734,16 @@ static int particulars(void) {
     CHECK(frame());
     quiet();
     CHECK(press_key(39, 0) && choices == 1 && frame() && choices == 1);
+    quiet(); // and by a client too, for which the SDK tells of the square that it asked for
+    CHECK(im_peer_selection_item_select(t, square(50)) == IM_PEER_OK && frame() && choices == 1);
+    CHECK(changes[IM_PEER_PROP_IS_SELECTED] == 2); // one square is left and one is chosen
     // The calendar: the month left of its buttons, the days in their columns, and the focus on the chosen
     // one.
     CHECK(expands("Difficulty") && invokes("Puzzle of the day") && until_made());
     CHECK(expands("Difficulty") && im_peer_expand(t, look("Puzzle of the day")) == IM_PEER_OK);
-    im_peer_id today = look("Thursday 17 December 2026, today"), day;
-    CHECK(today && t->focused_peer == today && chosen("Thursday 17 December 2026, today"));
+    static const char ringed[] = "Thursday 17 December 2026, today, open now";
+    im_peer_id today = look(ringed), day;
+    CHECK(today && t->focused_peer == today && chosen(ringed));
     CHECK(!chosen("Wednesday 16 December 2026"));
     im_peer_id month = look("Puzzle of the day");
     CHECK(im_peer_grid_get_item(t, month, 2, 3, &day) == IM_PEER_OK && day == today);
@@ -752,8 +755,16 @@ static int particulars(void) {
     im_peer_get_info(t, look("Previous month"), &other);
     CHECK(info.bounds.left == left && end > left && end <= other.bounds.left);
     view.question.keyboard = view.keyboard = false;
+    quiet();
     CHECK(im_peer_selection_item_select(t, look("Monday 7 December 2026")) == IM_PEER_OK);
     CHECK(t->focused_peer == look("Monday 7 December 2026")); // before a frame
+    // What Select says it did is so, and the day whose puzzle is open is told by its name.
+    im_peer_id only;
+    uint32_t held;
+    CHECK(chosen("Monday 7 December 2026") && !chosen(ringed) && choices == 1);
+    CHECK(im_peer_selection_get_items(t, month, &only, 1, &held) == IM_PEER_OK && held == 1 &&
+          only == look("Monday 7 December 2026"));
+    CHECK(press_key(39, 0) && chosen("Tuesday 8 December 2026") && choices == 2);
     CHECK(frame() && press_key(27, 0) && press_key(27, 0) && !menu_shown(&view));
     // The focus that a client gives is one by the keyboard, and shows.
     CHECK(fresh());
@@ -1112,7 +1123,7 @@ static int errors(void) {
     quiet();
     was = *g;
     day_now = (Date){0};
-    CHECK(sets(last, digit) && say_only("Windows gave no date. Place the last number again.|"));
+    CHECK(!sets(last, digit) && say_only("Windows gave no date. Place the last number again.|"));
     CHECK(!g->board.grid[last] && !g->board.solved && !view.result);
     day_now = (Date){2026, 12, 17};
     CHECK(sets(last, digit) && g->board.solved && view.result && look("Solved in *"));
@@ -1242,6 +1253,11 @@ static int beginnings(void) {
         static const char words[] = "This could not be saved. Try again.|";
         CHECK(all >= sizeof words - 1 && im_equal(heard + all - (sizeof words - 1), words));
         CHECK(look("This could not be saved. Try again."));
+        // The same words again are what happened this time.
+        for (int more = 0; more < 2; more++) {
+            quiet();
+            CHECK(invokes(n == 1 ? "Try again" : ways[n][2]) && say_only(words) && frame() && say_only(""));
+        }
         CHECK(invokes("Cancel"));
         while (question_shown(&view))
             CHECK(press_key(27, 0));
@@ -1454,32 +1470,162 @@ static int no_memory(void) {
     CHECK(im_peer_add_listener(&reader.tree, listen, NULL, &listener) == IM_PEER_OK);
     return 0;
 }
+static bool touches(im_event_kind kind, im_pointer_kind device, int x, int y) {
+    im_event e = {.kind = kind,
+                  .pointer_kind = device,
+                  .pointer_id = 7,
+                  .x = x,
+                  .y = y,
+                  .mouse_button = IM_MOUSE_BUTTON_PRIMARY};
+    event(&window, &e);
+    return peers_are_the_list(); // before the next picture
+}
+static void middle(im_peer_id id, int *x, int *y) {
+    im_peer_info info;
+    im_peer_get_info(&reader.tree, id, &info);
+    *x = (info.bounds.left + info.bounds.right) / (2 * IM_ONE);
+    *y = (info.bounds.top + info.bounds.bottom) / (2 * IM_ONE);
+}
+/* What a hand has begun ends when a client acts, and never answers for another button. */
+static int half_done(void) {
+    im_peer_tree *t = &reader.tree;
+    im_event down = {.kind = IM_KEY_DOWN, .key = 32}, up = {.kind = IM_KEY_UP, .key = 32};
+    CHECK(fresh());
+    file.current.stats[EASY] = (Statistics){3, 2, 60000, 200000};
+    CHECK(expands("More") && invokes("Statistics") && invokes("Reset…"));
+    CHECK(t->focused_peer == look("Cancel"));
+    event(&window, &down);
+    CHECK(accessible_focus(&reader, look("Reset")));
+    event(&window, &up);
+    CHECK(frame() && look("Reset statistics?") && file.current.stats[EASY].solved == 3);
+    CHECK(press_key(27, 0) && press_key(27, 0) && !question_shown(&view));
+    // A pointer that holds a tool stops no value, and its release does nothing more.
+    int x, y, i = hole(0), digit = view.game->answer[i];
+    middle(look("Notes"), &x, &y);
+    CHECK(touches(IM_POINTER_DOWN, IM_POINTER_KIND_MOUSE, x, y) && view.pressed == TOOL_NOTES);
+    CHECK(sets(i, (char[2]){'0' + digit}) && view.game->board.grid[i] == digit);
+    CHECK(touches(IM_POINTER_UP, IM_POINTER_KIND_MOUSE, x, y) && !view.notes);
+    CHECK(touches(IM_POINTER_DOWN, IM_POINTER_KIND_MOUSE, x, y) && toggles("Notes") && view.notes);
+    CHECK(touches(IM_POINTER_UP, IM_POINTER_KIND_MOUSE, x, y) && view.notes && toggles("Notes"));
+    // The same with an entry of a menu.
+    CHECK(expands("More"));
+    middle(look("How to play"), &x, &y);
+    CHECK(touches(IM_POINTER_DOWN, IM_POINTER_KIND_MOUSE, x, y) && view.menus.menu.captured);
+    CHECK(invokes("Fill in all notes") && !menu_shown(&view) && view.game->board.notes[hole(i + 1)]);
+    CHECK(touches(IM_POINTER_UP, IM_POINTER_KIND_MOUSE, x, y) && !question_shown(&view) && frame());
+    // And with a day of the calendar.
+    CHECK(expands("Difficulty") && expands("Puzzle of the day"));
+    middle(look("Monday 7 December 2026"), &x, &y);
+    CHECK(touches(IM_POINTER_DOWN, IM_POINTER_KIND_MOUSE, x, y) && view.calendar.held);
+    CHECK(im_peer_selection_item_select(t, look("Tuesday 8 December 2026")) == IM_PEER_OK);
+    CHECK(touches(IM_POINTER_UP, IM_POINTER_KIND_MOUSE, x, y) && view.calendar.open);
+    CHECK(press_key(27, 0) && press_key(27, 0) && !menu_shown(&view));
+    return 0;
+}
+static bool in_sight(im_peer_id id, im_fixed top, im_fixed bottom) {
+    im_peer_info info;
+    im_peer_get_info(&reader.tree, id, &info);
+    return !(info.state_flags & IM_PEER_STATE_OFFSCREEN) && info.bounds.top >= top &&
+           info.bounds.bottom <= bottom;
+}
+static bool out_of_sight(im_peer_id id) {
+    im_peer_info info;
+    return id && im_peer_get_info(&reader.tree, id, &info) == IM_PEER_OK &&
+           info.state_flags & IM_PEER_STATE_OFFSCREEN;
+}
+/* In a low window: what is scrolled away says so, comes back when asked, and is told of while a finger moves
+   it. */
+static int low_window(void) {
+    im_peer_tree *t = &reader.tree;
+    CHECK(fresh());
+    view.client_height = 150 * IM_ONE;
+    CHECK(frame() && expands("More"));
+    const Menus *m = &view.menus;
+    im_fixed top = m->box.top + m->menu.layout.viewport.top;
+    im_fixed bottom = m->box.top + m->menu.layout.viewport.bottom;
+    im_peer_id last = look("Settings");
+    im_peer_id first = look("Fill in all notes");
+    CHECK(m->menu.layout.extent > m->menu.layout.height && in_sight(first, top, bottom));
+    CHECK(out_of_sight(last));
+    CHECK(accessible_focus(&reader, last) && in_sight(last, top, bottom) && t->focused_peer == last);
+    CHECK(out_of_sight(first) && im_peer_scroll_into_view(t, first) == IM_PEER_OK);
+    CHECK(in_sight(first, top, bottom) && t->focused_peer == last && frame());
+    CHECK(press_key(27, 0));
+    view.client_height = 300 * IM_ONE;
+    // A finger and a pen move the lines, and a client has them where they are now.
+    CHECK(expands("More") && invokes("How to play"));
+    const im_content_dialog *d = &view.question.dialog;
+    for (int pen = 0; pen < 2; pen++) {
+        im_pointer_kind device = pen ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH;
+        view.question.dialog.offset = 0;
+        CHECK(frame() && d->layout.limit > 60 * IM_ONE);
+        int x = (d->layout.content.left + d->layout.content.right) / (2 * IM_ONE);
+        int y = TITLE_HEIGHT + d->layout.content.bottom / IM_ONE - 8;
+        CHECK(touches(IM_TOUCH_DOWN, device, x, y));
+        CHECK(touches(IM_TOUCH_MOVE, device, x, y - 60) && d->offset == 60 * IM_ONE);
+        CHECK(touches(IM_TOUCH_UP, device, x, y - 60));
+    }
+    CHECK(closes("How to play"));
+    // All that a question says scrolls, its title too.
+    view.text_scale = 225;
+    CHECK(frame() && expands("More") && invokes("Statistics") && invokes("Reset…"));
+    file.sealed = true;
+    CHECK(invokes("Reset"));
+    file.sealed = false;
+    im_peer_id title = IM_PEER_NONE, warning = look("This could not be saved. Try again.");
+    const Page *g = accessible_page(&reader);
+    for (int i = 0; i < g->count; i++)
+        if (g->parts[i].role == IM_ROLE_TEXT && im_equal(g->parts[i].name, "Reset statistics?"))
+            title = reader.pages[reader.now].ids[i];
+    CHECK(warning && title && d->layout.limit > 0);
+    im_fixed from = TITLE_HEIGHT * IM_ONE, to = from + d->layout.commands.top;
+    CHECK(out_of_sight(title) && im_peer_scroll_into_view(t, title) == IM_PEER_OK && frame());
+    CHECK(in_sight(title, from, to) && out_of_sight(warning));
+    CHECK(im_peer_scroll_into_view(t, warning) == IM_PEER_OK && frame() && !out_of_sight(warning));
+    view.text_scale = 100;
+    view.client_height = 656 * IM_ONE;
+    CHECK(frame() && press_key(27, 0) && press_key(27, 0) && !question_shown(&view));
+    return 0;
+}
 static int quickly(void) {
     CHECK(fresh() && save_edit(&file, FILL, 0, now(), (Date){0}) == CHANGED);
-    int64_t best_time = INT64_MAX;
+    // The way into Settings and the way out are two kinds of work, and each has to be quick.
+    int64_t best[2] = {INT64_MAX, INT64_MAX};
     for (int n = 0; n < 40; n++) {
-        CHECK(n % 2 ? press_key(27, 0) : flow_command(&flow, PICK_SETTINGS));
+        im_event escape = {.kind = IM_KEY_DOWN, .key = 27};
+        Command command = NONE;
+        if (n % 2) // the page alone changes, so all of the work is left to be measured
+            CHECK(window_event(&view, &escape, &command) && command == QUESTION_CLOSED);
+        else
+            CHECK(flow_command(&flow, PICK_SETTINGS));
+        if (n % 2)
+            flow_command(&flow, command);
         layout(&view);
+        int before = reader.pages[reader.now].count;
         int64_t from = im_clock_monotonic_ns();
         accessible_update(&reader);
         int64_t took = im_clock_monotonic_ns() - from;
-        best_time = took < best_time ? took : best_time;
+        CHECK(reader.pages[reader.now].count != before);
+        best[n % 2] = took < best[n % 2] ? took : best[n % 2];
         CHECK(peers_are_the_list());
     }
     im_text t = {0};
     im_add(&t, "microseconds: ");
-    im_add_number(&t, (unsigned)(best_time / 1000), 1);
-    im_add(&t, "\n");
+    im_add_number(&t, (unsigned)(best[0] / 1000), 1);
+    im_add(&t, " to open, ");
+    im_add_number(&t, (unsigned)(best[1] / 1000), 1);
+    im_add(&t, " to close\n");
     im_print(t.data);
     im_text_free(&t);
-    CHECK(best_time < 2000000);
+    CHECK(best[0] < 2000000 && best[1] < 2000000);
     return 0;
 }
 
 int im_main(void) {
-    static int (*const parts[])(void) = {squares,  covered,   page_commands, own_entry, settings, particulars,
-                                         news,     at_once,   openings,      errors,    locks,    beginnings,
-                                         by_hints, elsewhere, focus,         no_memory, quickly};
+    static int (*const parts[])(void) = {squares,     covered,    page_commands, own_entry, settings,
+                                         particulars, news,       at_once,       openings,  errors,
+                                         locks,       beginnings, by_hints,      elsewhere, focus,
+                                         no_memory,   half_done,  low_window,    quickly};
     int argc, failures = 0;
     char **argv = im_args(&argc);
     if (!argv || argc != 2)

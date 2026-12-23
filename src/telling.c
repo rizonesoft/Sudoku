@@ -100,7 +100,7 @@ const char *accessible_news(Accessible *a, bool moved) {
     bool question = question_shown(v), unopened = v->title == LEVELS + 2;
     bool other = memcmp(h->clues, v->game->clues, sizeof h->clues) && !v->entering;
     if (question && (!h->question || !a->listening || h->opening != q->opening || h->text != q->ask.text ||
-                     h->warning != q->ask.warning)) {
+                     h->warning != q->ask.warning || h->warned != q->warned)) {
         // Its name is read when the focus comes to it, unless the focus was in one before.
         if (h->question && h->opening != q->opening)
             sentence(a, q->ask.title);
@@ -151,7 +151,8 @@ const char *accessible_news(Accessible *a, bool moved) {
                  .unopened = unopened,
                  .opening = q->opening,
                  .text = q->ask.text,
-                 .warning = q->ask.warning};
+                 .warning = q->ask.warning,
+                 .warned = q->warned};
     memcpy(h->clues, v->game->clues, sizeof h->clues);
     a->listening = true;
     return a->told;

@@ -32,6 +32,7 @@ typedef struct {
     unsigned said, opening;
     bool notes, paused, entering, question, unopened;
     const char *text, *warning;
+    unsigned warned;
 } Heard;
 typedef struct Accessible {
     View *view;

@@ -58,7 +58,8 @@ static char *begin(Page *g) {
 static void end(Page *g) { g->used += g->used < WORDS - 1; }
 /* The page writes over its words, so the list has its own. */
 static const char *keep(Page *g, const char *text) {
-    if (text >= g->words && text < g->words + WORDS)
+    uintptr_t at = (uintptr_t)text, mine_from = (uintptr_t)g->words;
+    if (at >= mine_from && at - mine_from < WORDS)
         return text;
     char *mine = begin(g);
     add(g, text);
@@ -272,12 +273,19 @@ static void page_parts(Accessible *a, Page *g, uint32_t reach) {
     }
 }
 
+static bool cut(im_rect box, im_rect room) {
+    return box.bottom <= room.top || box.top >= room.bottom || box.right <= room.left ||
+           box.left >= room.right;
+}
 static void menu_parts(Page *g, const View *v) {
     const Menus *m = &v->menus;
     const char *name = m->owner == MORE ? "More" : m->owner == THEME_BUTTON ? "App theme" : "Difficulty";
     int menu = g->count, place = 0;
     part(g, 0, KEY(IS_MENU, m->opening, m->owner), IM_ROLE_MENU, name, m->box, USED, 0);
     g->focus = menu;
+    im_rect room = m->menu.layout.viewport;
+    room = (im_rect){m->box.left + room.left, m->box.top + room.top, m->box.left + room.right,
+                     m->box.top + room.bottom};
     Element parts[MENU_NODES + 1];
     int n = menu_elements(v, parts);
     for (int i = 0; i < n; i++) {
@@ -286,8 +294,11 @@ static void menu_parts(Page *g, const View *v) {
         while (m->items[place].kind == IM_MENU_SEPARATOR)
             place++;
         const im_menu_item *item = &m->items[place];
-        Part *p = part(g, menu, KEY(IS_ENTRY, m->opening, place), IM_ROLE_MENUITEM, item->label, parts[i].box,
-                       item->disabled ? USED & ~IM_PEER_STATE_ENABLED : USED, IM_PAT_INVOKE);
+        Part *p =
+            part(g, menu, KEY(IS_ENTRY, m->opening, place), IM_ROLE_MENUITEM, item->label, parts[i].box,
+                 item->disabled ? USED & ~IM_PEER_STATE_ENABLED : USED, IM_PAT_INVOKE | IM_PAT_SCROLL_ITEM);
+        if (cut(p->box, room))
+            p->states |= IM_PEER_STATE_OFFSCREEN;
         p->help = item->hint && *item->hint && m->sends[place] != COLOUR_CELL ? keep(g, item->hint) : NULL;
         p->shortcut = m->sends[place] == COLOUR_CELL ? item->hint : NULL;
         if (item->disabled)
@@ -345,13 +356,15 @@ static void calendar_parts(Page *g, const View *v) {
         add(g, date);
         if (n == ordinal(c->today))
             add(g, ", today");
+        if (n == ordinal(c->chosen)) // the ring
+            add(g, ", open now");
         end(g);
         Part *d = part(g, whole, KEY(IS_DAY, c->opening, n), IM_ROLE_DATAITEM, name, calendar_box(c, i + 2),
                        calendar_enabled(c, i + 2) ? USED : USED & ~IM_PEER_STATE_ENABLED,
                        IM_PAT_INVOKE | IM_PAT_GRID_ITEM | IM_PAT_SELECTION_ITEM);
         d->row = i / 7;
         d->column = i % 7;
-        d->selected = n == ordinal(c->chosen);
+        d->selected = n == ordinal(c->focus); // choosing a day is going to it, as with the arrows
         d->help = calendar_enabled(c, i + 2) ? NULL : "This day has not come yet.";
         if (n == ordinal(c->focus))
             g->focus = g->count - 1;
@@ -388,10 +401,6 @@ static void line_words(Page *g, const Reading *r, const ReadLine *l) {
     add(g, ", average ");
     add(g, dot + 3);
 }
-static bool cut(im_rect box, im_rect room) {
-    return box.bottom <= room.top || box.top >= room.bottom || box.right <= room.left ||
-           box.left >= room.right;
-}
 static void dialog_parts(Accessible *a, Page *g, uint32_t reach) {
     const View *v = a->view;
     const Question *q = &v->question;
@@ -400,6 +409,7 @@ static void dialog_parts(Accessible *a, Page *g, uint32_t reach) {
     const im_dialog_layout *l = &q->dialog.layout;
     im_rect room = {l->bounds.left, DIP(TITLE_HEIGHT) + l->content.top, l->bounds.right,
                     DIP(TITLE_HEIGHT) + l->commands.top};
+    bool all = !q->ask.reading && !q->ask.settings;
     Part *d = part(g, 0, KEY(IS_DIALOG, q->opening, 0), IM_ROLE_WINDOW, q->ask.title, parts[1].box,
                    HERE | IM_PEER_STATE_MODAL, IM_PAT_WINDOW);
     d->help = q->ask.text ? keep(g, q->ask.text) : NULL;
@@ -413,7 +423,10 @@ static void dialog_parts(Accessible *a, Page *g, uint32_t reach) {
             if (q->dialog.focus == (yes ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE))
                 g->focus = g->count - 1;
         } else if (!e->wrapped && e->size)
-            part(g, whole, KEY(IS_TEXT, q->opening, 16 + i), IM_ROLE_TEXT, e->name, e->box, READ & reach, 0);
+            // The title over lines stays. All that a question says scrolls together.
+            part(g, whole, KEY(IS_TEXT, q->opening, 16 + i), IM_ROLE_TEXT, e->name, e->box,
+                 all && cut(e->box, room) ? (READ & reach) | IM_PEER_STATE_OFFSCREEN : READ & reach,
+                 all ? IM_PAT_SCROLL_ITEM : 0);
         else if (e->wrapped && q->ask.reading && line < q->ask.reading->count && e->size) {
             const ReadLine *r = &q->ask.reading->lines[line];
             if (e->name != (r->strong ? r->strong : r->text))
@@ -490,6 +503,20 @@ static im_peer_result told(Accessible *a, im_peer_id id, const Part **out) {
     *out = find(a, id);
     return *out ? IM_PEER_OK : IM_PEER_ERR_REMOVED;
 }
+/* A key or a pointer that is down has begun something for the focus and the page as they were. What a client
+   does ends that, as Escape would, so its release answers nothing and stops nothing. */
+static void let_go(View *v) {
+    cancel_press(v);
+    v->calendar.held = false;
+    v->calendar.pressed = -1;
+    im_menu *m = &v->menus.menu;
+    m->captured = m->panning = false;
+    m->pressed_key = 0;
+    m->pressed = SIZE_MAX;
+    v->question.dialog.captured = v->question.dialog.space_pressed = false;
+    if (v->question.ask.settings)
+        settings_cancel(v);
+}
 /* The element as the page has it at this moment, however long ago the client was given it. */
 static im_peer_result reach(Accessible *a, im_peer_id id, const Part **out) {
     if (a->busy)
@@ -500,7 +527,10 @@ static im_peer_result reach(Accessible *a, im_peer_id id, const Part **out) {
     if (!p)
         return IM_PEER_ERR_REMOVED;
     *out = p;
-    return p->states & IM_PEER_STATE_ENABLED ? IM_PEER_OK : IM_PEER_ERR_DISABLED;
+    if (!(p->states & IM_PEER_STATE_ENABLED))
+        return IM_PEER_ERR_DISABLED;
+    let_go(a->view);
+    return IM_PEER_OK;
 }
 static void after(Accessible *a) {
     layout(a->view);
@@ -554,13 +584,12 @@ static bool focus_part(Accessible *a, const Part *p) {
         choose_square(a, n);
         return true;
     case IS_ENTRY:
-        v->menus.menu.focus = (size_t)n;
-        v->menus.menu.keyboard = v->keyboard = true;
+        menu_focus(v, (size_t)n);
+        v->keyboard = true;
         return true;
     case IS_DAY:
         return calendar_focus(v, (uint32_t)n);
     case IS_ANSWER:
-        settings_cancel(v);
         v->question.dialog.focus = n ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE;
         v->question.keyboard = true;
         return true;
@@ -719,7 +748,9 @@ static im_peer_result set_value(im_peer_tree *tree, im_peer_id id, void *context
     press(a, digit ? '0' + digit : DELETE, 0);
     v->notes = notes;
     after(a);
-    return IM_PEER_OK;
+    // The page can still say no: the last number of the day's puzzle needs the date.
+    bool entered = digit ? board->grid[i] == digit : !board->grid[i] && !board->notes[i];
+    return entered ? IM_PEER_OK : IM_PEER_ERR_DISABLED;
 }
 
 static im_peer_result selection(im_peer_tree *tree, im_peer_id id, void *context,
@@ -763,10 +794,10 @@ static im_peer_result select_item(im_peer_tree *tree, im_peer_id id, void *conte
         return r;
     if (kind(p) == IS_ENTRY)
         return p->selected ? IM_PEER_OK : invoke(tree, id, context);
-    if (!focus_part(a, p))
-        return IM_PEER_ERR_INVALID;
+    acts(a, id, IM_PEER_PROP_IS_SELECTED);
+    bool done = focus_part(a, p);
     after(a);
-    return IM_PEER_OK;
+    return done ? IM_PEER_OK : IM_PEER_ERR_INVALID;
 }
 static im_peer_result keep_choice(im_peer_tree *tree, im_peer_id id, void *context) {
     (void)tree;
@@ -835,6 +866,12 @@ static im_peer_result scroll_to(im_peer_tree *tree, im_peer_id id, void *context
     im_peer_result r = reach(a, id, &p);
     if (r != IM_PEER_OK)
         return r;
+    if (kind(p) == IS_ENTRY) {
+        menu_reveal(a->view, (size_t)which(p));
+        after(a);
+        a->send(&(im_event){.kind = IM_POINTER_LEAVE});
+        return IM_PEER_OK;
+    }
     im_content_dialog *d = &a->view->question.dialog;
     im_fixed top = DIP(TITLE_HEIGHT) + d->layout.content.top,
              bottom = DIP(TITLE_HEIGHT) + d->layout.commands.top;
@@ -907,8 +944,8 @@ static void changed(im_peer_tree *t, im_peer_id id, im_peer_property property, i
 static bool bring(Accessible *a, im_peer_id id, const Part *p, const Part *old) {
     im_peer_tree *t = &a->tree;
     int told = a->acting == id ? (int)a->telling : -1;
-    uint32_t states = p->states | (p->selected ? IM_PEER_STATE_SELECTED : 0) |
-                      (p->fixed ? IM_PEER_STATE_READONLY : 0) |
+    // SELECTED is left out: the SDK would tell of the flag beside the event that its pattern sends.
+    uint32_t states = p->states | (p->fixed ? IM_PEER_STATE_READONLY : 0) |
                       (t->focused_peer == id ? IM_PEER_STATE_FOCUSED : 0);
     if (im_peer_set_state_flags(t, id, states) != IM_PEER_OK ||
         im_peer_set_bounds(t, id, p->box) != IM_PEER_OK)
@@ -942,7 +979,9 @@ static bool bring(Accessible *a, im_peer_id id, const Part *p, const Part *old) 
         changed(t, id, IM_PEER_PROP_TOGGLE_STATE, old->on, p->on);
     if (old->open != p->open && told != IM_PEER_PROP_EXPAND_STATE)
         changed(t, id, IM_PEER_PROP_EXPAND_STATE, old->open, p->open);
-    if (!old->selected && p->selected)
+    if (old->selected != p->selected && told != IM_PEER_PROP_IS_SELECTED)
+        changed(t, id, IM_PEER_PROP_IS_SELECTED, old->selected, p->selected);
+    if (!old->selected && p->selected && told != IM_PEER_PROP_IS_SELECTED)
         im_peer_raise_event(t, &(im_peer_event){.kind = IM_PEER_EVENT_SELECTION_ITEM_SELECTED, .peer = id});
     return true;
 }

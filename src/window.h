@@ -196,6 +196,7 @@ void menu_close(View *v);
 void menu_leave(View *v, bool keyboard);
 void menu_refresh(View *v);
 bool menu_shown(const View *v);
+void menu_reveal(View *v, size_t row);
 void menu_focus(View *v, size_t row);
 bool menu_event(View *v, const im_event *e, Command *out);
 uint32_t menu_frame(const View *v);

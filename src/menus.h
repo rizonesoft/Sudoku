@@ -72,7 +72,8 @@ typedef struct Question {
     im_rect tapped_box; /* the button that was pressed last with a pointer, and when */
     uint32_t tapped_ms;
     bool open, answered, arranged, keyboard, tapped;
-    bool touched; /* a press began on it */
+    bool touched;    /* a press began on it */
+    unsigned warned; /* how often something has gone wrong: the same words again are news */
 } Question;
 enum { QUESTION_NODES = 40 };
 Date civil(uint32_t ordinal_day);

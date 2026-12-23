@@ -338,6 +338,7 @@ bool question_show(View *v, const Ask *ask) {
     q->ask = *ask;
     if (!q->ask.no)
         q->ask.no = "Cancel";
+    q->warned += ask->warning != NULL;
     q->since = v->now_ms;
     q->answered = q->arranged = q->touched = false;
     q->keyboard = v->keyboard;
@@ -365,6 +366,7 @@ bool question_show(View *v, const Ask *ask) {
 }
 void question_warn(View *v, const char *warning) {
     v->question.ask.warning = warning;
+    v->question.warned++;
     v->question.dialog.offset = INT32_MAX; // its line is the last: the next drawing scrolls down to it
 }
 /* The bar has to move, and with reduced motion the program still looks for what is made. */

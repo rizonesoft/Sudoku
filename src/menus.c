@@ -184,19 +184,23 @@ static bool place(View *v, bool touch) {
         .width = w, .height = tall, .extent = extent, .viewport = {0, DIP(EDGE), w, tall - DIP(EDGE)}};
     return true;
 }
-/* The keyboard is on this row, and the row is in sight beside the arrows at the ends. */
-void menu_focus(View *v, size_t row) {
+/* The row is in sight beside the arrows at the ends. */
+void menu_reveal(View *v, size_t row) {
     im_menu *m = &v->menus.menu;
     im_rect r = v->menus.rows[row].bounds, view = m->layout.viewport;
     im_fixed last = m->layout.extent - m->layout.height;
-    m->focus = row;
-    m->keyboard = true;
     if (r.bottom - m->offset > view.bottom - DIP(16))
         m->offset = r.bottom - view.bottom + DIP(16);
     if (r.top - m->offset < view.top + DIP(16))
         m->offset = r.top - view.top - DIP(16);
     m->offset = m->offset > last ? last : m->offset;
     m->offset = m->offset < 0 ? 0 : m->offset;
+}
+/* The keyboard is on this row. */
+void menu_focus(View *v, size_t row) {
+    menu_reveal(v, row);
+    v->menus.menu.focus = row;
+    v->menus.menu.keyboard = true;
 }
 
 bool menu_open(View *v, Command owner, bool touch, bool keyboard) {

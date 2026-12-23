@@ -338,10 +338,12 @@ static bool take(im_window *win, const im_event *e) {
 }
 
 /* What an event has changed is told before the next picture: another program can ask until then. Where the
-   pointer is belongs to the picture alone. */
+   pointer is belongs to the picture alone, until a finger or a pen scrolls with it. */
 static bool event(im_window *win, const im_event *e) {
+    im_fixed menu = view.menus.menu.offset, dialog = view.question.dialog.offset;
     bool taken = take(win, e);
-    if (e->kind != IM_POINTER_MOVE && e->kind != IM_TOUCH_MOVE) {
+    bool scrolled = menu != view.menus.menu.offset || dialog != view.question.dialog.offset;
+    if (scrolled || (e->kind != IM_POINTER_MOVE && e->kind != IM_TOUCH_MOVE)) {
         layout(&view);
         accessible_update(&reader);
     }
