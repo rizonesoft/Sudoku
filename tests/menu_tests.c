@@ -1,6 +1,5 @@
 /* The entries, rectangles, commands and ways to close of the two menus, the calendar and the question. */
 #include "window.h"
-#include "reading.h"
 #include <impossible/text.h>
 
 #define DIP(x) ((x) * IM_ONE)
@@ -790,118 +789,6 @@ static bool faces_shown(void) {
     return question_show(&v, &ask) && !question_frame(&v) && key(' ') == QUESTION_YES && !key(9) &&
            key(' ') == QUESTION_CLOSED && !question_shown(&v);
 }
-/* The design has no frame of the questions about the kept file. It has Settings, with one button, and
-   Statistics, with two, and tools/check_native.py compares this program with both. So each question has to be
-   those pixel for pixel, but for its words and its height: ground, line, corners of the buttons and Close
-   itself. */
-static bool block(const uint32_t *a, int ax, int ay, const uint32_t *b, int bx, int by, int wide, int high) {
-    for (int y = 0; y < high; y++)
-        if (memcmp(a + (ay + y) * 450 + ax, b + (by + y) * 450 + bx, (size_t)wide * 4))
-            return false;
-    return true;
-}
-static int px(im_fixed x) { return (x + IM_ONE / 2) >> 16; }
-static bool like(const Element *a, const Element *b) {
-    return a->ink == b->ink && a->fill == b->fill && a->radius == b->radius && a->size == b->size &&
-           a->face == b->face && a->box.left == b->box.left && a->box.right == b->box.right;
-}
-static bool approved(void) {
-    static uint32_t want[450 * 656], got[450 * 656];
-    static Save save;
-    static Reading reading;
-    im_appearance system;
-    Style style;
-    im_appearance_defaults(&system);
-    im_surface s = {.stride = 450, .width = 450, .height = 656, .scale = IM_ONE};
-    static const Ask asks[] = {
-        {.title = "Sudoku", .text = "Opening your puzzle…", .moving = true, .no = "Close"},
-        {.title = "Sudoku",
-         .text = "This puzzle was saved by a newer Sudoku. It is kept as it is. Update Sudoku to open it.",
-         .no = "Close"},
-        {.title = "Sudoku",
-         .text = "Your puzzle could not be read. Another program may be using it.",
-         .yes = "Try again",
-         .no = "Close",
-         .again = true},
-        {.title = "Close without saving?",
-         .text = "Your last changes could not be saved.",
-         .yes = "Close",
-         .careful = true}};
-    v.scale = IM_ONE;
-    v.text_scale = 100;
-    for (int n = 0; n < 8; n++) {
-        const Ask *ask = &asks[n % 4];
-        Element ref[QUESTION_NODES], one[QUESTION_NODES];
-        appearance(&style, &system, n < 4 ? USE_DARK : USE_LIGHT);
-        settings_open(&v, &save);
-        reading_statistics(&reading, &save, NULL);
-        Ask known = ask->yes ? (Ask){.title = "Statistics", .reading = &reading, .yes = "Reset…", .no = "Close"}
-                             : (Ask){.title = "Settings", .settings = true, .no = "Close"};
-        s.pixels = want;
-        if (!question_show(&v, &known) || !render(&v, &s, &style, true, false))
-            return false;
-        int last = question_elements(&v, ref) - 1;
-        s.pixels = got;
-        if (!question_show(&v, ask))
-            return false;
-        v.question.dialog.focus = IM_DIALOG_CLOSE; // as in Statistics: the ring goes with the focus
-        if (!render(&v, &s, &style, true, false))
-            return false;
-        int end = question_elements(&v, one) - 1;
-        // Smoke, surface, upper part and title, then the button on the right or the only one.
-        if (!like(&one[0], &ref[0]) || !like(&one[1], &ref[1]) || !like(&one[2], &ref[2]) ||
-            !like(&one[3], &ref[3]) || !like(&one[end], &ref[last]) || one[4].size != 14 ||
-            one[4].box.left != one[3].box.left || one[4].box.right != one[3].box.right ||
-            one[3].box.top - one[1].box.top != ref[3].box.top - ref[1].box.top)
-            return false;
-        // The command area has the same height, and is the same to the last pixel between the round corners.
-        int x = px(one[1].box.left) + 9, wide = px(one[1].box.right) - 9 - x;
-        int foot = px(one[2].box.bottom), foot2 = px(ref[2].box.bottom), high = px(one[1].box.bottom) - foot;
-        if (high != px(ref[1].box.bottom) - foot2)
-            return false;
-        im_rect right = one[end].box;
-        int to = px(right.left) - x; // left of the last button another word can stand
-        if (!block(got, x, foot, want, x, foot2, ask->yes ? 12 : wide, high) ||
-            (ask->yes && !block(got, x + to - 4, foot, want, x + to - 4, foot2, wide - to + 4,
-                                ask->careful ? px(right.top) - foot : high)))
-            return false;
-        if (ask->yes) { // the other button: a plain one stands as Reset does, and the first one is the accent's
-            const Element *yes = &one[end - 1], *reset_ = &ref[last - 1];
-            if (yes->box.left != reset_->box.left || yes->box.right != reset_->box.right ||
-                yes->radius != 4 || yes->size != 14 ||
-                (ask->careful ? !like(yes, reset_)
-                              : yes->fill != ACTION_TOP || yes->ink != ACTION_TEXT || yes->face != SEMIBOLD))
-                return false;
-            if (ask->careful && !block(got, px(yes->box.left) - 4, foot, want, px(yes->box.left) - 4, foot2, 12,
-                                       high))
-                return false;
-        }
-        // The upper part is one colour but for what is written there, and all of that is there.
-        uint32_t ground = want[(px(ref[1].box.top) + 12) * 450 + x];
-        for (int y = px(one[1].box.top) + 9; y < foot; y++)
-            for (int at = x; at < x + wide; at++) {
-                bool written = false;
-                for (int i = 3; one[i].button == NONE && i < end; i++)
-                    written |= y >= px(one[i].box.top) - 1 && y <= px(one[i].box.bottom) + 1 &&
-                               at >= px(one[i].box.left) - 1 && at <= px(one[i].box.right) + 1;
-                if (!written && got[y * 450 + at] != ground)
-                    return false;
-            }
-        for (int i = 3; i < 5; i++) {
-            int drawn = 0;
-            for (int y = px(one[i].box.top); y < px(one[i].box.bottom); y++)
-                for (int at = px(one[i].box.left); at < px(one[i].box.right); at++)
-                    drawn += got[y * 450 + at] != ground;
-            int letters = 0;
-            for (const char *c = one[i].name; *c; c += utf8_length(c))
-                letters += *c != ' ';
-            if (drawn < letters * 12) // a letter of this size has more ink than that
-                return false;
-        }
-    }
-    question_close(&v);
-    return true;
-}
 static bool question(void) {
     static uint32_t frame[450 * 656];
     im_appearance system;
@@ -1503,7 +1390,6 @@ int menu_tests(void) {
                : !calendar()         ? 156
                : !scrolls()          ? 157
                : !question()         ? 158
-               : !approved()         ? 167
                : !rows_drawn()       ? 145
                : !one_focus()        ? 148
                : !pressed_day()      ? 160

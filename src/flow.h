@@ -47,6 +47,10 @@ typedef struct {
     uint64_t tried, since; // the newest try, and the first save that failed
 } Flow;
 
+/* What is asked about the kept file. The capture for the design shows the same words. */
+enum { ASK_OPENING, ASK_NEWER, ASK_UNREAD, ASK_LEAVING, ASKS };
+extern const Ask flow_asks[ASKS];
+
 /* Read the file, and wait a moment for it. Then show the puzzle, or say why it cannot be shown. */
 bool flow_open(Flow *f, uint32_t wait_ms);
 /* Nothing of the file is known yet, or never will be. */

@@ -50,7 +50,7 @@ The tests open their windows on a private desktop of the SDK, so nothing comes u
 
 ## How is the window held against the design?
 
-`python3 tools/check_native.py` draws each state with the program and compares it with the design's frames. `python3 design/check_design.py` compares the design's page with the same frames. They run in WSL and need Playwright with Chromium, Pillow and NumPy.
+`python3 tools/check_native.py` draws each state with the program and compares it with the design's frames. `python3 design/check_design.py` compares the design's page with the same frames. `python3 tools/check_questions.py` does it for the four questions about the saved puzzle: the design has no frame of them, so its own dialog draws them for the comparison. They run in WSL and need Playwright with Chromium, Pillow and NumPy.
 
 ## What do the checks of the pages need?
 

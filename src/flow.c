@@ -38,21 +38,27 @@ static void leave(Flow *f, bool running) {
 bool flow_unopened(const Flow *f) {
     return f->step == FLOW_OPENING || f->step == FLOW_UNREAD || f->step == FLOW_NEWER;
 }
+const Ask flow_asks[ASKS] = {
+    [ASK_OPENING] = {.title = "Sudoku", .text = "Opening your puzzle…", .moving = true, .no = "Close"},
+    [ASK_NEWER] = {.title = "Sudoku",
+                   .text = "This puzzle was saved by a newer Sudoku. It is kept as it is. "
+                           "Update Sudoku to open it.",
+                   .no = "Close"},
+    [ASK_UNREAD] = {.title = "Sudoku",
+                    .text = "Your puzzle could not be read. Another program may be using it.",
+                    .yes = "Try again",
+                    .no = "Close",
+                    .again = true},
+    [ASK_LEAVING] = {.title = "Close without saving?",
+                     .text = "Your last changes could not be saved.",
+                     .yes = "Close",
+                     .careful = true}};
 static bool opened(Flow *f, SaveResult result) {
     View *v = f->view;
     if (result == SAVE_INCOMPATIBLE)
-        return show(f, FLOW_NEWER,
-                    (Ask){.title = "Sudoku",
-                          .text = "This puzzle was saved by a newer Sudoku. It is kept as it is. "
-                                  "Update Sudoku to open it.",
-                          .no = "Close"});
+        return show(f, FLOW_NEWER, flow_asks[ASK_NEWER]);
     if (!f->file->ready)
-        return show(f, FLOW_UNREAD,
-                    (Ask){.title = "Sudoku",
-                          .text = "Your puzzle could not be read. Another program may be using it.",
-                          .yes = "Try again",
-                          .no = "Close",
-                          .again = true});
+        return show(f, FLOW_UNREAD, flow_asks[ASK_UNREAD]);
     question_close(v);
     f->step = FLOW_REST;
     f->damaged = result == SAVE_QUARANTINED;
@@ -65,10 +71,7 @@ static bool opened(Flow *f, SaveResult result) {
         save_publish(f->file);
     return true;
 }
-static bool opening(Flow *f) {
-    return show(f, FLOW_OPENING,
-                (Ask){.title = "Sudoku", .text = "Opening your puzzle…", .moving = true, .no = "Close"});
-}
+static bool opening(Flow *f) { return show(f, FLOW_OPENING, flow_asks[ASK_OPENING]); }
 bool flow_open(Flow *f, uint32_t wait_ms) {
     f->view->game = &f->empty;
     f->view->vacant = f->view->hide_counts = f->view->hide_timer = true;
@@ -342,11 +345,7 @@ bool flow_close(Flow *f) {
     if (f->step == FLOW_MAKING)
         maker_forget(&f->maker);
     put_away(v);
-    if (!show(f, FLOW_LEAVING,
-              (Ask){.title = "Close without saving?",
-                    .text = "Your last changes could not be saved.",
-                    .yes = "Close",
-                    .careful = true}))
+    if (!show(f, FLOW_LEAVING, flow_asks[ASK_LEAVING]))
         finish(f);
     return f->over;
 }

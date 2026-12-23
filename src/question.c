@@ -495,7 +495,7 @@ int question_elements(const View *v, Element *out) {
         im_rect bar = AT(texts[2]); // under all that is said
         bar.top = q->ask.warning ? bar.bottom + DIP(10) : bar.top;
         bar.bottom = bar.top + DIP(BAR);
-        out[n++] = (Element){.name = "bar", .ink = SECONDARY, .box = bar, .radius = 2, .fill = LINE};
+        out[n++] = (Element){.name = "bar", .ink = PRIMARY, .box = bar, .radius = 2, .fill = LINE};
         // A third of the bar goes by in a second and a half.
         im_fixed wide = bar.right - bar.left, third = wide / 3;
         // It is in sight from the first frame on, and has gone once round when it is where it began.
@@ -503,7 +503,7 @@ int question_elements(const View *v, Element *out) {
         im_fixed at = v->reduced || !way ? 0 : (third + gone) % way - third; // it may have no size yet
         bar.right = bar.left + at + third < bar.right ? bar.left + at + third : bar.right;
         bar.left += at > 0 ? at : 0;
-        out[n++] = (Element){.name = "i", .ink = SECONDARY, .box = bar, .radius = 2, .fill = CYAN};
+        out[n++] = (Element){.name = "i", .ink = PRIMARY, .box = bar, .radius = 2, .fill = CYAN};
     }
     if (q->ask.reading)
         n += read_elements(v, out + n);

@@ -16,6 +16,17 @@ static bool design_day(Date *day) {
     *day = (Date){2026, 12, 17};
     return true;
 }
+/* The questions about the kept file, which tools/check_questions.py holds against the design's dialog. */
+static const char *const kept_scenes[ASKS] = {[ASK_OPENING] = "opening",
+                                              [ASK_NEWER] = "newer-file",
+                                              [ASK_UNREAD] = "unreadable-file",
+                                              [ASK_LEAVING] = "close-without-saving"};
+static bool asks_of_file(const char *state) {
+    for (int i = 0; i < ASKS; i++)
+        if (im_equal(state, kept_scenes[i]))
+            return true;
+    return false;
+}
 static bool prepare(void) {
     bool medium = im_equal(scene, "all-notes") || im_equal(scene, "hint"), clash = im_equal(scene, "clash");
     const char *board =
@@ -111,6 +122,16 @@ static bool prepare(void) {
         return question_show(&view, &(Ask){.title = "Start a new puzzle?",
                                            .text = "This replaces your current puzzle and its time.",
                                            .yes = "Start"});
+    for (int i = 0; i < ASKS; i++)
+        if (im_equal(scene, kept_scenes[i])) {
+            if (i != ASK_LEAVING) { // the page is empty until the file is read
+                static Game none;
+                view.game = &none;
+                view.vacant = view.hide_counts = view.hide_timer = true;
+                view.title = LEVELS + 2;
+            }
+            return question_show(&view, &flow_asks[i]);
+        }
     bool numbers = im_equal(scene, "statistics");
     if (numbers || im_equal(scene, "how-to-play")) {
         file.current.stats[0] = (Statistics){40, 30, 252000, 40 * 402000};
@@ -513,7 +534,7 @@ int im_main(void) {
          im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved") ||
          im_equal(state, "difficulty-menu") || im_equal(state, "more-menu") || im_equal(state, "paused") ||
          im_equal(state, "own-puzzle") || im_equal(state, "statistics") || im_equal(state, "settings") ||
-         im_equal(state, "how-to-play") || im_equal(state, "new-puzzle")) &&
+         im_equal(state, "how-to-play") || im_equal(state, "new-puzzle") || asks_of_file(state)) &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
         status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
                  : capture(folder, im_equal(theme, "dark"), NULL) ? 0
