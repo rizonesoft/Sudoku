@@ -16,8 +16,19 @@ import unittest
 import zlib
 from pathlib import Path
 
-EXE = Path(sys.argv.pop(1))
-APP = Path(sys.argv.pop(1))
+
+def nearby(folder):
+    """The programs, copied to a folder of Windows: hundreds of starts out of WSL's file share take many minutes."""
+    exe, app = Path(sys.argv.pop(1)), Path(sys.argv.pop(1))
+    beside = ("live-window.exe", "Sudoku-capture.exe")
+    for file in (*exe.parent.glob("*.exe"), app, *map(app.with_name, beside)):
+        if file.exists():  # a test that needs one that is not there says so
+            shutil.copyfile(file, Path(folder.name, file.name))
+    return Path(folder.name, exe.name), Path(folder.name, app.name)
+
+
+programs = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+EXE, APP = nearby(programs)
 desktop = runpy.run_path(sys.argv.pop(1))
 native = runpy.run_path(str(Path(__file__).resolve().parents[1] / "native_input.py"))
 HOSTED = native["hosted"](os.environ, os.name)
@@ -418,6 +429,53 @@ class Transactions(unittest.TestCase):
                     [f.read_bytes() for f in new],
                     [other] if result == QUARANTINED else [],
                 )
+
+    def test_settings_while_open(self):
+        """Another process reads each of the seven while the dialog that turned it is still open, in play and
+        while a puzzle of one's own is typed."""
+        bits = lambda i: 1 << (i + 1) if i else 2
+        more = (0x12, 0x27, 0x28, 0x23, 0x0D)  # Alt, the More menu and its last entry
+        own = (0x12, 0x28, 0x23, 0x0D, 0x09, 0x20)  # the last of Difficulty, and Start
+        self.finish(self.start("play"))
+        original, first = self.path.read_bytes(), self.settings()
+        rest = self.rest
+        for entry in (False, True):
+            self.path.write_bytes(original)
+            ui, windows, app = self.open_window(APP)
+
+            def send(*keys, window=windows[0], ui=ui):
+                for key in keys:
+                    for message in (0x104, 0x105) if key == 0x12 else (0x100, 0x101):
+                        self.assertTrue(
+                            ui.SendMessageTimeoutW(
+                                window, message, key, 0, 2, 15000, None
+                            )
+                        )
+
+            if entry:
+                send(*own, 0x35)
+            send(
+                *more, 0x09, 0x28, 0x23, 0x0D
+            )  # the last entry of the theme's menu, Dark
+            expected = first ^ bits(0)
+            self.assertEqual(self.settings(), expected, entry)
+            for i in range(1, 7):
+                send(0x09, 0x20)
+                expected ^= bits(i)
+                self.assertEqual(self.settings(), expected, (entry, i))
+                self.assertEqual(self.rest, rest)  # the 5 went into the entry
+            send(0x20)
+            self.assertEqual(self.settings(), expected ^ bits(6), entry)
+            send(0x20, 0x1B)
+            if not entry:  # as it would have changed the puzzle that is played
+                send(0x35)
+                self.assertEqual(self.settings(), expected)
+                self.assertNotEqual(self.rest, rest)
+            self.assertTrue(
+                ui.SendMessageTimeoutW(windows[0], 0x10, 0, 0, 2, 15000, None)
+            )
+            self.assertEqual(app.wait(timeout=15), 0)
+            self.assertEqual(self.settings(), expected)
 
     def test_frame_theme(self):
         """What Windows draws of the window has the theme that is chosen in Settings, at once and after a restart."""
