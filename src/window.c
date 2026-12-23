@@ -842,20 +842,53 @@ uint32_t button_ink(const Style *style, im_button_state state, uint32_t otherwis
                : otherwise;
 }
 /* The approved page looks the same in a pause. Where Windows has a colour for what cannot be used, say so. */
-static im_button_state button_state(View *v, const Style *style, Command c) {
-    bool rests = style->palette.theme == IM_CONTRAST && v->game->paused && c != RESUME;
+static im_button_state button_state(View *v, Command c) {
+    bool rests = v->palette.theme == IM_CONTRAST && v->game->paused && c != RESUME;
     return !c || rests || !available(v, c) ? IM_DISABLED
            : pressed(v, c)                 ? IM_PRESSED
            : v->hover == c                 ? IM_HOVER
                                            : IM_REST;
 }
+/* The command that an element belongs to: its own, or that of the button before it. */
+static Command belongs(const View *v, const Element *e, Command *last) {
+    bool on_last = !e->owner && (e->icon || e->name == level_names[v->title]); // it comes after its button
+    Command is = e->button ? e->button : on_last ? *last : e->owner;
+    *last = e->button ? e->button : *last;
+    return is;
+}
+static bool ringed(const View *v, Command c) {
+    bool covered = menu_shown(v) || v->calendar.open || question_shown(v); // the focus is in there
+    return c && v->active && !v->focus_lost && v->focus == c && v->keyboard && !covered;
+}
+uint64_t element_look(View *v, int index, Command *last) {
+    const Element *e = element(v, index);
+    Command is = belongs(v, e, last);
+    int state[] = {e->button,
+                   e->icon,
+                   e->size,
+                   e->radius,
+                   e->digit_size,
+                   e->owner,
+                   e->face,
+                   e->ink,
+                   e->fill,
+                   e->wrapped,
+                   e->pinned,
+                   button_state(v, is),
+                   ringed(v, e->button),
+                   e->owner >= DIGIT_1 && !key_available(v, e->owner),
+                   is == TOOL_NOTES && v->notes};
+    uint64_t look = look_more(look_more(1, state, sizeof state), &e->box, sizeof e->box);
+    look = look_more(look, &e->caption, sizeof e->caption);
+    return look_more(look, e->name, im_length(e->name));
+}
 /* The row and the foot, or the page between them. */
 static bool elements_draw(View *v, im_surface *s, const Style *style, bool pinned) {
-    bool covered = menu_shown(v) || v->calendar.open || question_shown(v); // the focus is in there
     Command last = NONE;
     for (int i = 0; i < v->count + v->key_count; i++) {
         Element *e = element(v, i);
-        if (e->pinned != pinned)
+        Command is = belongs(v, e, &last);
+        if (e->pinned != pinned || !surface_shows(s, element_reach(v, e)))
             continue;
         im_rect r = e->box;
         im_rect b = {scaled(r.left, v->scale), scaled(r.top, v->scale), scaled(r.right, v->scale),
@@ -865,11 +898,7 @@ static bool elements_draw(View *v, im_surface *s, const Style *style, bool pinne
         if (e->caption.right)
             text_box = (im_rect){scaled(e->caption.left, v->scale), scaled(e->caption.top, v->scale),
                                  scaled(e->caption.right, v->scale), scaled(e->caption.bottom, v->scale)};
-        bool on_last =
-            !e->owner && (e->icon || e->name == level_names[v->title]); // it comes after its button
-        Command is = e->button ? e->button : on_last ? last : e->owner;
-        last = e->button ? e->button : last;
-        im_button_state state = button_state(v, style, is);
+        im_button_state state = button_state(v, is);
         if (e->owner >= DIGIT_1 && !key_available(v, e->owner)) // the page fades the whole key
             ink = faded(ink);
         if (is)
@@ -887,7 +916,7 @@ static bool elements_draw(View *v, im_surface *s, const Style *style, bool pinne
                 plain_button(s, style, b, state);
             else
                 im_draw_button(s, b, IM_BUTTON_SUBTLE, state);
-            if (v->active && !v->focus_lost && v->focus == c && v->keyboard && !covered) {
+            if (ringed(v, c)) {
                 im_node focus = {.kind = IM_ELEM_BUTTON,
                                  .absolute_rect = r,
                                  .use_system_focus_visuals = true,
@@ -935,8 +964,7 @@ static bool page_draw(View *v, im_surface *s, const Style *style) {
                  style->colour[SECONDARY]);
     return ok;
 }
-static bool draw(im_surface *s, const Style *style, void *context) {
-    View *v = context;
+static bool draw(im_surface *s, const Style *style, View *v) {
     if (!im_title_bar_draw(&v->caption, s) || !elements_draw(v, s, style, true) || !page_draw(v, s, style))
         return false;
     if (!question_draw(v, s, style) || !menu_draw(v, s, style))
@@ -948,28 +976,57 @@ static bool draw(im_surface *s, const Style *style, void *context) {
     return true;
 }
 
-bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica) {
-    if (v->pressed >= TOOL_UNDO && (!active || v->scale != dest->scale))
+void view_style(View *v, const Style *style, bool active, bool mica) {
+    v->palette = style->palette;
+    bool state[] = {style->transparency, active, mica};
+    v->ground = look_more(look_more(1, state, sizeof state), &style->palette, sizeof style->palette);
+    v->ground = look_more(v->ground, style->colour, sizeof style->colour);
+    for (int i = 0; i < 3; i++)
+        v->ground = look_more(v->ground, &style->background[i].argb, sizeof style->background[i].argb);
+}
+bool view_step(View *v, int width, int height, im_fixed scale, bool active) {
+    if (v->pressed >= TOOL_UNDO && (!active || v->scale != scale))
         cancel_press(v);
     hold_step(v);
     menu_refresh(v);
-    v->scale = dest->scale;
-    v->client_width = dip(v, dest->width);
-    v->client_height = dip(v, dest->height);
+    v->scale = scale;
+    v->client_width = dip(v, width);
+    v->client_height = dip(v, height);
     page_step(v);
     layout(v);
-    v->palette = style->palette;
     v->active = active;
     if (!active || !command_enabled(v, v->tip_owner))
         dismiss(v);
     im_tooltip_step_timers(&v->tip, v->now_ms);
-    surface_draw(dest, style, active, mica);
-    if (!title_layout(v, dest, style, active))
-        return false;
-    if (!grid_draw(v, dest, style, v->allocator)) {
-        grid_release(&v->board);
-        if (!grid_draw(v, dest, style, v->allocator))
-            return false;
-    }
-    return surface_foreground(dest, style, alloc, draw, v);
+    return menu_step(v);
+}
+typedef struct {
+    View *view;
+    bool active, mica;
+} Drawing;
+static bool draw_under(const Piece *piece, const Style *style, void *context) {
+    const Drawing *d = context;
+    View *v = d->view;
+    surface_draw(piece, style, d->active, d->mica);
+    if (grid_draw(v, piece, style, v->allocator))
+        return true;
+    grid_release(&v->board);
+    return grid_draw(v, piece, style, v->allocator);
+}
+static bool draw_over(im_surface *s, const Style *style, void *context) {
+    return draw(s, style, ((Drawing *)context)->view);
+}
+bool render_pieces(View *v, im_surface *dest, const Style *style, bool active, bool mica,
+                   const im_dirty_list *pieces) {
+    Drawing now = {v, active, mica};
+    return title_layout(v, dest, style, active) &&
+           surface_pieces(dest, style, alloc, pieces, draw_under, draw_over, &now);
+}
+bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica) {
+    im_dirty_list all;
+    im_dirty_init(&all, dest->width, dest->height);
+    im_dirty_add(&all, (im_irect){0, 0, dest->width, dest->height});
+    view_style(v, style, active, mica);
+    return view_step(v, dest->width, dest->height, dest->scale, active) &&
+           render_pieces(v, dest, style, active, mica, &all);
 }

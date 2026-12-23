@@ -4,5 +4,18 @@
   "version": "0.0.0",
   "tier": 2,
   "opens": [],
-  "needs": []
+  "needs": [],
+  "limits": {
+    "hover_ms": 50,
+    "press_ms": 50,
+    "key_ms": 50,
+    "first_picture_ms": 500,
+    "idle_ms": 10,
+    "memory_growth_kb": 256,
+    "handle_growth": 4,
+    "gdi_growth": 0,
+    "user_growth": 0,
+    "file_kb": 3562,
+    "private_kb": 13312
+  }
 }

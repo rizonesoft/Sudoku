@@ -26,5 +26,9 @@ im_rect grid_note(im_rect cell, int digit, Square c);
 int grid_hit(const struct View *view, int x, int y);
 int grid_clash(const struct View *view, int index);
 im_rect grid_focus(const struct View *view, int index);
-bool grid_draw(struct View *view, im_surface *dest, const Style *style, im_allocator alloc);
+/* Bring the image of the squares up to date, and put what a piece has of the grid there. */
+bool grid_draw(struct View *view, const Piece *piece, const Style *style, im_allocator alloc);
+/* A number for how a square looks, and the box in device pixels of the ring around the chosen one. */
+uint64_t grid_look(const struct View *view, int index);
+im_rect grid_ring(const struct View *view);
 void grid_release(Grid *grid);

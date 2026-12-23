@@ -17,7 +17,7 @@ im_result test_folder(const char *name, char **out) {
     return t.failed ? IM_NO_MEMORY : IM_OK;
 }
 #define im_main program_main
-#define im_window_invalidate(win, ...) ((void)(win), true)
+#define im_window_invalidate(win, l, t, r, b) ((void)(win), (void)((l) + (t) + (r) + (b)), true)
 #define im_window_close close_window
 #define im_clock_local_date read_date
 #define im_window_set_theme_mode set_theme

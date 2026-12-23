@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,13 @@ class Window(unittest.TestCase):
     def test_settings(self):
         run_windows([BUILD / "settings-tests.exe"], check=True)
 
+    def test_parts(self):
+        """Frames drawn in parts are those drawn whole, on a page, at each scale and in a contrast theme."""
+        runs = [("100", "0"), ("150", "1"), ("300", "0"), ("125", "contrast")]
+        with ThreadPoolExecutor(2) as pool:
+            for run in [pool.submit(run_windows, [BUILD / "part-tests.exe", *r], check=True) for r in runs]:
+                run.result()
+
     def test_scales(self):
         run_windows([BUILD / "scale-tests.exe"], check=True)
 
@@ -62,7 +70,7 @@ class Window(unittest.TestCase):
         folder = windows / "Resources/Ease of Access Themes"
         table = re.findall(
             r'\{"(hc\w+\.theme)", (0x[^}]+)\}',
-            (ROOT / "tests/states.c").read_text(encoding="utf-8"),
+            (ROOT / "tests/themes.c").read_text(encoding="utf-8"),
         )
         self.assertEqual(
             {path.name for path in folder.glob("hc*.theme")},
