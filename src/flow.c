@@ -1,8 +1,9 @@
 #include "flow.h"
 #include "reading.h"
+#include <impossible/text.h>
 
 /* The clock looks at least once a second while it runs. A longer silence was the computer asleep. */
-enum { ASLEEP = 10000 };
+enum { ASLEEP = 10000, TRY_AGAIN = 5000, HELD = 250, PATIENCE = 2000 };
 
 uint64_t flow_best(const Flow *f) {
     int level = f->view->level;
@@ -33,6 +34,60 @@ static void leave(Flow *f, bool running) {
     f->step = FLOW_REST;
     g->started = running;
     g->last = f->now();
+}
+bool flow_unopened(const Flow *f) {
+    return f->step == FLOW_OPENING || f->step == FLOW_UNREAD || f->step == FLOW_NEWER;
+}
+static bool opened(Flow *f, SaveResult result) {
+    View *v = f->view;
+    if (result == SAVE_INCOMPATIBLE)
+        return show(f, FLOW_NEWER,
+                    (Ask){.title = "Sudoku",
+                          .text = "This puzzle was saved by a newer Sudoku. It is kept as it is. "
+                                  "Update Sudoku to open it.",
+                          .no = "Close"});
+    if (!f->file->ready)
+        return show(f, FLOW_UNREAD,
+                    (Ask){.title = "Sudoku",
+                          .text = "Your puzzle could not be read. Another program may be using it.",
+                          .yes = "Try again",
+                          .no = "Close",
+                          .again = true});
+    question_close(v);
+    f->step = FLOW_REST;
+    f->damaged = result == SAVE_QUARANTINED;
+    v->game = &f->file->current.game;
+    v->vacant = false;
+    flow_identity(f);
+    message_result(v);
+    settings_apply(v, &f->file->current);
+    if (f->file->dirty)
+        save_publish(f->file);
+    return true;
+}
+static bool opening(Flow *f) {
+    return show(f, FLOW_OPENING,
+                (Ask){.title = "Sudoku", .text = "Opening your puzzle…", .moving = true, .no = "Close"});
+}
+bool flow_open(Flow *f, uint32_t wait_ms) {
+    f->view->game = &f->empty;
+    f->view->vacant = f->view->hide_counts = f->view->hide_timer = true;
+    f->view->title = LEVELS + 2;
+    opening_begin(&f->opening, f->file, (uint32_t)f->now());
+    SaveResult result;
+    return opening_done(&f->opening, wait_ms, &result) ? opened(f, result) : opening(f);
+}
+
+/* Whatever happens to the file now is not for this window. */
+static bool finish(Flow *f) {
+    f->file->sealed = true;
+    return f->over = true;
+}
+/* Nothing has been read, and nothing is written. False when the file is being moved: its news comes first. */
+static bool give_up(Flow *f) {
+    if (f->step == FLOW_OPENING && !opening_stop(&f->opening))
+        return false;
+    return f->over = true;
 }
 /* The page as a new puzzle finds it. */
 static void begin(Flow *f) {
@@ -167,6 +222,10 @@ static bool confirmed(Flow *f) {
     }
     if (f->step == FLOW_UNSAVED)
         return replace(f);
+    if (f->step == FLOW_LEAVING)
+        return finish(f);
+    if (f->step == FLOW_UNREAD)
+        return flow_open(f, 0);
     if (f->origin != OWN_PUZZLE)
         return go(f);
     question_close(f->view);
@@ -174,17 +233,21 @@ static bool confirmed(Flow *f) {
     return enter(f);
 }
 
+static void put_away(View *v) {
+    calendar_close(v);
+    menu_close(v);
+    v->menus.bar = v->menus.alone = false;
+}
 static void pause(Flow *f, bool on) {
     View *v = f->view;
-    if (on) {
-        calendar_close(v);
-        menu_close(v);
-        v->menus.bar = v->menus.alone = false;
-    }
+    if (on)
+        put_away(v);
     cancel_press(v);
     game_pause(v->game, on, f->now());
-    if (on)
+    if (on) {
         f->focus = v->focus;
+        save_again(f->file); // the time of an ended process
+    }
     v->focus = on ? RESUME : f->focus;
     v->hover = NONE;
     v->hovered_cell = -1;
@@ -214,7 +277,7 @@ bool flow_command(Flow *f, Command c) {
         setting_put(&f->file->current, v->setting, v->setting_to);
         settings_apply(v, s);
         v->cards.theme = s->prefs.theme;
-        save_publish(f->file); // what cannot be saved now stays pending, as a move does
+        save_again(f->file); // what cannot be saved now stays pending, as a move does
         return true;
     case START_AGAIN:
         return show(f, FLOW_AGAIN,
@@ -224,6 +287,8 @@ bool flow_command(Flow *f, Command c) {
     case QUESTION_YES:
         return confirmed(f);
     case QUESTION_CLOSED:
+        if (flow_unopened(f))
+            return give_up(f) || opening(f);
         if (f->step == FLOW_MAKING)
             maker_forget(&f->maker);
         if (f->step == FLOW_RESET)
@@ -249,9 +314,87 @@ bool flow_command(Flow *f, Command c) {
     }
 }
 void flow_idle(Flow *f) {
+    if (flow_unopened(f))
+        return;
     const Save *s = &f->file->current;
     if (!f->maker.started)
         maker_start(&f->maker, (uint32_t)f->now(), s->origin == GENERATED ? s->level : EASY);
+}
+bool flow_close(Flow *f) {
+    View *v = f->view;
+    if (f->over || flow_unopened(f))
+        return f->over || give_up(f);
+    game_tick(v->game, f->now());
+    if (saved(save_publish(f->file)))
+        return true;
+    if (f->step == FLOW_MAKING)
+        maker_forget(&f->maker);
+    put_away(v);
+    if (!show(f, FLOW_LEAVING,
+              (Ask){.title = "Close without saving?",
+                    .text = "Your last changes could not be saved.",
+                    .yes = "Close",
+                    .careful = true}))
+        finish(f);
+    return f->over;
+}
+static bool unsaved(const Flow *f) { return f->file->ready && f->file->dirty && !saved(f->file->last); }
+static uint64_t next_try(const Flow *f) { return f->tried + (f->file->error == IM_BUSY ? HELD : TRY_AGAIN); }
+uint32_t flow_delay(const Flow *f) {
+    if (flow_unopened(f) || !unsaved(f) || f->file->sealed)
+        return 0;
+    uint64_t now = f->now(), then = next_try(f);
+    return now < then ? (uint32_t)(then - now) : 1;
+}
+/* Under a result the words take the place of its second sentence. */
+static void say(View *v, const char *words) {
+    char strong[sizeof v->strong];
+    memcpy(strong, v->strong, sizeof strong);
+    message_say(v, words);
+    if (v->result)
+        memcpy(v->strong, strong, sizeof strong);
+}
+static void unsay(View *v) {
+    if (v->result)
+        message_result(v);
+    else
+        message_clear(v);
+}
+static const char replaced[] = "Your saved puzzle was damaged and could not be opened. A copy was kept.";
+static const char repaired[] = "The saved file was damaged. A copy was kept, and your puzzle is saved again.";
+static const char pending[] = "Your last changes are not saved yet. Sudoku keeps trying.";
+static const char newer[] = "A newer Sudoku has changed the saved puzzle. Your changes here are not saved.";
+/* Save again what could not be saved, and tell what became of the file, when no other message stands. */
+static void news(Flow *f) {
+    View *v = f->view;
+    SaveFile *file = f->file;
+    uint64_t now = f->now();
+    if (unsaved(f) && !f->failing)
+        f->since = f->tried = now;
+    else if (unsaved(f) && now >= next_try(f)) {
+        f->tried = now;
+        save_again(file);
+    }
+    bool lost = f->failing = unsaved(f);
+    if (f->news && !im_equal(v->said, f->news))
+        f->news = NULL; // closed, or another message came
+    if (f->news && f->news == (lost ? repaired : pending)) {
+        unsay(v);
+        f->news = NULL;
+    }
+    if (!lost)
+        f->told = false;
+    if (f->news || (message_shown(v) && !v->result) || question_shown(v))
+        return;
+    if (lost && !f->told && (file->error != IM_BUSY || now - f->since >= PATIENCE)) {
+        f->told = true;
+        f->news = file->sealed ? newer : pending;
+    } else if ((f->damaged || !lost) && save_take_notice(file)) {
+        f->news = f->damaged ? replaced : repaired;
+        f->damaged = false;
+    }
+    if (f->news)
+        say(v, f->news);
 }
 static bool runs(const Game *g) { return g->started && !g->paused && !g->board.solved; }
 static void slept(Flow *f) {
@@ -263,6 +406,16 @@ static void slept(Flow *f) {
     }
 }
 bool flow_tick(Flow *f) {
+    if (f->step == FLOW_OPENING) {
+        SaveResult result;
+        if (!opening_done(&f->opening, 0, &result))
+            return true;
+        if (!opened(f, result))
+            return false;
+    }
+    if (flow_unopened(f))
+        return true;
+    news(f);
     slept(f);
     const im_content_dialog *d = &f->view->question.dialog;
     if (f->step != FLOW_MAKING || d->captured || d->space_pressed) // Cancel is being pressed
@@ -271,7 +424,13 @@ bool flow_tick(Flow *f) {
     return status == MAKE_EMPTY ? true : status == MAKE_OK ? replace(f) : unmade(f);
 }
 void flow_event(Flow *f, const im_event *e) {
+    if (flow_unopened(f))
+        return;
     slept(f); // before what comes after it
+    if (e->kind == IM_SESSION_END_QUERY) {
+        game_tick(f->view->game, f->now());
+        save_publish(f->file);
+    }
     bool away = (e->kind == IM_WINDOW_MINIMIZED_CHANGED && e->minimized) ||
                 (e->kind == IM_SESSION_LOCK_CHANGED && e->session_locked);
     if (away && runs(f->view->game))

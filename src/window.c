@@ -7,8 +7,8 @@
 
 #define PX(n) ((n) * IM_ONE)
 enum { NATIVE_BUTTONS = 3 * 46 }; // minimise, maximise and close, until Windows has measured them
-const char *const level_names[] = {"Easy",       "Medium", "Hard", "Expert", "Master", "Puzzle of the day",
-                                   "Your puzzle"};
+const char *const level_names[] = {"Easy",        "Medium", "Hard", "Expert", "Master", "Puzzle of the day",
+                                   "Your puzzle", "Sudoku"};
 
 static char *append(char *s, const char *text) {
     while (*text)
@@ -32,6 +32,9 @@ static int labels(View *v) {
     int full = 0;
     for (int i = 0; i < 81; i++)
         full += p->grid[i] != 0;
+    v->place[0] = v->left[0] = 0;
+    if (v->vacant)
+        return full;
     if (p->solved)
         append(v->place, "Solved");
     else if (v->entering)

@@ -95,6 +95,12 @@ static int states(im_appearance *system) {
     if (!grid_draw(&view, &dest, &style, view.allocator) || cells[0].fill != SQUARE ||
         cells[9].fill != SQUARE)
         return 69;
+    // The page behind the start's questions has no puzzle, so no square of it is chosen.
+    view.same = view.peers = view.vacant = true;
+    if (!grid_draw(&view, &dest, &style, view.allocator) || cells[1].fill != SQUARE ||
+        cells[0].fill != SQUARE || cells[9].fill != SQUARE)
+        return 93;
+    view.same = view.peers = view.vacant = false;
     view.hint_cell = p->selected = 0;
     handle(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 39});
     int focus = 73 * 900 + 30;

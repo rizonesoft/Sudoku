@@ -9,6 +9,8 @@ on:
     paths:
       - "src/window.*"
       - "src/main.c"
+      - "src/place.*"
+      - "src/opening.*"
       - "src/own_view.*"
       - "src/reading.*"
       - "src/settings.*"

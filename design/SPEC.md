@@ -119,6 +119,7 @@ Sizes inside follow the width of the grid, so that a wider window makes all of i
 - A hint without a step: "No next step was found." A hint that cannot be shown: "This hint could not be shown."
 - The day's last number while Windows gives no date: "Windows gave no date. Place the last number again."
 - A last number whose result cannot be counted: "This result could not be saved."
+- The file: "Your saved puzzle was damaged and could not be opened. A copy was kept.", "The saved file was damaged. A copy was kept, and your puzzle is saved again.", "Your last changes are not saved yet. Sudoku keeps trying.", "A newer Sudoku has changed the saved puzzle. Your changes here are not saved." They wait for a message of play to go. Under a finished puzzle "Solved in 07:56." stays and they take the place of its second sentence.
 - Pause covers the grid: "Your puzzle is hidden. Time stopped at 02:38." and Resume. P and Escape do the same; nothing else can be pressed or typed meanwhile.
 
 ## One's own puzzle
@@ -149,6 +150,8 @@ The grid is empty, all squares take clues, tools are off and the clock stands at
 - Statistics and How to play stop the clock while they are open and change nothing behind them. A dialog that is higher than the window keeps its title and buttons, and its text scrolls between them with a thin bar at the right. A value that has too little room stands under its name.
 - Settings: theme, Mark clashes, Check as I go, Highlight the same digit, Highlight row, column and box, Count digits left, Show the timer. Each acts at once, on the page behind the dialog too, and is kept at once. None is a move: undo, the clock and the statistics do not know of it. What cannot be saved now is saved with the next change or at the end.
 - The button of the theme opens a menu with Use system setting, Light and Dark, the kept one marked. In a Windows contrast theme the choice waits until that theme ends. Tab goes through the seven, Space turns a switch and does the same as Enter and Down on the button. A finger has 40 px of height for each. A card with too little room has its switch under its words, and the cards scroll as the text of Statistics does.
+- The start: "Opening your puzzle…" with the same moving bar and Close, only when it takes longer than 300 ms. "Your puzzle could not be read. Another program may be using it." with Try again and Close. "This puzzle was saved by a newer Sudoku. It is kept as it is. Update Sudoku to open it." with Close. The page behind them is empty, no square is chosen, no button of it can be used, and its title is "Sudoku".
+- "Close without saving?" with "Your last changes could not be saved.", Close and Cancel, only when the last save fails. Enter is Cancel. The window's own Close tries to save once more.
 - Highlight the same digit includes its notes; the notes of a locked digit stay strong. Check as I go speaks of the next wrong digit, not of those that stand.
 
 ## Keyboard, touch and screen reader
@@ -164,6 +167,12 @@ Right from 100 to 300 percent, on screens of unlike scale and in all four Window
 ## Keeping
 
 Everything is kept in one file in the person's own program folder, saved as it happens and replaced in one step. A damaged file is set aside, told once and never in the way of a start. Nothing is sent anywhere.
+
+- What comes back: the puzzle with entries, notes, colours, chosen square, every step back and forward, the time, the use of hints, the numbers and the settings. A message, an open menu or dialog, the lock and the notes switch do not. The clock stands until the next move.
+- The time is saved with each move and when the puzzle is paused, minimised, locked away or Windows ends the session.
+- The window comes back where it was, whole inside a screen that is still there: in the page's own size, in a size by hand, or maximised. A minimised window comes back as it was before.
+- The file is read beside the window, which is there after 300 ms at the latest.
+- Play never waits for the file. What could not be saved is tried again with each change and every five seconds, and after "Close" or a file of a newer Sudoku nothing is written any more.
 
 ## Left out on purpose
 

@@ -325,7 +325,7 @@ bool question_show(View *v, const Ask *ask) {
                                  .content_focusable = q->ask.settings,
                                  // Nothing is lost by a key that was meant for something else. What was
                                  // agreed to and failed may be tried again at once.
-                                 .default_button = q->ask.yes && q->ask.warning && !plain(q)
+                                 .default_button = q->ask.yes && (q->ask.warning || q->ask.again) && !plain(q)
                                                        ? IM_DIALOG_DEFAULT_PRIMARY
                                                                         : IM_DIALOG_DEFAULT_CLOSE,
                                  .notify = answer,

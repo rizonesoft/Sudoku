@@ -43,12 +43,32 @@ SaveResult save_restart(SaveFile *f) {
 }
 
 static Save kept; /* what the file has */
+static int tries;
 SaveResult save_publish(SaveFile *f) {
-    f->dirty = result != SAVE_WRITTEN;
+    f->dirty = true;
+    if (f->sealed)
+        return f->last = SAVE_INCOMPATIBLE;
+    tries++;
+    f->last = result;
+    f->sealed = result == SAVE_INCOMPATIBLE;
+    f->dirty = result != SAVE_WRITTEN && result != SAVE_QUARANTINED;
     if (!f->dirty)
         kept = f->current;
     return result;
 }
+static SaveResult read_result;
+SaveResult save_startup(SaveFile *f, uint32_t seed) {
+    (void)seed;
+    f->ready = read_result == SAVE_NEW || read_result == SAVE_RESTORED || read_result == SAVE_QUARANTINED;
+    return read_result;
+}
+bool save_take_notice(SaveFile *f) {
+    if (!f->notices)
+        return false;
+    f->notices--;
+    return true;
+}
+SaveResult save_again(SaveFile *f) { return save_publish(f); }
 SaveResult save_reset(SaveFile *f) {
     if (result == SAVE_WRITTEN)
         store_reset_stats(&f->current);
@@ -162,7 +182,9 @@ static bool fresh(void) {
     no_date = false;
     date = (Date){2026, 12, 17};
     clock_ms = 100000;
-    file.ready = true;
+    file = (SaveFile){.ready = true, .last = SAVE_WRITTEN, .current.prefs.timer = 1};
+    flow.over = flow.failing = flow.told = flow.damaged = false;
+    flow.news = NULL;
     file.current.origin = GENERATED;
     file.current.level = HARD;
     if (game_init(&file.current.game, own.slots[EASY][0].grid) != SOLVE_UNIQUE)

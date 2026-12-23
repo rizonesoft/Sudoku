@@ -1,24 +1,38 @@
 # Your files
 <!-- D01 T01 §8 -->
 
+<!-- review -->
+In review: The puzzle that waits. The program on `main` does it, and its last checks still run.
+<!-- /review -->
+
 Sudoku keeps one file on your PC and sends nothing anywhere. It has no account, and it calls no part of Windows that uses the network.
 
 ## Where is my puzzle?
-<!-- D01 T01 §8 -->
+<!-- D01 T01 §8, §18, §22 -->
 
 In `%LOCALAPPDATA%\Sudoku\puzzle.sdk`. Paste `%LOCALAPPDATA%\Sudoku` into the address bar of File Explorer to open the folder.
 
-The file has the puzzle with your digits, notes and colours, the steps that Undo can take back, the time, your settings and your statistics. Sudoku writes it after each move. When that fails, because another program holds the file or the disk is full, you can go on playing: Sudoku tries again with the next move and when you close it, and the window stays open until the file is written. A power cut before that costs you what is not written yet.
+The file has the puzzle with your digits, notes and colours, the steps that Undo can take back, the time, your settings and your statistics. Sudoku writes it after each move, and the time also when you pause. Close it whenever you like: the next start brings back the puzzle, its steps and the place of the window.
+
+## What if a move cannot be saved?
+<!-- D01 T01 §8, §22 -->
+
+Sudoku says "Your last changes are not saved yet. Sudoku keeps trying." You can go on playing. It tries again by itself and with every move, for example until another program lets the file go or the disk has room. A power cut before that costs you what is not written yet.
+
+When you close Sudoku and it still cannot write, it asks "Close without saving?". Cancel keeps the window and your puzzle.
 
 ## What is `puzzle.sdk.damaged`?
-<!-- D01 T01 §8 -->
+<!-- D01 T01 §8, §22 -->
 
-If what is in the file is damaged, Sudoku sets it aside under this name and begins with a new puzzle. If that name is taken, it uses `puzzle.sdk.damaged.1`, `puzzle.sdk.damaged.2` and so on. Nothing reads these copies again, so you can delete them.
+If what is in the file is damaged, Sudoku tells you so, sets it aside under this name and begins with a new puzzle. If that name is taken, it uses `puzzle.sdk.damaged.1`, `puzzle.sdk.damaged.2` and so on. Nothing reads these copies again, so you can delete them.
 
-## Why does Sudoku not open?
-<!-- D01 T01 §8 -->
+## Why does Sudoku not open my puzzle?
+<!-- D01 T01 §8, §22 -->
 
-Three things stop it, and each leaves your file as it is. Another program may hold the file: close that program and start Sudoku again. A newer Sudoku may have written the file: start that newer one. Or Sudoku cannot use its folder: look whether `%LOCALAPPDATA%\Sudoku` is a file or a folder that you may not write to, then rename that file or give yourself the right to write. Sudoku closes again without a word in each case today.
+Three things stop it, and each leaves your file as it is.
+
+- **"Your puzzle could not be read. Another program may be using it."** Close that program and choose Try again. It says the same when it cannot use its folder: look whether `%LOCALAPPDATA%\Sudoku` is a file or a folder that you may not write to, then rename that file or give yourself the right to write.
+- **"This puzzle was saved by a newer Sudoku."** Start the newer Sudoku instead.
 
 ## How do I remove Sudoku?
 <!-- D01 T01 §8 -->

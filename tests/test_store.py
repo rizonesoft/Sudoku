@@ -87,6 +87,12 @@ class Storage(unittest.TestCase):
             c.POINTER(Save),
             c.POINTER(Save),
         ]
+        cls.lib.store_preferences.argtypes = [
+            c.c_char_p,
+            c.c_size_t,
+            c.POINTER(Save),
+            c.POINTER(Preferences),
+        ]
         cls.lib.store_credit.argtypes = [c.POINTER(Save), c.POINTER(Proof), Date]
         cls.lib.store_begin.argtypes = [
             c.POINTER(Save),
@@ -358,6 +364,36 @@ class Storage(unittest.TestCase):
                 bad.puzzle.level = 5
             self.assertEqual(begin(self.s, 3 * (change == "origin"), bad, proof), 0)
             self.assertEqual(bytes(self.s), kept)
+
+    def test_preferences_alone(self):
+        """Theme and place are known before the puzzle is proved, and only from a sound file."""
+        read = self.lib.store_preferences
+        self.s.prefs = Preferences(2, 1, 0, 1, 1, 1, -800, 88, 32768 + 550, 733)
+        raw = self.encode(self.s)
+        out = Preferences()
+        self.assertEqual(read(raw, len(raw), self.tmp, out), 1)
+        self.assertEqual(bytes(out), bytes(self.s.prefs))
+        # A puzzle that no making gives has its place all the same.
+        other = bytearray(raw)
+        other[19] ^= 1
+        other = seal(other)
+        self.assertEqual(self.decode(other), 2)
+        self.assertEqual(read(other, len(other), self.tmp, out), 1)
+        out = Preferences(1, 1, 1, 1, 1, 1, 5, 6, 7, 8)
+        kept = bytes(out)
+        bad = [raw[:n] for n in (*range(320), len(raw) - 1)] + [raw + b"0"]
+        for at in range(0, len(raw), 7):
+            bad.append(raw[:at] + bytes([raw[at] ^ 1]) + raw[at + 1 :])
+        bad += [
+            seal(bytearray(raw[:39] + b"\3" + raw[40:])),
+            seal(bytearray(raw[:40] + b"\2" + raw[41:])),
+        ]
+        bad.append(seal(bytearray(raw[:4] + b"\2" + raw[5:])))
+        for data in bad:
+            self.assertEqual(read(data, len(data), self.tmp, out), 0, data[:48])
+            self.assertEqual(bytes(out), kept)
+        self.assertEqual(read(raw, len(raw), None, out), 0)
+        self.assertEqual(read(raw, len(raw), self.tmp, None), 0)
 
     def test_bytes(self):
         raw = self.encode(self.s)

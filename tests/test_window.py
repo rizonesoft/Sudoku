@@ -37,6 +37,12 @@ class Window(unittest.TestCase):
     def test_statistics_and_help(self):
         run_windows([BUILD / "reading-tests.exe"], check=True)
 
+    def test_place(self):
+        run_windows([BUILD / "place-tests.exe"], check=True)
+
+    def test_keeping(self):
+        run_windows([BUILD / "keeping-tests.exe"], check=True)
+
     def test_settings(self):
         run_windows([BUILD / "settings-tests.exe"], check=True)
 

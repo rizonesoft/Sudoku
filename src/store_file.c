@@ -3,7 +3,9 @@
 #include <impossible/text.h>
 #include <impossible/thread.h>
 
-static im_result acquire(im_file_lock **lock) {
+enum { WAIT_MS = 2000 };
+
+static im_result acquire(im_file_lock **lock, uint32_t wait_ms) {
     char *folder = NULL;
     im_result result = im_app_data_dir("Sudoku", &folder);
     if (result != IM_OK)
@@ -12,7 +14,7 @@ static im_result acquire(im_file_lock **lock) {
     im_add(&path, folder);
     im_free(folder);
     im_add(&path, "\\puzzle.sdk");
-    result = path.failed ? IM_NO_MEMORY : im_file_lock_acquire(path.data, 2000, lock);
+    result = path.failed ? IM_NO_MEMORY : im_file_lock_acquire(path.data, wait_ms, lock);
     im_text_free(&path);
     return result;
 }
@@ -34,7 +36,7 @@ static im_result quarantine(const char *path) {
     return IM_EXISTS;
 }
 
-static im_result inspect(const char *path, Proof proofs[2], Save *disk, Save *scratch, StoreStatus *status) {
+static im_result inspect(SaveFile *f, const char *path, Save *disk, Save *scratch, StoreStatus *status) {
     // Check the version before applying this version's size bound.
     im_file_reader *reader = NULL;
     im_result result = im_file_reader_open(path, &reader);
@@ -64,7 +66,10 @@ static im_result inspect(const char *path, Proof proofs[2], Save *disk, Save *sc
     }
     if (result != IM_OK)
         return result;
-    *status = store_decode((const uint8_t *)data, length, proofs, disk, scratch);
+    Preferences prefs;
+    if (!f->ready && f->early && store_preferences((const uint8_t *)data, length, scratch, &prefs))
+        f->early(f->context, &prefs);
+    *status = store_decode((const uint8_t *)data, length, f->proofs, disk, scratch);
     im_free(data);
     return IM_OK;
 }
@@ -84,16 +89,20 @@ static SaveResult transaction(SaveFile *f, im_file_lock *lock, uint32_t seed, Sa
     if (f->error != IM_OK)
         return SAVE_RETRY;
     StoreStatus status = STORE_INVALID;
-    f->error = inspect(path, f->proofs, disk, scratch, &status);
+    f->error = inspect(f, path, disk, scratch, &status);
     bool missing = f->error == IM_MISSING;
     if (!missing && f->error != IM_OK)
         return SAVE_RETRY;
     f->error = IM_OK;
-    if (status == STORE_FUTURE)
+    if (status == STORE_FUTURE) {
+        f->sealed = f->ready;
         return SAVE_INCOMPATIBLE;
+    }
     bool damaged = status == STORE_DAMAGED;
     if (!missing && !damaged && status != STORE_OK)
         return SAVE_BAD_STATE;
+    if (damaged && !f->ready && f->moves && !f->moves(f->context))
+        return SAVE_BAD_STATE; // the window closes, and the file stays as it is
     if (damaged) {
         f->error = quarantine(path);
         if (f->error != IM_OK)
@@ -139,9 +148,9 @@ static SaveResult transaction(SaveFile *f, im_file_lock *lock, uint32_t seed, Sa
     return damaged ? SAVE_QUARANTINED : SAVE_WRITTEN;
 }
 
-static SaveResult run(SaveFile *f, uint32_t seed) {
+static SaveResult run(SaveFile *f, uint32_t seed, uint32_t wait_ms) {
     im_file_lock *lock = NULL;
-    f->error = acquire(&lock);
+    f->error = acquire(&lock, wait_ms);
     if (f->error != IM_OK)
         return SAVE_RETRY;
     Save *work = im_alloc(2 * sizeof(Save));
@@ -158,7 +167,7 @@ static SaveResult run(SaveFile *f, uint32_t seed) {
 SaveResult save_open(SaveFile *f, uint32_t seed) {
     if (!f || f->ready)
         return SAVE_BAD_STATE;
-    return run(f, seed);
+    return run(f, seed, WAIT_MS);
 }
 SaveResult save_startup(SaveFile *f, uint32_t seed) {
     SaveResult result = save_open(f, seed);
@@ -169,16 +178,22 @@ SaveResult save_startup(SaveFile *f, uint32_t seed) {
     return result;
 }
 
-SaveResult save_publish(SaveFile *f) {
+static SaveResult publish(SaveFile *f, uint32_t wait_ms) {
     if (!f || !f->ready)
         return SAVE_BAD_STATE;
     f->dirty = true;
+    if (f->sealed)
+        return f->last = SAVE_INCOMPATIBLE;
     if (f->current.game.board.solved && !f->current.credited) {
         f->error = IM_INVALID;
-        return SAVE_BAD_STATE;
+        return f->last = SAVE_BAD_STATE;
     }
-    return run(f, 0);
+    if (f->place)
+        f->place(&f->current.prefs);
+    return f->last = run(f, 0, wait_ms);
 }
+SaveResult save_publish(SaveFile *f) { return publish(f, WAIT_MS); }
+SaveResult save_again(SaveFile *f) { return publish(f, 0); }
 /* The new session takes the place of the old one when the file has it, and not before. */
 static SaveResult succeed(SaveFile *f, SaveFile *next, bool made) {
     SaveResult result = made ? save_publish(next) : SAVE_BAD_STATE;
@@ -187,6 +202,7 @@ static SaveResult succeed(SaveFile *f, SaveFile *next, bool made) {
     else {
         f->error = next->error;
         f->notices = next->notices; // a damaged file was set aside all the same
+        f->sealed = next->sealed;
     }
     im_free(next);
     return result;
@@ -243,7 +259,7 @@ static Credit commit_edit(SaveFile *file, Save *next, Date today) {
         return credit;
     }
     file->current = *next;
-    save_publish(file);
+    save_again(file);
     return credit;
 }
 
@@ -255,7 +271,7 @@ Move save_edit_at(SaveFile *file, unsigned cell, Action action, unsigned value, 
     Move result = game_edit_at(&next->game, cell, action, value, now);
     if (result == CHANGED || result == WRONG || result == FULL_WRONG || result == FINISHED) {
         if (!trial)
-            save_publish(file);
+            save_again(file);
         else {
             Credit credit = commit_edit(file, next, today);
             if (credit < NO_CREDIT)
@@ -274,7 +290,7 @@ HintStatus save_hint(SaveFile *file, Hint *hint) {
     unsigned used = game->hint_used;
     HintStatus result = hint_start(game, hint, CHAIN_BUDGET);
     if (used != game->hint_used)
-        save_publish(file);
+        save_again(file);
     return result;
 }
 HintStatus save_apply_hint(SaveFile *file, Hint *hint, uint64_t now, Date today) {

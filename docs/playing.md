@@ -2,7 +2,7 @@
 <!-- D01 T01 §3, §13, §14, §17 -->
 
 <!-- review -->
-In review: One's own puzzle in the window; Statistics and help; Settings. The program on `main` does it, and its last checks still run.
+In review: One's own puzzle in the window; Statistics and help; Settings; The puzzle that waits. The program on `main` does it, and its last checks still run.
 <!-- /review -->
 
 Fill the grid so that each row, each column and each box of nine squares has the digits 1 to 9 once. Each puzzle has one solution, and you never have to guess.
@@ -129,7 +129,7 @@ Pause stops the clock and hides the grid, so nobody can think ahead while the ti
 Sudoku also pauses when you minimise the window, when Windows is locked and when the computer sleeps, if the clock is running. Before your first entry and after your last it stands still, and nothing happens. After a pause Sudoku waits for you to press Resume.
 
 ## Which keys are there?
-<!-- D01 T01 §15, §16, §17, §18, §19 -->
+<!-- D01 T01 §15, §16, §17, §18, §19, §22 -->
 
 Shift changes nothing for a key unless a table names it. A tool that is off, such as Undo before the first move, does nothing by key either.
 
@@ -251,7 +251,7 @@ Right on the puzzle of the day opens its calendar instead.
 
 The button is Cancel at first, and Try again after something failed. Where the same puzzle could not be started again, it is Start, as before. While a puzzle is made, Cancel is the only one, so Tab and the arrows to the side do nothing.
 
-Alt+F4 closes Sudoku from anywhere, and the puzzle is kept. If it cannot be saved, because another program holds the file for example, the window stays open, and you can try again.
+Alt+F4 closes Sudoku from anywhere, and the puzzle is kept. If it cannot be saved, because another program holds the file for example, Sudoku asks whether to close without saving. Cancel keeps the window and your puzzle.
 
 ## What do mouse, touch and pen do?
 <!-- D01 T01 §15, §17 -->
