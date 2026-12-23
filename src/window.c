@@ -44,7 +44,9 @@ static int labels(View *v) {
         char *s = clock_number(append(v->place, "Row "), p->selected / 9 + 1, 1);
         clock_number(append(s, ", column "), p->selected % 9 + 1, 1);
     }
-    append(clock_number(v->left, v->entering ? full : 81 - full, 1), v->entering ? " numbers" : " to go");
+    append(clock_number(v->left, v->entering ? full : 81 - full, 1), !v->entering ? " to go"
+                                                                     : full == 1  ? " number"
+                                                                                  : " numbers");
     clock_time(v->clock, v->game->elapsed);
     return full;
 }
@@ -456,7 +458,7 @@ Command handle(View *v, const im_event *e) {
             cancel_press(v);
             v->keyboard = true;
             // The controls of the page, then those of the message.
-            enum { STOPS = DIGIT_9 + SAY_NEW - SAY_CLOSE + 1 };
+            enum { STOPS = DIGIT_9 + OWN_START - SAY_CLOSE + 1 };
             int step = e->mods & IM_MOD_SHIFT ? STOPS - 1 : 1;
             int at = !v->focus               ? (step == 1 ? STOPS : 1)
                      : v->focus >= SAY_CLOSE ? DIGIT_9 + 1 + v->focus - SAY_CLOSE

@@ -9,6 +9,7 @@ on:
     paths:
       - "src/window.*"
       - "src/main.c"
+      - "src/own_view.*"
       - "sdk.json"
       - "tests/native_input.py"
       - ".github/workflows/native-input.yml"

@@ -19,7 +19,7 @@ void message_clear(View *v) {
     v->hint = (Hint){.target = -1};
     v->hint_cell = -1;
 }
-static void say(View *v, const char *text) {
+void message_say(View *v, const char *text) {
     size_t n = 0;
     while (text[n] && n < sizeof v->said - 1)
         n++;
@@ -31,7 +31,7 @@ static void say(View *v, const char *text) {
 void message_check(View *v) {
     unsigned wrong = v->check.wrong;
     if (!wrong) {
-        say(v, "Everything is right so far.");
+        message_say(v, "Everything is right so far.");
         return;
     }
     char text[80], *s = text;
@@ -42,7 +42,7 @@ void message_check(View *v) {
     s = clock_number(put(s, " wrong. The first is at row "), v->check.first / 9 + 1, 1);
     s = clock_number(put(s, ", column "), v->check.first % 9 + 1, 1);
     put(s, ".");
-    say(v, text);
+    message_say(v, text);
 }
 void message_result(View *v) {
     if (!v->game->board.solved)
@@ -70,7 +70,7 @@ void message_hint(View *v, HintStatus status) {
     case HINT_PLACE:
     case HINT_REMOVE:
         v->hint_cell = v->hint.target;
-        say(v, v->hint.text);
+        message_say(v, v->hint.text);
         if (status == HINT_PLACE) { // the digit is what the step is about
             size_t n = im_length(v->said);
             v->strong[0] = v->said[n - 2];
@@ -80,18 +80,18 @@ void message_hint(View *v, HintStatus status) {
     case HINT_LIMIT:
     case HINT_STALLED:
         message_clear(v);
-        say(v, "No next step was found.");
+        message_say(v, "No next step was found.");
         break;
     case HINT_NO_DATE: // the day's last number, which the same button can place again
-        say(v, no_date);
+        message_say(v, no_date);
         break;
     case HINT_REFUSED:
-        say(v, no_credit);
+        message_say(v, no_credit);
         break;
     case HINT_INVALID:
     case HINT_CONTRADICTION:
         message_clear(v);
-        say(v, "This hint could not be shown.");
+        message_say(v, "This hint could not be shown.");
         break;
     default:
         message_clear(v);
@@ -103,16 +103,18 @@ void message_move(View *v) {
     else if (v->move == FULL_WRONG)
         message_check(v);
     else if (v->move == NO_DATE)
-        say(v, no_date);
+        message_say(v, no_date);
     else if (v->move == BAD_MOVE)
-        say(v, no_credit);
+        message_say(v, no_credit);
     else if (game_message(v->move))
-        say(v, game_message(v->move));
+        message_say(v, game_message(v->move));
 }
 bool message_has(const View *v, Command c) {
     bool hint = v->hint_cell >= 0 && hint_button(v->hint.stage);
     if (!message_shown(v))
         return false;
+    if (v->entering || c > SAY_NEW)
+        return v->entering && (c == OWN_CANCEL || c == OWN_START || c == OWN_PASTE);
     return c == SAY_CLOSE ? !v->result : c == SAY_NEXT ? hint : v->result;
 }
 /* A pause hides what a message tells of the puzzle too. It is there again when the game goes on. */
@@ -213,7 +215,9 @@ im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right) {
         e->wrapped = true;
     }
     im_fixed y = top + DIP(12) + text + DIP(8), x = right - DIP(14);
-    if (v->result)
+    if (v->entering)
+        button(v, "Cancel", OWN_CANCEL, button(v, "Start", OWN_START, x, y, true), y, false);
+    else if (v->result)
         button(v, "Statistics", SAY_STATISTICS, button(v, "New puzzle", SAY_NEW, x, y, true), y, false);
     else {
         if (message_has(v, SAY_NEXT))

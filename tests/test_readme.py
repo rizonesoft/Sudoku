@@ -82,6 +82,7 @@ WORDS = {
     "button": {"press": "Presses the button"},
     "held": {"let go": "Lets the button go, and nothing happens"},
     "locked": {"unlock": "Unlocks it"},
+    "typing": {"paste": "Pastes a whole grid"},
     "paused": {"resume": "Goes on"},
     "alt": {"other menu": "To the other menu", "levels": "Opens the menu", "leave": "Back to the puzzle"},
     "menu": {
@@ -238,12 +239,17 @@ def key_faults(text, listing):
                 "held",
                 "locked",
                 "paused",
+                "typing",
                 "alt",
             ):  # nor Ctrl
                 same.add(real[place].get(key.split()[-1]))
-            if place in ("button", "held", "locked", "alt") and effect == real[
-                "page"
-            ].get(key):
+            if place in (
+                "button",
+                "held",
+                "locked",
+                "typing",
+                "alt",
+            ) and effect == real["page"].get(key):
                 del effects[key]  # as on the page
             elif " " in key and key not in table and effect in same:
                 del effects[key]
@@ -254,6 +260,17 @@ def key_faults(text, listing):
                     or "Shift with the same digit unlocks it too." not in text
                 ):
                     faults.append("locked: Shift with the same digit")
+        if place == "typing":  # the sentences under the table
+            still = {e.split()[0] for e in real[place].values()} - {"paste"}
+            if (
+                still
+                != {
+                    *("left", "right", "up", "down", "enter", "erase"),
+                    *("next", "control", "alt"),
+                }
+                or "The other keys of the page do nothing here." not in text
+            ):
+                faults.append("typing: other keys of the page")
         if place in FIRST:  # what they press is what Escape does, or Start or Try again
             effect, words = FIRST[place]
             if words not in text or {effects.get("13"), effects.get("32")} != {effect}:

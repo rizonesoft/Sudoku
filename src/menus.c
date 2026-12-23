@@ -70,7 +70,7 @@ static void level_entries(View *v) {
     line(m);
     entry(m, "Puzzle of the day", m->day, IM_ICON_CALENDAR, PICK_DAY, false);
     day_entry(v, m->menu.count - 1);
-    entry(m, "Enter your own…", NULL, IM_ICON_EDIT, PICK_OWN, false);
+    entry(m, "Enter your own…", NULL, IM_ICON_EDIT, PICK_OWN, v->entering);
 }
 static void more_entries(View *v) {
     Menus *m = &v->menus;

@@ -507,6 +507,79 @@ def menu(desk):
     desk.back(before)
 
 
+def put(user, format, data):
+    """Give the clipboard `data` in one format, or nothing at all."""
+    memory = ct.WinDLL("kernel32", use_last_error=True)
+    memory.GlobalAlloc.restype = memory.GlobalLock.restype = ct.c_void_p
+    memory.GlobalLock.argtypes = memory.GlobalUnlock.argtypes = [ct.c_void_p]
+    memory.GlobalAlloc.argtypes = [w.UINT, ct.c_size_t]
+    user.SetClipboardData.argtypes = [w.UINT, ct.c_void_p]
+    user.SetClipboardData.restype = ct.c_void_p
+    wait_for(
+        lambda: user.OpenClipboard(None), "the clipboard stayed with another program"
+    )
+    try:
+        assert user.EmptyClipboard()
+        if data is not None:
+            block = memory.GlobalAlloc(2, len(data))
+            ct.memmove(memory.GlobalLock(block), data, len(data))
+            memory.GlobalUnlock(block)
+            assert user.SetClipboardData(format, block)
+    finally:
+        user.CloseClipboard()
+
+
+OWN = (
+    "000000010400000000020000000000050407008000300001090000300400200050100000000806000"
+)
+
+
+def clipboard(program):
+    """The program's own reading, with what a clipboard can hold."""
+    user = ct.WinDLL("user32", use_last_error=True)
+    text = lambda s: (s + "\0").encode("utf-16-le", "surrogatepass")
+
+    def read():
+        return (
+            subprocess.run(
+                [program], capture_output=True, text=True, timeout=30, check=True
+            )
+            .stdout.strip()
+            .split()
+        )
+
+    seen = {}
+    for name, format, data in (
+        ("a grid", 13, text(OWN)),
+        ("empty text", 13, text("")),
+        ("nothing", 13, None),
+        (
+            "a picture",
+            8,
+            bytes([40, *[0] * 3, 1, *[0] * 3, 1, *[0] * 3, 1, 0, 32]) + bytes(29),
+        ),
+        ("broken Unicode", 13, text("12\ud800" + OWN)),
+        ("ten million letters", 13, text("1" * 10_000_000)),
+    ):
+        put(user, format, data)
+        seen[name] = read()
+    put(user, 13, text(OWN))
+    wait_for(
+        lambda: user.OpenClipboard(None), "the clipboard stayed with another program"
+    )
+    try:
+        seen["held"] = read()
+    finally:
+        user.CloseClipboard()
+    print("clipboard", seen, flush=True)
+    assert seen["a grid"][1:] == ["81", "9"], seen  # OWN_PARSED
+    assert seen["empty text"][1:] == ["0", "10"], seen  # OWN_SHORT
+    assert seen["nothing"][0] == seen["a picture"][0] != seen["a grid"][0], seen
+    assert seen["broken Unicode"][2] != "9", seen
+    assert seen["ten million letters"][2] != "9", seen
+    assert seen["held"][0] not in (seen["a grid"][0], seen["nothing"][0]), seen
+
+
 def check(program, data):
     save = data / "Sudoku" / "puzzle.sdk"
     failures = []
@@ -572,11 +645,32 @@ def check(program, data):
         assert desk.app.wait(10) == 0
         print("keyboard close ok", flush=True)
 
+    def own(desk):
+        put(desk.user, 13, (OWN + "\0").encode("utf-16-le"))
+        desk.click(*desk.screen(30, 52))  # The level menu, whose last entry it is.
+        desk.key(0x26)
+        desk.key(13)
+        time.sleep(0.5)
+        desk.key(0x11, ord("V"))
+        time.sleep(0.5)
+        look("own-puzzle")
+        desk.click(*desk.screen(393, 682))
+        clues = bytes(map(int, OWN))
+        wait_for(lambda: clues in save.read_bytes(), "the pasted puzzle did not start")
+        look("own-puzzle-started")
+        close(desk, desk.click)
+        print("a puzzle of one's own ok", flush=True)
+
+    try:
+        clipboard(Path(program).with_name("clipboard-read.exe"))
+    except (AssertionError, OSError, subprocess.SubprocessError):
+        failures.append(traceback.format_exc())
     device("mouse", None)
     device("touch", TOUCH)
     device("pen", PEN)
     session(lambda desk, kept: snap(desk))
     session(keyboard)
+    session(own)
     if failures:
         raise SystemExit("\n".join(failures))
     print("NATIVE INPUT OK", flush=True)

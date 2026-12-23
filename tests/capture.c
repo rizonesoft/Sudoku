@@ -1,4 +1,4 @@
-#include "window.h"
+#include "own_view.h"
 #include <impossible/text.h>
 #include "capture_output.h"
 #include <png.h>
@@ -30,13 +30,16 @@ static bool prepare(void) {
         game.board.selected = view.hint.target;
         message_hint(&view, hint_next(&game, &view.hint));
     } else if (im_equal(scene, "own-puzzle")) {
-        memset(&game, 0, sizeof game);
-        view.entering = true;
-        game.board.selected = 27;
+        static Own own;
+        own_open(&own, &view, 0);
         int cells[] = {0, 1, 4, 9, 12, 13, 14, 19, 20, 25};
         int digits[] = {5, 3, 7, 6, 1, 9, 5, 9, 8, 6};
-        for (int i = 0; i < 10; i++)
-            game.clues[cells[i]] = game.board.grid[cells[i]] = digits[i];
+        for (int i = 0; i < 11; i++) {
+            view.target = i < 10 ? cells[i] : 27;
+            own_command(&own, &view, CELL);
+            if (i < 10)
+                own_command(&own, &view, DIGIT_1 + digits[i] - 1);
+        }
     } else if (im_equal(scene, "solved")) {
         for (int i = 0; i < 81; i++)
             if (!clues[i]) {
@@ -493,7 +496,7 @@ int im_main(void) {
         (im_equal(state, "playing") || im_equal(state, "clash") || im_equal(state, "colours-and-lock") ||
          im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved") ||
          im_equal(state, "difficulty-menu") || im_equal(state, "more-menu") || im_equal(state, "paused") ||
-         im_equal(state, "new-puzzle")) &&
+         im_equal(state, "own-puzzle") || im_equal(state, "new-puzzle")) &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
         status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
                  : capture(folder, im_equal(theme, "dark"), NULL) ? 0

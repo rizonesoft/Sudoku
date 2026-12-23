@@ -30,6 +30,8 @@ typedef enum {
     SAY_NEXT,
     SAY_STATISTICS,
     SAY_NEW,
+    OWN_CANCEL,
+    OWN_START,
     PICK_LEVEL, /* what a menu sends, some with a value in the view */
     PICK_DAY,
     PICK_OWN,
@@ -41,7 +43,8 @@ typedef enum {
     MENU_FAILED,
     QUESTION_YES,
     QUESTION_CLOSED,
-    RESUME
+    RESUME,
+    OWN_PASTE
 } Command;
 typedef struct {
     const char *name;
@@ -157,6 +160,7 @@ uint32_t faded(uint32_t argb);
 void plain_button(im_surface *s, const Style *style, im_rect b, im_button_state state);
 
 void message_clear(View *v);
+void message_say(View *v, const char *text);
 void message_check(View *v);
 void message_result(View *v);
 void message_hint(View *v, HintStatus status);

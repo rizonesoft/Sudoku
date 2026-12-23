@@ -580,8 +580,11 @@ static bool arrives(int origin, int level) {
     const Save *s = &file.current;
     return flow.step == FLOW_REST && !question_shown(&view) && s->origin == origin &&
            (origin == DAILY_PUZZLE || s->level == level) && !s->game.used && !s->game.elapsed &&
-           !s->game.started && view.title == (origin == DAILY_PUZZLE ? LEVELS : level) && !failed &&
-           on_disk() && restored.current.origin == origin && restored.current.seed == s->seed &&
+           !s->game.started &&
+           view.title == (origin == DAILY_PUZZLE ? LEVELS
+                          : origin == OWN_PUZZLE ? LEVELS + 1
+                                                 : level) &&
+           !failed && on_disk() && restored.current.origin == origin && restored.current.seed == s->seed &&
            restored.current.level == s->level && !memcmp(restored.current.game.clues, s->game.clues, 81);
 }
 static Save kept_save;
@@ -1042,6 +1045,62 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
         return false;
     return !failed;
 }
+/* Nobody's clipboard: whoever is at this computer keeps theirs. */
+static im_clipboard_error copied(char *text, size_t *length) {
+    static const char own[] =
+        "000000010400000000020000000000050407008000300001090000300400200050100000000806000";
+    memcpy(text, own, 81);
+    *length = 81;
+    return IM_CLIPBOARD_OK;
+}
+/* Type a puzzle of one's own over the one that waits, go back to that, and then start it. */
+static bool own_puzzles(im_window *win, im_canvas *canvas, int way) {
+    Game *saved = view.game;
+    flow.own.read = copied;
+    static Save waits;
+    for (int start = 0; start < 2; start++) {
+        waits = file.current;
+        if (!pick(win, way, DIFFICULTY, PICK_OWN, 0, false))
+            return false;
+        native_paint(win, canvas);
+        if (question_shown(&view) && !reply(win, way, IM_DIALOG_PRIMARY))
+            return false;
+        native_paint(win, canvas);
+        Game *g = view.game;
+        if (!view.entering || g == saved)
+            return false;
+        if (view.height != 752)
+            return false;
+        for (int digit = 1; digit < 10; digit++) {
+            if (!choose(win, way, digit * 7) ||
+                (way < 3 ? !act(win, way, (Command)(DIGIT_1 + digit - 1)) : !type(win, '0' + digit)) ||
+                g->clues[digit * 7] != digit)
+                return false;
+            if (digit & 1 && (way < 3 ? !act(win, way, TOOL_ERASE) : !type(win, 46)))
+                return false;
+        }
+        if (!chord(win, 'V', IM_MOD_CTRL) || g->clues[7] != 1 || g->clues[9] != 4 || g->clues[14])
+            return false;
+        native_paint(win, canvas);
+        if (!start) {
+            if (!act(win, way, OWN_CANCEL) || view.entering || view.game != saved || !on_disk() ||
+                memcmp(waits.game.clues, saved->clues, 81) || !same(&waits.game.board, &saved->board) ||
+                file.current.seed != waits.seed)
+                return false;
+            native_paint(win, canvas);
+            continue;
+        }
+        if (!act(win, way, OWN_START) || view.entering || view.game != saved || view.title != LEVELS + 1 ||
+            !arrives(OWN_PUZZLE, file.current.level) || restored.current.seed || saved->clues[7] != 1 ||
+            !said(win, "It has exactly one solution. Good luck.", 752))
+            return false;
+        native_paint(win, canvas);
+        if (!act(win, way, SAY_CLOSE) || !choose(win, way, 0) || !type(win, '0' + saved->answer[0]) ||
+            !saved->started || !on_disk() || !chord(win, 'Z', IM_MOD_CTRL) || saved->board.grid[0])
+            return false;
+    }
+    return !failed;
+}
 /* The button or P hides the grid and stops the clock; Resume, P or Escape gives back what was there. */
 static bool paused(im_window *win, im_canvas *canvas, int way) {
     Game *g = view.game;
@@ -1195,7 +1254,7 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
             file.current.streak.last != last)
             return false;
     }
-    if (!levels(win, canvas, way))
+    if (!levels(win, canvas, way) || !own_puzzles(win, canvas, way))
         return false;
     if (!bring_back())
         return false;
@@ -1563,6 +1622,16 @@ static void observe(im_window *win, im_canvas *canvas) {
             native_paint(win, canvas);
         }
         im_print(ok && flow.step == FLOW_MAKING ? "making\n" : "making failed\n");
+        sample = -1;
+        return;
+    }
+    if (step == 16) { // a puzzle that is half typed when the program ends
+        native_paint(win, canvas);
+        bool ok = pick(win, 3, DIFFICULTY, PICK_OWN, 0, false);
+        native_paint(win, canvas);
+        ok = ok && (!question_shown(&view) || reply(win, 3, IM_DIALOG_PRIMARY)) && view.entering &&
+             type(win, '5') && view.game->clues[0] == 5;
+        im_print(ok ? "typing\n" : "typing failed\n");
         sample = -1;
         return;
     }

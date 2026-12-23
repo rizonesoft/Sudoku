@@ -16,7 +16,10 @@ static Command meaning(const im_event *e) {
     if (e->mods & IM_MOD_ALT)
         return NONE;
     if (e->mods & IM_MOD_CTRL)
-        return e->key == 'Z' ? (shift ? TOOL_REDO : TOOL_UNDO) : e->key == 'Y' ? TOOL_REDO : NONE;
+        return e->key == 'Z'                     ? (shift ? TOOL_REDO : TOOL_UNDO)
+               : e->key == 'Y'                   ? TOOL_REDO
+               : e->key == 'V' && !e->key_repeat ? OWN_PASTE
+                                                 : NONE;
     if (e->key >= 37 && e->key <= 40)
         return CELL;
     if (e->key_repeat)

@@ -125,6 +125,12 @@ Sizes inside follow the width of the grid, so that a wider window makes all of i
 
 The grid is empty, all squares take clues, tools are off and the clock stands at 00:00. "Type the numbers of your puzzle, then choose Start." Pasted text of 81 signs fills it. Start answers "This puzzle has more than one solution. Add a number that is missing." or "These numbers cannot be completed. Look for two alike in a row, column or box.", or begins. Cancel brings back the puzzle that was there, with its time.
 
+- The foot counts the numbers: "0 numbers", "1 number". Numbers, the arrows, Delete and Erase work, and so do the menus and the settings.
+- Ctrl+V reads the clipboard. A text that is no grid leaves the numbers as they are and says why: "The grid has fewer than 81 squares.", "The grid has more than 81 squares.", "Use digits, dots, spaces, tabs or line breaks only." or "The pasted text is too long. Paste only the grid."
+- Without a text: "There is no text to paste." When the clipboard is refused: "The clipboard could not be read. Try again."
+- Start also answers "This grid is already complete." or "This puzzle needs a solving technique that is not available.", and "This could not be saved. Try again." with the numbers kept.
+- Numbers that were typed are not kept when the program closes. The puzzle that waits is.
+
 ## Menus
 
 - Level: the five with their reasoning, Puzzle of the day with the date, Enter your own….

@@ -92,8 +92,11 @@ void key_layout(View *v) {
         e->radius = 6;
         e->button = c;
         e->fill = KEY;
-        im_fixed x = (r.left + r.right) / 2,
-                 y = (r.top + r.bottom - size - (v->hide_counts ? 0 : DIP(14))) / 2;
+        im_fixed x = (r.left + r.right) / 2, y = (r.top + r.bottom - size -
+                                                  (v->hide_counts ? 0
+                                                   : v->entering  ? DIP(3)
+                                                                  : DIP(14))) /
+                                                 2;
         char *number = v->digits_text[i];
         number[0] = '1' + i;
         e = add(v, c, number, centered(&v->fonts.face[SEMIBOLD], number, size, x, y, size), PRIMARY);

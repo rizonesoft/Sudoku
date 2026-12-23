@@ -888,11 +888,11 @@ Type it in, start, and play it like any other.
 1. Write `src/own_view.c` and connect it with `src/flow.c`, `src/main.c`, `tests/capture.c`, `CMakeLists.txt` and `tests/test_window.py`. Done when: the state passes through the program's own commands.
 2. Enter a wrong one. Done when: it is explained and what was typed is there.
 
-- [ ] Enter clues by every way of entry in `src/own_view.c`. Done when: the state Own puzzle passes, mouse, touch, pen, number row and keypad each enter, replace and erase a number, and both of two alike are underlined as the second is typed. Cheaper substitute: entries only.
-- [ ] Paste a grid with Ctrl+V. Done when: the 22 forms of the engine's table fill the grid, each refused text, a clipboard without text and one that is held say why and change nothing, and a real Ctrl+V passes on the hosted runner. Cheaper substitute: typing only.
-- [ ] Start only with exactly one solution. Done when: each other answer of §5 and a failed save show their words and keep what was typed and the old puzzle, and an accepted one is read back from the file with its origin, level and clues. Cheaper substitute: starting all.
-- [ ] Cancel back to the puzzle that was there. Done when: board, steps, square, message, lock, notes mode, file and clock are as they were, from an untouched, a running, a hinted and a solved puzzle. Cheaper substitute: a new one.
-- [ ] Ask before another puzzle takes the place of typed numbers in `src/flow.c`. Done when: a level, the day, an earlier day and New puzzle ask, Cancel gives the numbers back and Start ends the entry. Cheaper substitute: dropping them.
+- [x] Enter clues by every way of entry in `src/own_view.c`. Done when: the state Own puzzle passes, mouse, touch, pen, number row and keypad each enter, replace and erase a number, and both of two alike are underlined as the second is typed. Cheaper substitute: entries only.
+- [x] Paste a grid with Ctrl+V. Done when: the 22 forms of the engine's table fill the grid, each refused text, a clipboard without text and one that is held say why and change nothing, and a real Ctrl+V passes on the hosted runner. Cheaper substitute: typing only.
+- [x] Start only with exactly one solution. Done when: each other answer of §5 and a failed save show their words and keep what was typed and the old puzzle, and an accepted one is read back from the file with its origin, level and clues. Cheaper substitute: starting all.
+- [x] Cancel back to the puzzle that was there. Done when: board, steps, square, message, lock, notes mode, file and clock are as they were, from an untouched, a running, a hinted and a solved puzzle. Cheaper substitute: a new one.
+- [x] Ask before another puzzle takes the place of typed numbers in `src/flow.c`. Done when: a level, the day, an earlier day and New puzzle ask, Cancel gives the numbers back and Start ends the entry. Cheaper substitute: dropping them.
 - [ ] Commit: `window: one's own puzzle`
 
 **Test checkpoint:** `python3 tools/check_native.py "Own puzzle"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.

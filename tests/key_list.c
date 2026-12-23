@@ -12,6 +12,7 @@ typedef enum {
     HELD,
     LOCKED,
     PAUSED,
+    TYPING,
     BAR,
     MENU,
     MORE_MENU,
@@ -22,9 +23,10 @@ typedef enum {
     RESTART,
     PLACES
 } Place;
-static const char *const names[] = {"page",    "button", "held",      "locked",   "paused",
-                                    "alt",     "menu",   "more menu", "calendar", "question",
-                                    "waiting", "failed", "restart"};
+static const char *const names[] = {"page",     "button",  "held",   "locked",    "paused",
+                                    "typing",   "alt",     "menu",   "more menu", "calendar",
+                                    "question", "waiting", "failed", "restart"};
+static_assert(sizeof names / sizeof *names == PLACES);
 static View v, was;
 static Game game, start;
 
@@ -96,6 +98,14 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
     v.day = (Date){2026, 11, 18};
     v.text_scale = at >= QUESTION ? 225 : 100;
     game = start;
+    v.entering = at == TYPING;
+    message_clear(&v);
+    if (at == TYPING) { // some numbers of one's own puzzle, and the chosen square has one
+        memcpy(game.clues, game.board.grid, sizeof game.clues);
+        memset(game.answer, 0, sizeof game.answer);
+        game.head = game.cursor = game.used = game.started = 0;
+        message_say(&v, "Type");
+    }
     game_pause(&game, at == PAUSED, 0);
     layout(&v);
     bool ok = true;
@@ -153,13 +163,16 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
 
 static const char *command(Command c) {
     static char digit[] = "enter 1";
-    static const char *const words[] = {
-        [DIFFICULTY] = "levels",  [PAUSE] = "pause",        [NEW_GAME] = "new",
-        [MORE] = "more",          [TOOL_UNDO] = "undo",     [TOOL_REDO] = "redo",
-        [TOOL_ERASE] = "erase",   [TOOL_NOTES] = "notes",   [TOOL_CHECK] = "check",
-        [TOOL_HINT] = "hint",     [LOCK_CELL] = "place",    [CELL] = "choose",
-        [COLOUR_CELL] = "colour", [PICK_LEVEL] = "pick",    [PICK_DAY] = "pick day",
-        [START_AGAIN] = "again",  [QUESTION_YES] = "start", [QUESTION_CLOSED] = "cancel"};
+    static const char *const words[] = {[DIFFICULTY] = "levels",     [PAUSE] = "pause",
+                                        [NEW_GAME] = "new",          [MORE] = "more",
+                                        [TOOL_UNDO] = "undo",        [TOOL_REDO] = "redo",
+                                        [TOOL_ERASE] = "erase",      [TOOL_NOTES] = "notes",
+                                        [TOOL_CHECK] = "check",      [TOOL_HINT] = "hint",
+                                        [LOCK_CELL] = "place",       [CELL] = "choose",
+                                        [COLOUR_CELL] = "colour",    [PICK_LEVEL] = "pick",
+                                        [PICK_DAY] = "pick day",     [START_AGAIN] = "again",
+                                        [OWN_PASTE] = "paste",       [QUESTION_YES] = "start",
+                                        [QUESTION_CLOSED] = "cancel"};
     if (c >= DIGIT_1 && c <= DIGIT_9) {
         digit[6] = '1' + c - DIGIT_1;
         return digit;
