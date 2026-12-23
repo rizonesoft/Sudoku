@@ -784,7 +784,7 @@ class Pictures(unittest.TestCase):
 
 PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <article class="markdown-body"><h1 data-id="other">A</h1><h2 id="user-content-part">B</h2>
-<title>Good place</title><p><img src="/good.png" alt="words" width="20"> <a href="/">x</a></p>%s</article><a name="old"></a><input name="field">
+<title>Good place</title><p><img src="/good.png" alt="words" width="20"> <a href="/">x</a> <a class="anchor" href="#part"></a></p>%s</article><a name="old"></a><input name="field">
 <template><p id="shape">x</p></template><!-- <p id="note">x</p> --><p id="hidden" style="display:none">x</p>
 <script type="application/json">{"unused": "<h2 id=unused>x</h2>", "a": "<h2 id=\\"search\\">Search</h2>"}</script>
 <h2 id="caf\u00e9">x</h2><p></p><script>document.querySelector('p:empty').outerHTML = '<p id="made">x</p>'</script>"""
@@ -994,7 +994,8 @@ class Live(unittest.TestCase):
                 for t in pictures.THEMES
             ]
             seen = {(url, t) for url in urls for t in pictures.THEMES}
-            return [*answers[0]], [*answers[1]], set(), both, seen - unseen
+            shown = both if urls[0].endswith("README.md") else []
+            return [*answers[0]], [*answers[1]], set(), shown, seen - unseen
 
         with (
             mock.patch.object(readme, "look_at_pages", look),

@@ -20,6 +20,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urldefrag
 from xml.etree import ElementTree
@@ -270,7 +271,8 @@ LOOK = """article => {
         if (level > last + 1) faults.push('a heading skips a step: ' + h.textContent);
         last = level;
     }
-    return {faults, links: [...article.querySelectorAll('a[href]')].map(e => e.href).filter(u => u.startsWith('http')),
+    // GitHub gives each heading a link to itself, of the class "anchor", which nobody here wrote.
+    return {faults, links: [...article.querySelectorAll('a[href]:not(.anchor)')].map(e => e.href).filter(u => u.startsWith('http')),
         pictures: [...article.querySelectorAll('img')].map(e => ({src: e.currentSrc, alt: e.alt}))};
 }"""
 
@@ -341,17 +343,29 @@ def live(commit=None):
     """Each page at this very commit: a push in between changes nothing, and one that is not there answers 404."""
     commit = commit or gitted("rev-parse", "HEAD")
     pages = {f"{HERE}/blob/{commit}/{p}": p for p in PAGES}
-    faults, unknown, links, pictures, seen = look_at_pages(list(pages))
+    faults, unknown, links, pictures, seen = [], [], set(), [], set()
+    with ThreadPoolExecutor(3) as pool:  # a browser for each page
+        for got in pool.map(look_at_pages, [[url] for url in pages]):
+            faults, unknown = faults + got[0], unknown + got[1]
+            links, pictures, seen = links | got[2], pictures + got[3], seen | got[4]
     for url, page in pages.items():
         faults += missing_scenes(
             url, file_at(commit, page).decode("utf-8"), pictures, seen
         )
-    looked = [look_at_link(url) for url in sorted(links)]
-    looked += [look_at_picture(shown, commit) for shown in pictures]
+    with ThreadPoolExecutor(
+        6
+    ) as pool:  # each address once, however many parts or pages name it
+        views = {(p["src"], p["alt"], p["scheme"]): p for p in pictures}.values()
+        looked = [
+            *pool.map(look_at_link, sorted({urldefrag(url)[0] for url in links})),
+            *pool.map(lambda shown: look_at_picture(shown, commit), views),
+        ]
     faults += [fault for fault, _ in looked if fault]
     unknown += [unsure for _, unsure in looked if unsure]
-    missing, unsure = look_at_parts(sorted(u for u in links if urldefrag(u)[1]))
-    faults, unknown = faults + missing, unknown + unsure
+    parts = sorted(u for u in links if urldefrag(u)[1])
+    with ThreadPoolExecutor(3) as pool:
+        for missing, unsure in pool.map(look_at_parts, (parts[n::3] for n in range(3))):
+            faults, unknown = faults + missing, unknown + unsure
     print(
         "\n".join(faults + unknown)
         or f"{len(PAGES)} pages, {len(links)} links and {len(pictures)} views of pictures at {commit[:7]}"
