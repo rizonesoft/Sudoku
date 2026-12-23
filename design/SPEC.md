@@ -144,7 +144,9 @@ The grid is empty, all squares take clues, tools are off and the clock stands at
 - A question that throws something away begins with the focus on Cancel, and the orange button stays Start.
 - A start again that cannot be saved: the question stays with "This could not be saved. Try again."
 - When no puzzle is ready the same dialog goes on with "Making a Hard puzzle…" or "Making the puzzle of the day…", a bar in which a part moves and Cancel, which keeps the old puzzle. "This puzzle could not be made. Try again.", "This could not be saved. Try again." and "Windows gave no date for this puzzle. Try again." come with Try again and Cancel. The old puzzle goes only when the new one is saved.
-- Statistics: best and average of each level, then solved, solved without a hint and days in a row. Reset… asks first. "Not yet" stands where there is nothing. Filling in all notes is not a hint.
+- Statistics: best and average of each level, then solved, solved without a hint and days in a row. Times are cut to whole seconds, as on the clock. "Not yet" stands where there is nothing. Filling in all notes is not a hint.
+- Reset… asks "Reset statistics?" with "This clears all times and counts, also the days in a row.", Reset and Cancel. Enter is Cancel, and a second click on the place of Reset… right after the first does nothing. A save that fails keeps every number and says "This could not be saved. Try again.".
+- Statistics and How to play stop the clock while they are open and change nothing behind them. A dialog that is higher than the window keeps its title and buttons, and its text scrolls between them with a thin bar at the right. A value that has too little room stands under its name.
 - Settings: theme, Mark clashes, Check as I go, Highlight the same digit, Highlight row, column and box, Count digits left, Show the timer. Each acts at once.
 
 ## Keyboard, touch and screen reader

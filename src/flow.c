@@ -1,4 +1,5 @@
 #include "flow.h"
+#include "reading.h"
 
 /* The clock looks at least once a second while it runs. A longer silence was the computer asleep. */
 enum { ASLEEP = 10000 };
@@ -129,7 +130,34 @@ static bool want(Flow *f, Origin origin, int level, Date day) {
                           .yes = "Start"});
     return origin == OWN_PUZZLE ? enter(f) : go(f);
 }
+static bool statistics(Flow *f) {
+    Date day;
+    bool known = f->view->menus.today && f->view->menus.today(&day);
+    reading_statistics(&f->reading, &f->file->current, known ? &day : NULL);
+    return show(f, FLOW_READING,
+                (Ask){.title = "Statistics", .reading = &f->reading, .yes = "Reset…", .no = "Close"});
+}
+static bool help(Flow *f) {
+    reading_help(&f->reading);
+    return show(f, FLOW_READING, (Ask){.title = "How to play", .reading = &f->reading, .no = "Close"});
+}
 static bool confirmed(Flow *f) {
+    if (f->step == FLOW_READING)
+        return show(f, FLOW_RESET,
+                    (Ask){.title = "Reset statistics?",
+                          .text = "This clears all times and counts, also the days in a row.",
+                          .yes = "Reset",
+                          .careful = true});
+    if (f->step == FLOW_RESET) {
+        if (!saved(save_reset(f->file))) {
+            question_warn(f->view, "This could not be saved. Try again.");
+            return true;
+        }
+        flow_identity(f);
+        if (f->view->result)
+            message_result(f->view); // it can no longer say which time was the best
+        return statistics(f);
+    }
     if (f->step == FLOW_AGAIN) {
         if (saved(save_restart(f->file)))
             begin(f);
@@ -175,6 +203,10 @@ bool flow_command(Flow *f, Command c) {
         return want(f, OWN_PUZZLE, 0, (Date){0});
     case NEW_GAME:
         return want(f, GENERATED, s->origin == GENERATED ? s->level : EASY, (Date){0});
+    case PICK_STATISTICS:
+        return statistics(f);
+    case PICK_HELP:
+        return help(f);
     case START_AGAIN:
         return show(f, FLOW_AGAIN,
                     (Ask){.title = "Start this puzzle again?",
@@ -185,6 +217,8 @@ bool flow_command(Flow *f, Command c) {
     case QUESTION_CLOSED:
         if (f->step == FLOW_MAKING)
             maker_forget(&f->maker);
+        if (f->step == FLOW_RESET)
+            return statistics(f);
         leave(f, f->running);
         return true;
     case PAUSE:
@@ -196,6 +230,8 @@ bool flow_command(Flow *f, Command c) {
         return true;
     case OWN_CANCEL:
         own_close(&f->own, v, &f->file->current.game, f->now(), true);
+        if (v->result)
+            message_result(v); // the best time can be gone since
         return true;
     default:
         if (v->entering)

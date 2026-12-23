@@ -23,8 +23,8 @@ static int asks(void) {
             Command had = view.focus;
             clock_ms += 2500;
             CHECK(send(routes[way]) && question_shown(&view) && flow.step == FLOW_ASKED);
-            CHECK(im_equal(view.question.title, "Start a new puzzle?"));
-            CHECK(im_equal(view.question.text, "This replaces your current puzzle and its time."));
+            CHECK(im_equal(view.question.ask.title, "Start a new puzzle?"));
+            CHECK(im_equal(view.question.ask.text, "This replaces your current puzzle and its time."));
             CHECK(!view.game->started && view.game->elapsed == 2500);
             clock_ms += 60000; // the clock stands still behind the question
             CHECK(key('5') && key('P'));
@@ -39,6 +39,132 @@ static int asks(void) {
             game_tick(view.game, clock_ms);
             CHECK(view.game->elapsed == 3500);
         }
+    return 0;
+}
+static bool statistics_shown(void) {
+    return question_shown(&view) && flow.step == FLOW_READING &&
+           im_equal(view.question.ask.title, "Statistics") && view.question.dialog.focus == IM_DIALOG_CLOSE;
+}
+static bool numbers(void) {
+    return !memcmp(file.current.stats, (Statistics[LEVELS]){[HARD] = {2, 1, 60000, 200000}},
+                   sizeof file.current.stats) &&
+           file.current.streak.count == 3;
+}
+/* A tap or a click that begins and ends on a button of the dialog. */
+static bool tap(im_dialog_button which) {
+    im_rect r = view.question.dialog.layout.buttons[which];
+    im_event e = {.kind = IM_POINTER_DOWN,
+                  .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
+                  .x = (r.left + r.right) / (2 * IM_ONE),
+                  .y = (r.top + r.bottom) / (2 * IM_ONE) + TITLE_HEIGHT};
+    Command c;
+    window_event(&view, &e, &c);
+    if (c)
+        return false;
+    e.kind = IM_POINTER_UP;
+    window_event(&view, &e, &c);
+    return !c || send(c);
+}
+static bool drawn(void) {
+    static uint32_t frame[450 * 800];
+    im_appearance system;
+    Style style;
+    im_appearance_defaults(&system);
+    appearance(&style, &system, USE_DARK);
+    im_surface s = {.pixels = frame, .stride = 450, .width = 450, .height = view.height, .scale = IM_ONE};
+    return render(&view, &s, &style, true, false);
+}
+/* The two dialogs that are read leave everything as it was and count no time. Reset asks first. */
+static int reads(void) {
+    static const Command opens[] = {PICK_STATISTICS, PICK_HELP};
+    allow(0);
+    for (int way = 0; way < 2; way++)
+        for (int entry = 0; entry < 2; entry++) {
+            CHECK(fresh() && begin(HINTED));
+            hint_start(view.game, &view.hint, CHAIN_BUDGET);
+            message_hint(&view, hint_next(view.game, &view.hint));
+            view.lock = 3;
+            view.notes = true;
+            if (entry)
+                CHECK(send(PICK_OWN) && key(9) && key(13) && view.entering && key('5'));
+            Hint hint = view.hint;
+            char said[sizeof view.said];
+            memcpy(said, view.said, sizeof said);
+            clock_ms += 500;
+            CHECK(send(opens[way]) && question_shown(&view) && flow.step == FLOW_READING);
+            CHECK(im_equal(view.question.ask.title, way ? "How to play" : "Statistics"));
+            CHECK(!view.game->started && !view.game->paused);
+            before = *view.game;
+            before.started = !entry;
+            clock_ms += 3600000;
+            CHECK(flow_tick(&flow) && key('5') && key('N') && key('P') && key(9) && key(9));
+            CHECK(key(way ? 27 : 13) && !question_shown(&view) && flow.step == FLOW_REST);
+            CHECK(same_game() && !memcmp(&hint, &view.hint, sizeof hint) && view.entering == entry);
+            CHECK(!memcmp(said, view.said, sizeof said) && view.notes == !entry &&
+                  view.lock == (entry ? 0 : 3));
+            uint64_t elapsed = view.game->elapsed;
+            clock_ms += 1000;
+            game_tick(view.game, clock_ms);
+            CHECK(view.game->elapsed - elapsed == (entry ? 0 : 1000));
+        }
+    CHECK(fresh() && send(PAUSE) && key('5') && !question_shown(&view) &&
+          send(RESUME)); // nothing opens there
+    for (int entry = 0; entry < 2; entry++) {
+        CHECK(fresh());
+        file.current.stats[HARD] = (Statistics){2, 1, 60000, 200000};
+        file.current.streak = (Streak){ordinal(date), 3};
+        Game *g = view.game;
+        begin(ENTRY);
+        for (int i = 0; i < 81; i++)
+            if (!g->clues[i]) {
+                g->board.selected = i;
+                game_edit(g, PLACE, g->answer[i], clock_ms);
+            }
+        file.current.credited = 1;
+        flow_identity(&flow);
+        message_result(&view);
+        CHECK(view.result && !im_equal(view.said, " "));
+        if (entry)
+            CHECK(send(PICK_OWN) && view.entering);
+        CHECK(send(PICK_STATISTICS) && statistics_shown() && drawn());
+        static SaveFile old;
+        memcpy(&old, &file, sizeof old);
+        CHECK(tap(IM_DIALOG_PRIMARY) && flow.step == FLOW_RESET && numbers() && drawn());
+        CHECK(view.question.dialog.focus == IM_DIALOG_CLOSE && im_equal(view.question.ask.yes, "Reset"));
+        // The second click of a double click, and an answer that began before the question.
+        view.now_ms += 499;
+        CHECK(tap(IM_DIALOG_PRIMARY) && flow.step == FLOW_RESET && numbers());
+        CHECK(tap(IM_DIALOG_CLOSE) && statistics_shown() && drawn() && tap(IM_DIALOG_PRIMARY) && drawn());
+        CHECK(flow.step == FLOW_RESET && key(13) && statistics_shown() && drawn() &&
+              numbers()); // Enter is no
+        Command c;
+        window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 9}, &c);
+        window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 13}, &c);
+        CHECK(c == QUESTION_YES && send(c) && flow.step == FLOW_RESET);
+        window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 13, .key_repeat = true}, &c);
+        CHECK(!c && flow.step == FLOW_RESET && key(27) && statistics_shown() && numbers());
+        // A save that fails keeps every number, and the sentence goes with the question.
+        CHECK(key(9) && key(13) && flow.step == FLOW_RESET && drawn());
+        result = SAVE_RETRY;
+        view.now_ms += 500;
+        CHECK(tap(IM_DIALOG_PRIMARY) && flow.step == FLOW_RESET && numbers());
+        CHECK(im_equal(view.question.ask.warning, "This could not be saved. Try again."));
+        CHECK(key(27) && statistics_shown() && numbers() && !memcmp(&old, &file, sizeof old));
+        CHECK(key(9) && key(13) && flow.step == FLOW_RESET && !view.question.ask.warning);
+        CHECK(key(9) && key(' ') &&
+              im_equal(view.question.ask.warning, "This could not be saved. Try again."));
+        result = SAVE_WRITTEN;
+        CHECK(key(' ') && statistics_shown() && im_equal(flow.reading.lines[HARD + 1].value, "Not yet"));
+        CHECK(im_equal(flow.reading.lines[LEVELS + 1].value, "0") && !file.current.streak.count);
+        store_reset_stats(&old.current); // and nothing else is another
+        CHECK(!memcmp(&old, &file, sizeof old) && key(27) && !question_shown(&view));
+        if (entry)
+            CHECK(view.entering && send(OWN_CANCEL));
+        CHECK(view.result && im_equal(view.said, " ") && im_equal(view.strong, "Solved in 00:00."));
+    }
+    view.menus.today = NULL;
+    CHECK(send(PICK_STATISTICS) && key(27));
+    view.menus.today = today;
     return 0;
 }
 /* An untouched puzzle and a solved one go at once, to the level or day that was asked for. */
@@ -87,7 +213,7 @@ static int by_day(void) {
     date = (Date){2026, 12, 18}; // midnight goes by
     allow(0);
     CHECK(key(9) && key(13) && flow.step == FLOW_MAKING &&
-          im_equal(view.question.text, "Making the puzzle of the day…"));
+          im_equal(view.question.ask.text, "Making the puzzle of the day…"));
     CHECK(until(is_held));
     date = (Date){2026, 12, 19}; // and once more while it is made
     allow(-1);
@@ -104,7 +230,7 @@ static int by_day(void) {
         date = (Date){2026, 12, i ? 16 : 17};
         int made = days;
         CHECK(key(9) && key(13) && flow.step == FLOW_NO_DATE && days == made);
-        CHECK(im_equal(view.question.warning, "Windows gave no date for this puzzle. Try again."));
+        CHECK(im_equal(view.question.ask.warning, "Windows gave no date for this puzzle. Try again."));
         CHECK(key(13) && flow.step == FLOW_NO_DATE);
         if (i) {
             CHECK(key(27) && same_game() && !replaced);
@@ -126,7 +252,8 @@ static int waits(void) {
         view.picked_level = level;
         view.focus = NEW_GAME;
         CHECK(send(PICK_LEVEL) && key(9) && key(13) && flow.step == FLOW_MAKING);
-        CHECK(im_equal(view.question.text, texts[level]) && view.question.moving && !view.question.yes);
+        CHECK(im_equal(view.question.ask.text, texts[level]) && view.question.ask.moving &&
+              !view.question.ask.yes);
         before = *view.game;
         CHECK(key('5') && key('P') && flow_tick(&flow) && flow.step == FLOW_MAKING && same_game());
         before.started = 1;
@@ -185,7 +312,7 @@ static int waits(void) {
     im_mutex_unlock(&gate);
     allow(-1);
     CHECK(until(is_shown) && flow.step == FLOW_UNMADE && same_game() && !replaced);
-    CHECK(im_equal(view.question.warning, "This puzzle could not be made. Try again."));
+    CHECK(im_equal(view.question.ask.warning, "This puzzle could not be made. Try again."));
     im_mutex_lock(&gate);
     exhausted = 0;
     im_mutex_unlock(&gate);
@@ -205,7 +332,7 @@ static int unsaved(void) {
         before = *view.game;
         result = bad[i];
         CHECK(key(9) && key(13) && flow.step == FLOW_UNSAVED && same_game());
-        CHECK(im_equal(view.question.warning, "This could not be saved. Try again."));
+        CHECK(im_equal(view.question.ask.warning, "This could not be saved. Try again."));
         Daily made = flow.made;
         CHECK(key(13) && flow.step == FLOW_UNSAVED && same_game());
         if (i) {
@@ -234,10 +361,10 @@ static int unsaved(void) {
     }
     // Starting again asks always, and says when it was not saved.
     CHECK(fresh() && begin(ENTRY) && send(START_AGAIN) && flow.step == FLOW_AGAIN);
-    CHECK(im_equal(view.question.title, "Start this puzzle again?"));
+    CHECK(im_equal(view.question.ask.title, "Start this puzzle again?"));
     before = *view.game;
     result = SAVE_RETRY;
-    CHECK(key(9) && key(13) && question_shown(&view) && view.question.warning && same_game());
+    CHECK(key(9) && key(13) && question_shown(&view) && view.question.ask.warning && same_game());
     result = SAVE_WRITTEN;
     CHECK(key(13) && !question_shown(&view) && !view.game->used && !view.game->elapsed && !replaced);
     return 0;
@@ -504,7 +631,7 @@ static int pauses(void) {
 }
 
 int im_main(void) {
-    static int (*const parts[])(void) = {asks, at_once, by_day, waits, unsaved, stocks, pauses, hides};
+    static int (*const parts[])(void) = {reads, asks, at_once, by_day, waits, unsaved, stocks, pauses, hides};
     if (!view_init(&view, &file.current.game))
         return 1;
     flow = (Flow){.view = &view, .file = &file, .now = now, .maker = {.fill = fill, .day = day}};

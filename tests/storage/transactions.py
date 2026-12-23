@@ -340,6 +340,66 @@ class Transactions(unittest.TestCase):
         opened = self.call("open")[0]
         self.assertEqual((opened[0], opened[6:10]), (RESTORED, [3, 0, 0, 3]))
 
+    def test_reset(self):
+        self.finish(self.start("play"))
+        original = self.path.read_bytes()
+        for fault in (3, 4, 5, 6, 9):  # flush, close, replace, cleanup, a full disk
+            self.path.write_bytes(original)
+            p = self.start("reset", 1, fault)
+            self.read(p)
+            failed = self.read(p)
+            self.assertEqual((failed[0], failed[3]), (RETRY, 0), fault)
+            counted = self.path.read_bytes()
+            self.assertNotEqual(counted, original)
+            self.assertEqual(self.finish(p)[0][:4], [WRITTEN, 0, 1, 0])
+            self.assertEqual(
+                self.call("cleared")[1][7:9], [1, 1]
+            )  # hint and history stay
+        for stage in (1, 2, 3, 4):  # the program ends inside the save
+            self.path.write_bytes(original)
+            p = self.start("reset-crash", 1, stage)
+            self.read(p)
+            self.assertEqual(self.read(p)[17], stage)
+            self.stop(p)
+            p = self.start("cleared")
+            self.read(p)
+            p.stdin.close()
+            self.assertEqual(p.wait(timeout=15), 0 if stage == 4 else 40)
+        # The file is another one when Reset is pressed.
+        self.path.write_bytes(original)
+        p = self.start("reset-over")
+        self.read(p), self.read(p)
+        counted = self.path.read_bytes()
+        self.finish(p)
+        newer = bytearray(counted)
+        newer[4] = 2
+        damaged = bytearray(counted)
+        damaged[40] ^= 1
+        for other, result in (
+            (bytes(newer), FUTURE),
+            (bytes(damaged), QUARANTINED),
+            (counted[:100], QUARANTINED),
+            (original, WRITTEN),
+            (None, WRITTEN),
+        ):
+            self.path.write_bytes(original)
+            p = self.start("reset-over")
+            self.read(p), self.read(p)
+            backups = set(self.path.parent.glob("*.damaged*"))
+            if other is None:
+                self.path.unlink()
+            else:
+                self.path.write_bytes(other)
+            self.assertEqual(self.finish(p)[0][0], result)
+            if result == FUTURE:
+                self.assertEqual(self.path.read_bytes(), other)
+                continue
+            self.call("cleared")
+            new = set(self.path.parent.glob("*.damaged*")) - backups
+            self.assertEqual(
+                [f.read_bytes() for f in new], [other] if result == QUARANTINED else []
+            )
+
     def test_replace(self):
         self.finish(self.start("play"))
         # With what a newer Sudoku has put behind it, which stays through each of these.

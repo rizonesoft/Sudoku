@@ -35,21 +35,38 @@ typedef struct Calendar {
     im_pointer_device device;
     im_rect box;
 } Calendar;
-/* What a question says. Without `yes` it has only Cancel. A moving bar tells that something is made. */
+/* One line that a dialog tells: a name with its value at the right, or a paragraph that can begin with strong
+   words. `above` is the space over it in DIPs, with a rule across its middle when there is one. */
+typedef struct {
+    const char *strong, *text, *value;
+    int above;
+    bool rule;
+    im_fixed top, height; /* where question.c put it */
+} ReadLine;
+typedef struct {
+    ReadLine lines[12];
+    int count, used, below;
+    const char *whole; /* the paragraphs with strong words as one text, without those words */
+    char values[LEVELS + 3][56];
+} Reading;
+/* What a question says. Without `yes` it has one button. A moving bar tells that something is made. */
 typedef struct {
     const char *title, *text, *warning, *yes;
+    const char *no;   /* "Cancel" when it is left out */
+    Reading *reading; /* told under the title, and it scrolls when it is long */
     bool moving;
+    bool careful; /* nothing brings back what `yes` takes away: Enter means no */
 } Ask;
 typedef struct Question {
     im_dialog_window window;
     im_content_dialog dialog;
-    const char *title, *text, *warning, *yes;
+    Ask ask;
     im_rect texts[3]; /* the title, the text and the warning, in the dialog before it is scrolled */
     uint32_t since;   /* when it opened */
-    bool open, answered, moving, arranged, keyboard;
+    bool open, answered, arranged, keyboard;
     bool touched; /* a press began on it */
 } Question;
-enum { QUESTION_NODES = 10 };
+enum { QUESTION_NODES = 32 };
 Date civil(uint32_t ordinal_day);
 Date calendar_day(const Calendar *c, int square);
 void calendar_name(Date d, char out[32]);

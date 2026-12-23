@@ -30,6 +30,8 @@ SaveResult save_publish(SaveFile *file);
 SaveResult save_restart(SaveFile *file);
 /* Put a puzzle that was just made in the place of this one, or leave everything as it is. */
 SaveResult save_replace(SaveFile *file, Origin origin, const Daily *made);
+/* Clear the times, the counts and the days in a row, here and in the file, or leave them all. */
+SaveResult save_reset(SaveFile *file);
 bool save_take_notice(SaveFile *file);
 
 /* Mutating actions save immediately. The caller reads dirty/error and retries on failure. */

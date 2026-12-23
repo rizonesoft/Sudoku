@@ -630,7 +630,8 @@ static bool another(im_window *win, int way) {
            !view.said[0] && bring_back();
 }
 /* A whole puzzle by hints: where, why, the change, and its undo and redo. */
-static bool hinted(im_window *win, int way) {
+static bool told(im_window *win, im_canvas *canvas, int way, Command c);
+static bool hinted(im_window *win, im_canvas *canvas, int way) {
     if (!flow.maker.started) // from the first frame on, before anything is asked for
         return false;
     static const char puzzle[] =
@@ -699,8 +700,7 @@ static bool hinted(im_window *win, int way) {
     }
     // The end, by a hint. Its commands reach the program.
     return placed && removed && view.result && file.current.credited && said(win, view.said, 0) &&
-           act(win, way, SAY_STATISTICS) && view.feedback == PICK_STATISTICS && view.result &&
-           g->board.solved && another(win, way);
+           told(win, canvas, way, SAY_STATISTICS) && view.result && g->board.solved && another(win, way);
 }
 /* What another program does that has the saved game open. */
 static im_file_lock *hold(void) {
@@ -1051,7 +1051,7 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
     native_paint(win, canvas);
     im_thread_sleep_ms(20);
     native_paint(win, canvas);
-    shown = shown && view.question.moving && next_frame(&view) && next_frame(&view) <= 100;
+    shown = shown && view.question.ask.moving && next_frame(&view) && next_frame(&view) <= 100;
     // It is made now, and no frame has shown it: a digit is nobody's, and Cancel is not too late.
     slow = false;
     between = canvas;
@@ -1090,7 +1090,7 @@ static bool own_puzzles(im_window *win, im_canvas *canvas, int way) {
             return false;
         native_paint(win, canvas);
         Game *g = view.game;
-        if (!view.entering || g == saved)
+        if (!view.entering || g == saved || !told(win, canvas, way, start ? PICK_HELP : PICK_STATISTICS))
             return false;
         if (view.height != 752)
             return false;
@@ -1123,6 +1123,111 @@ static bool own_puzzles(im_window *win, im_canvas *canvas, int way) {
             return false;
     }
     return !failed;
+}
+/* Open one of the two dialogs that are read, try the page behind it, and close it. */
+static bool told(im_window *win, im_canvas *canvas, int way, Command c) {
+    static Game before;
+    Game *g = view.game;
+    bool help = c == PICK_HELP, entering = view.entering, result = view.result, running = g->started;
+    int hint = view.hint_cell;
+    if (c == SAY_STATISTICS ? !act(win, way, c) : !pick(win, way, MORE, (int)c, 0, false))
+        return false;
+    native_paint(win, canvas);
+    if (failed || flow.step != FLOW_READING || !question_shown(&view) || g->started ||
+        !im_equal(view.question.ask.title, help ? "How to play" : "Statistics"))
+        return false;
+    before = *g;
+    im_thread_sleep_ms(30);
+    Command focus = view.focus;
+    for (int i = 0; i < 3; i++)
+        if (!press(win, (im_pointer_kind)i, view.keys[0].box, view.scale))
+            return false;
+    if (!type(win, '5') || !type(win, 'N') || !type(win, 'P') || !type(win, 9) || !type(win, 9) ||
+        !type(win, 40) || !type(win, 34) || !question_shown(&view) || view.focus != focus ||
+        memcmp(&before, g, sizeof before))
+        return false;
+    native_paint(win, canvas);
+    if (!reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || g->started != running)
+        return false;
+    return g->elapsed == before.elapsed && same(&before.board, &g->board) && view.entering == entering &&
+           view.result == result && view.hint_cell == hint && !failed;
+}
+static bool step_to(im_window *win, im_canvas *canvas, int way, FlowStep step) {
+    if (way == 3 && !type(win, 9))
+        return false;
+    native_paint(win, canvas);
+    return (way == 3 ? type(win, step == FLOW_RESET ? 32 : 13) : reply(win, way, IM_DIALOG_PRIMARY)) &&
+           flow.step == step;
+}
+/* Reset asks, a stale or a refused answer keeps every number, and then they are gone from the file too. */
+static bool cleared(im_window *win, im_canvas *canvas, int way) {
+    Save *s = &file.current;
+    s->stats[MASTER] = (Statistics){2, 1, 60000, 200000};
+    s->streak = (Streak){ordinal((Date){2026, 12, 17}), 3};
+    if (save_publish(&file) != SAVE_WRITTEN || !told(win, canvas, way, PICK_STATISTICS) ||
+        !pick(win, way, MORE, PICK_STATISTICS, 0, false) || !step_to(win, canvas, way, FLOW_RESET))
+        return false;
+    native_paint(win, canvas);
+    if (way < 3 && (!reply(win, way, IM_DIALOG_PRIMARY) || flow.step != FLOW_RESET))
+        return false; // the second of two quick clicks
+    if (!reply(win, way, IM_DIALOG_CLOSE) || flow.step != FLOW_READING || s->stats[MASTER].solved != 2)
+        return false;
+    if (!step_to(win, canvas, way, FLOW_RESET))
+        return false;
+    native_paint(win, canvas);
+    im_thread_sleep_ms(520);
+    if (way == 0) {
+        im_file_lock *lock = hold();
+        bool kept = lock && step_to(win, canvas, way, FLOW_RESET) && view.question.ask.warning &&
+                    s->stats[MASTER].solved == 2 && s->streak.count == 3;
+        im_file_lock_release(lock);
+        if (!kept)
+            return false;
+    }
+    if (!step_to(win, canvas, way, FLOW_READING) ||
+        !im_equal(flow.reading.lines[MASTER + 1].value, "Not yet"))
+        return false;
+    native_paint(win, canvas);
+    static const Statistics none[LEVELS];
+    return !failed && on_disk() && !memcmp(restored.current.stats, none, sizeof none) &&
+           !restored.current.streak.count && reply(win, way, IM_DIALOG_CLOSE) && !question_shown(&view);
+}
+/* What How to play promises, tried after it is closed. */
+static bool promised(im_window *win, im_canvas *canvas, int way) {
+    Game *g = view.game;
+    Position *p = &g->board;
+    if (!told(win, canvas, way, PICK_HELP))
+        return false;
+    int a = 0, b;
+    while (p->grid[a] || p->notes[a])
+        a++;
+    b = a + 1;
+    while (p->grid[b])
+        b++;
+    unsigned cursor = g->cursor;
+    Position start = *p;
+    int digit = g->answer[a], other = digit % 9 + 1;
+    if (!choose(win, way, a) || !type(win, 'N') || !view.notes || !type(win, '0' + other) ||
+        p->notes[a] != (1u << other) || p->grid[a] || !chord(win, 'Z', IM_MOD_CTRL) || p->notes[a] ||
+        !type(win, 'N') || view.notes)
+        return false;
+    if (!type(win, 'H') || view.hint_cell < 0 || view.hint.stage != HINT_WHERE || !act(win, way, SAY_NEXT) ||
+        view.hint.stage != HINT_WHY || !act(win, way, SAY_NEXT) ||
+        (view.hint.stage != HINT_PLACE && view.hint.stage != HINT_REMOVE) || !act(win, way, SAY_CLOSE))
+        return false;
+    int clue = 0;
+    while (!g->clues[clue])
+        clue++;
+    Command lock = DIGIT_1 + digit - 1; // by two taps of the pen: a mouse's double click comes from Windows
+    if (!choose(win, way, clue) || !act(win, 2, lock) || !act(win, 2, lock) || view.lock != digit ||
+        !tap_cell(win, a) || p->grid[a] != digit || !tap_cell(win, b) || p->grid[b] != digit)
+        return false;
+    while (g->cursor > cursor)
+        if (!chord(win, 'Z', IM_MOD_CTRL))
+            return false;
+    if (!type(win, 27) || view.lock)
+        return false;
+    return !memcmp(p->grid, start.grid, 81) && !memcmp(p->notes, start.notes, sizeof start.notes);
 }
 /* The button or P hides the grid and stops the clock; Resume, P or Escape gives back what was there. */
 static bool paused(im_window *win, im_canvas *canvas, int way) {
@@ -1285,8 +1390,10 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
         return false;
     view.lock = 0;
     view.notes = false;
-    static const Command others[] = {PICK_OWN, PICK_STATISTICS, PICK_HELP, PICK_SETTINGS};
-    for (int i = 0; i < 4; i++) {
+    if (!cleared(win, canvas, way) || !promised(win, canvas, way))
+        return false;
+    static const Command others[] = {PICK_OWN, PICK_SETTINGS};
+    for (int i = 0; i < 2; i++) {
         if (!pick(win, way, i ? MORE : DIFFICULTY, others[i], 0, false) || view.feedback != others[i])
             return false;
         native_paint(win, canvas);
@@ -1343,7 +1450,7 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
     }
     im_file_lock *lock = hold();
     bool kept = lock && reply(win, way, IM_DIALOG_PRIMARY) && question_shown(&view) &&
-                view.question.warning && same(&before, p) && g->cursor == cursor && !g->started;
+                view.question.ask.warning && same(&before, p) && g->cursor == cursor && !g->started;
     im_file_lock_release(lock);
     if (!kept || !on_disk())
         return false;
@@ -1600,7 +1707,8 @@ static void observe(im_window *win, im_canvas *canvas) {
     if (step == 11) { // one device at a time, and then the rest
         static int turn;
         native_paint(win, canvas);
-        im_print((turn < 4 ? hinted(win, turn) : messages(win)) ? "messages ok\n" : "messages failed\n");
+        im_print((turn < 4 ? hinted(win, canvas, turn) : messages(win)) ? "messages ok\n"
+                                                                        : "messages failed\n");
         turn++;
         sample = -1;
         win->active = active;
@@ -1639,7 +1747,7 @@ static void observe(im_window *win, im_canvas *canvas) {
         slow_until = 0;
         bool ok = empty_stock() && pick(win, 3, DIFFICULTY, PICK_LEVEL, MASTER, false);
         native_paint(win, canvas);
-        ok = ok && (!question_shown(&view) || view.question.moving || reply(win, 3, IM_DIALOG_PRIMARY));
+        ok = ok && (!question_shown(&view) || view.question.ask.moving || reply(win, 3, IM_DIALOG_PRIMARY));
         if (step == 22) {
             fails = true;
             slow_until = now() + 700;

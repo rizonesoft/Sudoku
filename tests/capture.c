@@ -1,4 +1,4 @@
-#include "own_view.h"
+#include "flow.h"
 #include <impossible/text.h>
 #include "capture_output.h"
 #include <png.h>
@@ -7,6 +7,9 @@ static Game game;
 static View view;
 static uint32_t pixels[450 * 800];
 static const char *scene;
+static SaveFile file;
+static uint64_t still(void) { return 0; }
+static Flow flow = {.view = &view, .file = &file, .now = still};
 
 /* The day of the design's page. */
 static bool design_day(Date *day) {
@@ -108,6 +111,15 @@ static bool prepare(void) {
         return question_show(&view, &(Ask){.title = "Start a new puzzle?",
                                            .text = "This replaces your current puzzle and its time.",
                                            .yes = "Start"});
+    bool numbers = im_equal(scene, "statistics");
+    if (numbers || im_equal(scene, "how-to-play")) {
+        file.current.stats[0] = (Statistics){40, 30, 252000, 40 * 402000};
+        file.current.stats[1] = (Statistics){30, 20, 535000, 30 * 750000};
+        file.current.stats[2] = (Statistics){17, 11, 1147000, 17 * 1488000};
+        Date day;
+        file.current.streak = (Streak){design_day(&day) ? ordinal(day) : 0, 5};
+        return flow_command(&flow, numbers ? PICK_STATISTICS : PICK_HELP);
+    }
     bool more = im_equal(scene, "more-menu");
     return (!more && !im_equal(scene, "difficulty-menu")) ||
            menu_open(&view, more ? MORE : DIFFICULTY, false, false);
@@ -318,7 +330,7 @@ static void item(im_text *json, const Style *style, const Element *e) {
             im_add_number(json, size % 1000, 3);
         } else
             im_add_number(json, e->size, 1);
-        im_add(json, e->face == SEMIBOLD ? ",600]" : ",400]");
+        im_add(json, e->face == BOLD ? ",700]" : e->face == SEMIBOLD ? ",600]" : ",400]");
     }
     im_add(json, ",\"ink\":");
     colour(json, style, e->ink);
@@ -433,10 +445,10 @@ static bool capture(const char *folder, bool dark, const im_canvas *host) {
 typedef struct {
     const char *folder;
     bool dark, attempted, written;
-} Proof;
+} Shot;
 
 static void paint(im_window *win, im_canvas *canvas) {
-    Proof *proof = win->user;
+    Shot *proof = win->user;
     if (!proof->attempted) {
         proof->attempted = true;
         proof->written = capture(proof->folder, proof->dark, canvas);
@@ -465,7 +477,7 @@ static int monitor_capture(const char *folder, bool dark, const char *pos) {
     im_window_placement placement = {.width = 320, .height = 240, .state = IM_WINDOW_NORMAL};
     if (!coordinate(&pos, &placement.left) || *pos++ != ',' || !coordinate(&pos, &placement.top) || *pos)
         return 2;
-    Proof proof = {.folder = folder, .dark = dark};
+    Shot proof = {.folder = folder, .dark = dark};
     im_window win = {.title = L"Sudoku capture", .width = 240, .height = 160, .paint = paint, .user = &proof};
     return im_window_set_placement(&win, &placement) && im_window_run(&win, true) && proof.written ? 0 : 1;
 }
@@ -496,7 +508,8 @@ int im_main(void) {
         (im_equal(state, "playing") || im_equal(state, "clash") || im_equal(state, "colours-and-lock") ||
          im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved") ||
          im_equal(state, "difficulty-menu") || im_equal(state, "more-menu") || im_equal(state, "paused") ||
-         im_equal(state, "own-puzzle") || im_equal(state, "new-puzzle")) &&
+         im_equal(state, "own-puzzle") || im_equal(state, "statistics") || im_equal(state, "how-to-play") ||
+         im_equal(state, "new-puzzle")) &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
         status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
                  : capture(folder, im_equal(theme, "dark"), NULL) ? 0
