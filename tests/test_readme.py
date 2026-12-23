@@ -136,6 +136,16 @@ GESTURES = {
     "cancel in failed": ("A button of a question", "Presses it", "cancel"),
     "beside failed": ("Beside a question", "Does nothing", "nothing"),
 }
+# Where the keys of the page go on working, all of them or those whose effect begins with these words.
+AS_ON_THE_PAGE = {
+    "button": None,
+    "locked": None,
+    "alt": None,
+    "typing": {
+        *("left", "right", "up", "down", "enter", "erase"),
+        *("next", "control", "alt"),
+    },
+}
 # The button that has the ring when a question opens.
 FIRST = {
     "question": ("cancel", "The button is Cancel at first"),
@@ -263,14 +273,17 @@ def key_faults(text, listing):
         if place == "typing":  # the sentences under the table
             still = {e.split()[0] for e in real[place].values()} - {"paste"}
             if (
-                still
-                != {
-                    *("left", "right", "up", "down", "enter", "erase"),
-                    *("next", "control", "alt"),
-                }
+                still != AS_ON_THE_PAGE[place]
                 or "The other keys of the page do nothing here." not in text
             ):
                 faults.append("typing: other keys of the page")
+        if place in AS_ON_THE_PAGE:  # each key by itself, whatever else does the same
+            kept = AS_ON_THE_PAGE[place]
+            faults += [
+                f"{place}: {key} no longer does what it does on the page"
+                for key, effect in real["page"].items()
+                if (not kept or effect.split()[0] in kept) and key not in real[place]
+            ]
         if place in FIRST:  # what they press is what Escape does, or Start or Try again
             effect, words = FIRST[place]
             if words not in text or {effects.get("13"), effects.get("32")} != {effect}:
@@ -600,6 +613,14 @@ class Readme(unittest.TestCase):
             ("waiting\t27\tcancel\n", ""),
             ("failed\t9\tother button\n", ""),
             ("more menu\t40\tnext", "more menu\t40\tlast"),
+            ("typing\t8\terase\n", ""),  # one of four keys that erase
+            ("typing\t16 96\terase\n", ""),
+            ("typing\t101\tenter 5\n", ""),
+            ("typing\t38\tup", "typing\t38\tdown"),
+            ("typing\t17 86\tpaste", "typing\t17 86\tpaste\ntyping\t72\thint"),
+            ("button\t46\terase\n", ""),
+            ("locked\t78\tnotes\n", ""),
+            ("alt\t17 90\tundo\n", ""),
         ):
             self.assertIn(old, listing)
             self.assertTrue(key_faults(text, listing.replace(old, new)), new)
