@@ -978,6 +978,16 @@ Each setting acts at once and is kept.
 
 **Corrected 2026-12-22:** After the plan review. Proofs, besides those above: `CMakeLists.txt` and `tests/test_window.py` build and run `settings-tests`, `tests/capture.c` has the state reached through `flow_command` with `PICK_SETTINGS`, and `tests/live_window.c` opens it from More by each device, which fails when the dispatch in `src/flow.c` or `src/main.c` is taken away.
 
+**Corrected 2026-12-23:** After the second plan review. The frame that Windows draws is part of the theme. The comparison with the drawing leaves the title bar out because Windows draws its buttons, so `test_frame_theme` in `tests/storage/transactions.py` asks Windows itself: the frame is dark or light as chosen, at once after each choice in the menu, with Windows' own setting under "Use system setting", and after a restart. `tests/settings_tests.c` holds a change of Windows while the dialog is open and the end of a contrast theme.
+
+**Corrected 2026-12-23:** After the second plan review. A hidden timer counts. `test_hidden_time` plays with the timer hidden over a save and a restart, shows it again and finishes: the time is that of the whole game, and the statistics get the same.
+
+**Corrected 2026-12-23:** After the second plan review. Saving a setting is tried against each fault of §8 with real settings, in play and in the entry of one's own puzzle: a failed flush, a failed replacement and a full disk (`test_settings`), and a program that is ended while it saves, a damaged file and one that a newer Sudoku has put there (`test_setting_over`). The file is then either the old one or the new one, byte for byte, a newer one is never touched, and what was not saved is saved by the next save that works.
+
+**Corrected 2026-12-23:** After the second plan review. Mark clashes and Check as I go do not know each other. All four combinations are tried with a wrong digit that also stands twice and with a full grid that is wrong: the clash is marked only with the first, the digit is told only with the second, and the message of a full grid comes with both off as well.
+
+**Corrected 2026-12-23:** After the second plan review. The way from the menu to the dialog is held by `tests/live_window.c`, which presses More and its entry Settings with mouse, touch, pen and keys. The capture opens the dialog by its command and cannot see a menu that sends another one. The checkpoint below says so now.
+
 **Phase:** 2
 **Needs:** display-session, settings
 **Surface:** yes
@@ -1001,7 +1011,7 @@ Each setting acts at once and is kept.
 - [ ] Change a setting while a puzzle of one's own is typed. Done when: it acts on the draft as said above, the file has it with the waiting puzzle, and Cancel, Start and a restart keep it. Cheaper substitute: settings closed during the entry.
 - [ ] Commit: `window: settings`
 
-**Test checkpoint:** `python3 tools/check_native.py "Settings" --below-title` and `python3 -m unittest tests.test_window tests.test_store_file` exit 0, the first on frames and layouts of the built program in both themes, and it fails when one element is moved by a pixel, when the menu's command opens nothing and when one switch stands the other way.
+**Test checkpoint:** `python3 tools/check_native.py "Settings" --below-title` and `python3 -m unittest tests.test_window tests.test_store_file` exit 0. The first compares frames and layouts of the built program in both themes and fails when one element is moved by a pixel and when one switch stands the other way. The second fails when the entry Settings of the menu sends another command or none, and when the window's frame does not follow the theme.
 
 ## 22. The puzzle that waits
 
@@ -1194,6 +1204,18 @@ From a narrow strip to a whole screen.
 **Corrected 2026-12-22:** After the plan review. The low calendar shows all six weeks. What can be chosen in it stays what §17 says: no day after today and none before the first.
 
 **Corrected 2026-12-22:** After the plan review. A window of the page's own size that Windows refuses to make higher for a message stays as it is and scrolls, and has its own size still: when the message goes it is as before, and the next start has the page's own size again. An offset beyond the end of a page that has become shorter goes to its end in the same frame. A size made by hand, a maximised window and a restored one keep what §22 says.
+
+**Corrected 2026-12-23:** After the second plan review. A digit's key that is held for half a second locks its digit, and a finger may move the page only after that. Then the lock is as it was before the contact, also when it had taken the place of another lock. `held_then_moved` in `tests/scroll_tests.c` tries it just before and just after that moment, by finger and pen.
+
+**Corrected 2026-12-23:** After the second plan review. Resume is whole in view during a pause after every change of size, state and scale, and not only when the pause begins. `resumed` in `tests/scroll_tests.c` makes the window low while it is paused and goes on by touch alone.
+
+**Corrected 2026-12-23:** After the second plan review. New puzzle without its word has its name as a tip and for a screen reader. The tip stays inside the window as it is now, and not inside one of 450, and goes when the size changes.
+
+**Corrected 2026-12-23:** After the second plan review. A page that moves under a pointer that stands still asks again what is under it. The tip of a control that goes away goes too, and a control that is half under the row or the foot is hovered only where it is seen. `tips` in `tests/scroll_tests.c` holds both edges.
+
+**Corrected 2026-12-23:** After the second plan review. The last thing that a person does leads. A key that moves the choice or the focus, Home, End, the wheel and the bar each end a page that still runs on, and what the key brought into view is still there after the frames that follow. `keys_stop_it` holds it.
+
+**Corrected 2026-12-23:** After the second plan review. The low calendar is tried at both ends of what can be chosen: 1 January 0001 is chosen, the empty places before it and the days after today are refused, each by mouse, touch, pen and keys, and a refusal leaves month, choice and puzzle as they are. There is no other first day (§17).
 
 **Phase:** 2
 **Needs:** display-session
