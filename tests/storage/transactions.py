@@ -43,21 +43,9 @@ if (
 NEW, RESTORED, WRITTEN, QUARANTINED, FUTURE, RETRY, INVALID = range(7)
 
 
-PLACE = slice(45, 61)  # x, y, width and height of the window
-
-
-def sealed(data):
-    """The same bytes with the length and the checksum they need."""
-    data = bytearray(data)
-    data[8:12] = len(data).to_bytes(4, "little")
-    data[12:16] = zlib.crc32(data[:12] + data[16:]).to_bytes(4, "little")
-    return bytes(data)
-
-
-def without_place(data):
-    data = bytearray(data)
-    data[PLACE] = bytes(16)
-    return sealed(data)
+PLACE, sealed, without_place = (
+    native[name] for name in ("PLACE", "sealed", "without_place")
+)
 
 
 class Transactions(unittest.TestCase):
@@ -996,11 +984,7 @@ class Transactions(unittest.TestCase):
         original = self.path.read_bytes()
         guard = next(self.path.parent.glob("*.lock"), Path(str(self.path) + ".lock"))
         release = self.hold(guard)
-        began = time.monotonic()
         ui, windows, app = self.open_window(APP)
-        self.assertLess(
-            time.monotonic() - began, 1.9
-        )  # the lock is waited for two seconds
         self.key(ui, windows[0], ord("5"))
         self.close(
             ui, windows[0]
@@ -1024,6 +1008,42 @@ class Transactions(unittest.TestCase):
         self.close(ui, windows[0])
         self.assertEqual(app.wait(15), 0)
         self.assertEqual(self.call("open")[0][8], 1)
+
+    def test_first_frame(self):
+        """The file is held for three seconds. The window is painted long before that, and has the puzzle after."""
+        self.call("save", 1)
+        original = self.path.read_bytes()
+        guard = next(self.path.parent.glob("*.lock"), Path(str(self.path) + ".lock"))
+        took = []
+        for last in (False, False, True):  # the computer may be busy with others once
+            release = self.hold(guard)
+            began = time.monotonic()
+            ui, windows, app = self.open_window(APP, painted=True)
+            took.append(time.monotonic() - began)
+            if last:
+                time.sleep(max(0, began + 3 - time.monotonic()))
+            release()
+            end = time.monotonic() + 10
+            while last and self.path.read_bytes() == original:
+                self.assertLess(time.monotonic(), end, "the puzzle did not come")
+                self.key(ui, windows[0], ord("5"))
+                time.sleep(0.1)
+            self.close(ui, windows[0])
+            self.assertEqual(app.wait(15), 0)
+        self.assertLess(min(took), 0.6, took)
+
+    def test_damaged_before_a_new_start(self):
+        """Its copy is kept, and the puzzle that nothing was written of is still to be saved."""
+        self.call("save", 1)
+        original = self.path.read_bytes()
+        damaged = bytearray(original)
+        damaged[40] ^= 1
+        p = self.start("again-unwritten", 1)
+        self.read(p)
+        self.path.write_bytes(damaged)
+        self.finish(p)
+        self.assertEqual(without_place(self.path.read_bytes()), without_place(original))
+        self.assertEqual(Path(str(self.path) + ".damaged").read_bytes(), damaged)
 
     def test_newer_and_damaged(self):
         self.call("save", 1)
@@ -1210,7 +1230,8 @@ class Transactions(unittest.TestCase):
                 self.close(ui, windows[0])
                 self.assertEqual(app.wait(15), 0)
 
-    def open_window(self, executable):
+    def open_window(self, executable, painted=False):
+        """Start it, and give back its window: when it can take input, or already when it is painted."""
         from ctypes import wintypes as w
 
         startup = subprocess.STARTUPINFO()
@@ -1239,7 +1260,8 @@ class Transactions(unittest.TestCase):
             w.UINT,
             ctypes.c_void_p,
         ]
-        self.assertEqual(ui.WaitForInputIdle(int(app._handle), 15000), 0)
+        if not painted:
+            self.assertEqual(ui.WaitForInputIdle(int(app._handle), 15000), 0)
         windows = []
 
         @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -1253,8 +1275,15 @@ class Transactions(unittest.TestCase):
                     windows.append(hwnd)
             return True
 
-        self.assertTrue(ui.EnumWindows(collect, 0))
+        end = time.monotonic() + 15
+        # Windows also says no to a desktop that has no window yet.
+        while not ui.EnumWindows(collect, 0) or not windows:
+            self.assertTrue(painted and time.monotonic() < end)
+            time.sleep(0.002)
         self.assertEqual(len(windows), 1)
+        if painted:
+            self.assertTrue(ui.UpdateWindow(w.HWND(windows[0])))
+            self.assertFalse(ui.GetUpdateRect(w.HWND(windows[0]), None, False))
 
         return ui, windows, app
 

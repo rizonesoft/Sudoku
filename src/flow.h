@@ -43,7 +43,7 @@ typedef struct {
     const char *news;      // what the message says of the file, while it stands
     bool damaged;          // the file at the start was, and that is still to be told
     bool failing;          // the last look at the file found changes that it does not have
-    bool told;             // that changes are not saved, since the last save
+    const char *closed;    // the words of unsaved changes that a person has closed, until a save succeeds
     uint64_t tried, since; // the newest try, and the first save that failed
 } Flow;
 
@@ -63,6 +63,8 @@ bool flow_command(Flow *f, Command c);
 /* Look for the puzzle that is being made, before each drawing and nowhere else: what a person does to
    the page that they see comes first, and Cancel is never too late for a puzzle that is not shown. */
 bool flow_tick(Flow *f);
+/* What the message has to say of the file. After each move, which takes a message away. */
+void flow_news(Flow *f);
 /* Begin to make the stock, once a frame is drawn. */
 void flow_idle(Flow *f);
 /* Before each event. It stops a running clock while nobody can see the puzzle: minimised, locked or asleep.

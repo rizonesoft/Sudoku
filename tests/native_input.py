@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import traceback
+import zlib
 from ctypes import wintypes as w
 from pathlib import Path
 
@@ -126,6 +127,23 @@ class GuiThreadInfo(ct.Structure):
 
 
 LEVELS = 5
+
+
+PLACE = slice(45, 61)  # x, y, width and height of the window
+
+
+def sealed(data):
+    """The same bytes with the length and the checksum they need."""
+    data = bytearray(data)
+    data[8:12] = len(data).to_bytes(4, "little")
+    data[12:16] = zlib.crc32(data[:12] + data[16:]).to_bytes(4, "little")
+    return bytes(data)
+
+
+def without_place(data):
+    data = bytearray(data)
+    data[PLACE] = bytes(16)
+    return sealed(data)
 
 
 def position(save):
@@ -588,12 +606,18 @@ def check(program, data):
     save = data / "Sudoku" / "puzzle.sdk"
     failures = []
 
+    def puzzle():
+        """What is kept but for the place of the window, which the title bar is there to change."""
+        return without_place(save.read_bytes())
+
     def session(walk):
+        if save.exists():  # each begins where Windows puts a window, and not where the last one left it
+            save.write_bytes(puzzle())
         desk = Desk(program, data)
         try:
             wait_for(save.exists, "the first puzzle was not kept")
             # Its own start: the digits that choose a snap layout play once Windows has closed the choice.
-            walk(desk, save.read_bytes())
+            walk(desk, puzzle())
         except (AssertionError, OSError, StopIteration, subprocess.TimeoutExpired):
             look(f"failure-{len(failures)}")
             failures.append(traceback.format_exc())
@@ -619,18 +643,18 @@ def check(program, data):
             ):
                 act()
                 print(name, part, "ok", flush=True)
-            assert save.read_bytes() == kept, "the title bar changed the game"
+            assert puzzle() == kept, "the title bar changed the game"
 
         session(walk)
 
     def keyboard(desk, kept):
         menu(desk)
         print("keyboard menu ok", flush=True)
-        assert save.read_bytes() == kept, "the title bar changed the game"
+        assert puzzle() == kept, "the title bar changed the game"
         desk.key(0x10, ord("1"))  # Shift locks the digit, and a click then places it.
         for column in range(9):  # A row always has an empty square.
             desk.click(*desk.screen(16 + 418 * (2 * column + 1) // 18, 76 + 23))
-        wait_for(lambda: save.read_bytes() != kept, "playing did not go on")
+        wait_for(lambda: puzzle() != kept, "playing did not go on")
         # The lock ends, and one step puts a typed digit into the square that is chosen.
         desk.key(27)
         steps, digits = position(save)
@@ -661,7 +685,7 @@ def check(program, data):
         time.sleep(0.5)
         # The puzzle that was played before asks first: Start is the button that Tab comes to.
         look("own-puzzle-asks")
-        assert save.read_bytes() == kept, "the old puzzle went before the answer"
+        assert puzzle() == kept, "the old puzzle went before the answer"
         desk.key(9)
         desk.key(13)
         time.sleep(0.5)

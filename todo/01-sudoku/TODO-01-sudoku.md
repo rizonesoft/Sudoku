@@ -1072,6 +1072,8 @@ Close the window in the middle of a puzzle and find it there again.
 
 **Corrected 2026-12-22:** After the plan review. The proofs. A puzzle of one's own is made for the storage test by `own_check` and `save_replace`, so it does not wait for §19. A new player is tested with two seeds, by grading the puzzle again, with the default settings, empty history and statistics, and with a first save that fails and then succeeds. `CMakeLists.txt` and `tests/test_window.py` build and run `place-tests` and the new cases, and `src/place.c` and `src/opening.c` are linked into the program and the fixtures.
 
+**Corrected 2026-12-23:** After the first review. The "ring" that this section names for the opening is the bar in which a part moves, as §18 built it for the dialog that makes a puzzle and `design/SPEC.md` has it: the contract has one sign for waiting, and the ring stood only in the words of this plan. While "Close without saving?" waits for its answer nothing is tried again. A move takes a message about unsaved changes away for the moment of the move and it stands again at once; only Close closes it. A file that is replaced while somebody plays is read as far as its checksum and fields, and its puzzle is not worked out again.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** yes

@@ -183,8 +183,8 @@ static bool fresh(void) {
     date = (Date){2026, 12, 17};
     clock_ms = 100000;
     file = (SaveFile){.ready = true, .last = SAVE_WRITTEN, .current.prefs.timer = 1};
-    flow.over = flow.failing = flow.told = flow.damaged = false;
-    flow.news = NULL;
+    flow.over = flow.failing = flow.damaged = false;
+    flow.news = flow.closed = NULL;
     file.current.origin = GENERATED;
     file.current.level = HARD;
     if (game_init(&file.current.game, own.slots[EASY][0].grid) != SOLVE_UNIQUE)

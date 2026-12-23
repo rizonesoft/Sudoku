@@ -303,6 +303,14 @@ bool flow_command(Flow *f, Command c) {
     case RESUME:
         pause(f, !v->game->paused);
         return true;
+    case SAY_CLOSE:
+        if (f->news && im_equal(v->said, f->news)) // and not another message over it
+            f->closed = f->news;
+        if (v->entering)
+            own_command(&f->own, v, c);
+        else
+            message_clear(v);
+        return true;
     case OWN_START:
         start(f);
         return true;
@@ -345,7 +353,7 @@ bool flow_close(Flow *f) {
 static bool unsaved(const Flow *f) { return f->file->ready && f->file->dirty && !saved(f->file->last); }
 static uint64_t next_try(const Flow *f) { return f->tried + (f->file->error == IM_BUSY ? HELD : TRY_AGAIN); }
 uint32_t flow_delay(const Flow *f) {
-    if (flow_unopened(f) || !unsaved(f) || f->file->sealed)
+    if (flow_unopened(f) || !unsaved(f) || f->file->sealed || f->step == FLOW_LEAVING)
         return 0;
     uint64_t now = f->now(), then = next_try(f);
     return now < then ? (uint32_t)(then - now) : 1;
@@ -369,7 +377,9 @@ static const char repaired[] = "The saved file was damaged. A copy was kept, and
 static const char pending[] = "Your last changes are not saved yet. Sudoku keeps trying.";
 static const char newer[] = "A newer Sudoku has changed the saved puzzle. Your changes here are not saved.";
 /* Save again what could not be saved, and tell what became of the file, when no other message stands. */
-static void news(Flow *f) {
+void flow_news(Flow *f) {
+    if (flow_unopened(f) || f->step == FLOW_LEAVING) // whether to save is being asked
+        return;
     View *v = f->view;
     SaveFile *file = f->file;
     uint64_t now = f->now();
@@ -381,19 +391,20 @@ static void news(Flow *f) {
     }
     bool lost = f->failing = unsaved(f);
     if (f->news && !im_equal(v->said, f->news))
-        f->news = NULL; // closed, or another message came
-    if (f->news && f->news == (lost ? repaired : pending)) {
+        f->news = NULL; // a move took it away, or another message came
+    const char *words = file->sealed ? newer : pending;
+    if (f->news &&
+        (lost ? f->news == repaired || (f->news == pending && words == newer) : f->news == pending)) {
         unsay(v);
         f->news = NULL;
     }
     if (!lost)
-        f->told = false;
+        f->closed = NULL;
     if (f->news || (message_shown(v) && !v->result) || question_shown(v))
         return;
-    if (lost && !f->told && (file->error != IM_BUSY || now - f->since >= PATIENCE)) {
-        f->told = true;
-        f->news = file->sealed ? newer : pending;
-    } else if ((f->damaged || !lost) && save_take_notice(file)) {
+    if (lost && f->closed != words && (file->error != IM_BUSY || now - f->since >= PATIENCE))
+        f->news = words;
+    else if ((f->damaged || !lost) && save_take_notice(file)) {
         f->news = f->damaged ? replaced : repaired;
         f->damaged = false;
     }
@@ -419,7 +430,7 @@ bool flow_tick(Flow *f) {
     }
     if (flow_unopened(f))
         return true;
-    news(f);
+    flow_news(f);
     slept(f);
     const im_content_dialog *d = &f->view->question.dialog;
     if (f->step != FLOW_MAKING || d->captured || d->space_pressed) // Cancel is being pressed

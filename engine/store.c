@@ -405,7 +405,7 @@ StoreStatus store_encode_proved(const Save *s, const Proof *proof, uint8_t *data
     return STORE_OK;
 }
 
-static StoreStatus parse(const uint8_t *data, size_t length, Save *scratch) {
+StoreStatus store_parse(const uint8_t *data, size_t length, Save *scratch) {
     StoreStatus status = store_header(data, length);
     if (status != STORE_OK)
         return status;
@@ -419,7 +419,7 @@ static StoreStatus parse(const uint8_t *data, size_t length, Save *scratch) {
 }
 
 int store_preferences(const uint8_t *data, size_t length, Save *scratch, Preferences *out) {
-    if (!scratch || !out || parse(data, length, scratch) != STORE_OK || !preferences(&scratch->prefs))
+    if (!scratch || !out || store_parse(data, length, scratch) != STORE_OK || !preferences(&scratch->prefs))
         return 0;
     *out = scratch->prefs;
     return 1;
@@ -428,7 +428,7 @@ int store_preferences(const uint8_t *data, size_t length, Save *scratch, Prefere
 StoreStatus store_decode(const uint8_t *data, size_t length, Proof proofs[2], Save *out, Save *scratch) {
     if (!proofs || !out || !scratch || out == scratch)
         return STORE_INVALID;
-    StoreStatus status = parse(data, length, scratch);
+    StoreStatus status = store_parse(data, length, scratch);
     if (status != STORE_OK)
         return status;
     uint8_t answer[81];

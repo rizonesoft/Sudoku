@@ -66,8 +66,13 @@ static im_result inspect(SaveFile *f, const char *path, Save *disk, Save *scratc
     }
     if (result != IM_OK)
         return result;
+    if (f->ready) { // it is only replaced, and another puzzle in it is not worked out while somebody plays
+        *status = store_parse((const uint8_t *)data, length, disk);
+        im_free(data);
+        return IM_OK;
+    }
     Preferences prefs;
-    if (!f->ready && f->early && store_preferences((const uint8_t *)data, length, scratch, &prefs))
+    if (f->early && store_preferences((const uint8_t *)data, length, scratch, &prefs))
         f->early(f->context, &prefs);
     *status = store_decode((const uint8_t *)data, length, f->proofs, disk, scratch);
     im_free(data);
@@ -196,6 +201,7 @@ SaveResult save_publish(SaveFile *f) { return publish(f, WAIT_MS); }
 SaveResult save_again(SaveFile *f) { return publish(f, 0); }
 /* The new session takes the place of the old one when the file has it, and not before. */
 static SaveResult succeed(SaveFile *f, SaveFile *next, bool made) {
+    unsigned had = f->notices;
     SaveResult result = made ? save_publish(next) : SAVE_BAD_STATE;
     if (result == SAVE_WRITTEN || result == SAVE_QUARANTINED)
         *f = *next;
@@ -203,6 +209,10 @@ static SaveResult succeed(SaveFile *f, SaveFile *next, bool made) {
         f->error = next->error;
         f->notices = next->notices; // a damaged file was set aside all the same
         f->sealed = next->sealed;
+        if (next->notices != had) { // and then the file holds nothing of this session
+            f->dirty = true;
+            f->last = result;
+        }
     }
     im_free(next);
     return result;
@@ -227,7 +237,6 @@ SaveResult save_replace(SaveFile *f, Origin origin, const Daily *made) {
     SaveFile *next = successor(f);
     if (!next)
         return SAVE_RETRY;
-    next->proofs[1] = next->proofs[0]; // the file still holds the old puzzle
     return succeed(f, next, store_begin(&next->current, origin, made, &next->proofs[0]));
 }
 SaveResult save_reset(SaveFile *f) {

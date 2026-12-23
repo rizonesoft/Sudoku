@@ -232,8 +232,14 @@ static int pending_save(void) {
     result = SAVE_RETRY;
     save_again(&file);
     CHECK(tick(0) && said(late));
+    // A move takes the message away for the moment of the move. Only Close does it for good.
     message_clear(&view);
+    flow_news(&flow);
+    CHECK(said(late));
+    CHECK(send(SAY_CLOSE) && !message_shown(&view));
     CHECK(tick(5000) && tick(5000) && !message_shown(&view));
+    message_say(&view, "No next step was found.");
+    CHECK(tick(0) && send(SAY_CLOSE) && tick(0) && !message_shown(&view));
     result = SAVE_WRITTEN;
     CHECK(tick(5000) && !file.dirty);
     result = SAVE_RETRY;
@@ -243,6 +249,7 @@ static int pending_save(void) {
     message_say(&view, "This number was there from the start.");
     CHECK(tick(5000) && said("This number was there from the start."));
     message_clear(&view);
+    CHECK(tick(0) && said(late));
     result = SAVE_WRITTEN;
     CHECK(tick(5000) && !message_shown(&view));
     // Another program holds the lock for a moment: nobody is told before two seconds.
@@ -279,7 +286,7 @@ static int damaged_in_play(void) {
     file.notices = 1;
     save_again(&file);
     CHECK(tick(0) && said(late) && file.notices == 1);
-    message_clear(&view);
+    CHECK(send(SAY_CLOSE));
     CHECK(tick(0) && !message_shown(&view) && file.notices == 1);
     result = SAVE_WRITTEN;
     CHECK(tick(5000) && said(mended) && !file.notices);
@@ -288,7 +295,7 @@ static int damaged_in_play(void) {
     may_read = may_move = file.dirty = true;
     result = SAVE_RETRY;
     CHECK(flow_open(&flow, 5000) && tick(0) && said(late) && file.notices == 1);
-    message_clear(&view);
+    CHECK(send(SAY_CLOSE));
     CHECK(tick(0) && said(copied) && !file.notices);
     message_clear(&view);
     result = SAVE_WRITTEN;
@@ -314,6 +321,18 @@ static int newer_in_play(void) {
     view.setting_to = 0;
     CHECK(send(SETTING) && !tries && !file.current.prefs.timer && key(27));
     CHECK(!flow_close(&flow) && asked(FLOW_LEAVING, leaving) && !tries);
+    // It comes while other words stand: what they say is true no longer. That they were closed does not
+    // count.
+    for (int shut = 0; shut < 2; shut++) {
+        CHECK(fresh() && begin(ENTRY));
+        result = SAVE_RETRY;
+        file.error = IM_FAILED;
+        save_again(&file);
+        CHECK(tick(0) && said(late) && (!shut || send(SAY_CLOSE)));
+        result = SAVE_INCOMPATIBLE;
+        CHECK(tick(5000) && file.sealed && said(newest));
+        CHECK(send(SAY_CLOSE) && tick(5000) && !message_shown(&view));
+    }
     return 0;
 }
 static int under_a_result(void) {
@@ -365,6 +384,14 @@ static int closing(void) {
             CHECK(view.question.dialog.focus == IM_DIALOG_CLOSE && im_equal(view.question.ask.yes, "Close"));
             uint64_t stood = view.game->elapsed;
             CHECK(tick(3000) && view.game->elapsed == stood);
+            // The disk has room again before the answer, and nothing is saved behind the question.
+            tries = 0;
+            result = SAVE_WRITTEN;
+            CHECK(tick(60000) && !flow_delay(&flow));
+            flow_event(&flow, &(im_event){.kind = IM_WINDOW_MINIMIZED_CHANGED, .minimized = true});
+            CHECK(!tries && file.dirty && asked(FLOW_LEAVING, leaving));
+            result = failures[n];
+            file.error = IM_FAILED;
             allow(-1);
             CHECK(!flow_close(&flow) && asked(FLOW_LEAVING, leaving)); // Close of the title bar once more
             CHECK(key(27) && !flow.over && flow.step == FLOW_REST && !question_shown(&view));

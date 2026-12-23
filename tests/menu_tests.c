@@ -721,22 +721,36 @@ static bool faces_shown(void) {
          .text = "This clears all times and counts, also the days in a row.",
          .warning = "This could not be saved. Try again.",
          .yes = "Reset",
+         .careful = true},
+        {.title = "Sudoku", .text = "Opening your puzzle…", .moving = true, .no = "Close"},
+        {.title = "Sudoku",
+         .text = "Your puzzle could not be read. Another program may be using it.",
+         .yes = "Try again",
+         .no = "Close",
+         .again = true},
+        {.title = "Sudoku",
+         .text = "This puzzle was saved by a newer Sudoku. It is kept as it is. Update Sudoku to open it.",
+         .no = "Close"},
+        {.title = "Close without saving?",
+         .text = "Your last changes could not be saved.",
+         .yes = "Close",
          .careful = true}};
     enum { FACES = sizeof faces / sizeof faces[0] };
     static const int scales[] = {IM_ONE, IM_ONE * 3 / 2, IM_ONE * 3};
     static const unsigned sizes[] = {100, 225};
-    for (int n = 0; n < 12 * FACES; n++) {
+    for (int n = 0; n < 18 * FACES; n++) {
         im_appearance system;
         Style style;
         im_appearance_defaults(&system);
-        if (n / FACES % 2)
+        int look = n / FACES % 3;
+        if (look == 2)
             system.palette.theme = IM_CONTRAST;
-        appearance(&style, &system, FOLLOW_WINDOWS);
-        int scale = scales[n / FACES / 4];
+        appearance(&style, &system, look == 2 ? FOLLOW_WINDOWS : look ? USE_LIGHT : USE_DARK);
+        int scale = scales[n / FACES / 6];
         im_surface s = {
             .pixels = pixels, .width = scaled(450, scale), .height = scaled(656, scale), .scale = scale};
         s.stride = s.width;
-        v.text_scale = sizes[n / FACES / 2 % 2];
+        v.text_scale = sizes[n / FACES / 3 % 2];
         if (!question_show(&v, &faces[n % FACES]) || !render(&v, &s, &style, true, false))
             return false;
         Element parts[QUESTION_NODES];

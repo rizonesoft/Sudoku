@@ -52,6 +52,8 @@ StoreStatus store_encode(const Save *save, uint8_t *data, size_t capacity, size_
 /* The proof may be null, or of another puzzle: then this one is made and checked anew. */
 StoreStatus store_encode_proved(const Save *save, const Proof *proof, uint8_t *data, size_t capacity,
                                 size_t *length);
+/* Checksum and fields only. The puzzle, the numbers and the steps in it are not proved. */
+StoreStatus store_parse(const uint8_t *data, size_t length, Save *out);
 /* Supply disjoint buffers. Only scratch changes on refusal. The proofs are of the session's puzzle and of the
    last other one found in the file. A puzzle that is neither is proved in full and takes the second place. */
 StoreStatus store_decode(const uint8_t *data, size_t length, Proof proofs[2], Save *out, Save *scratch);

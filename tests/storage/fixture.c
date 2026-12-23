@@ -446,7 +446,15 @@ int im_main(void) {
             (day && file.current.streak.count != 1))
             return 45;
         // Another program has no proof of it, and makes it once.
-        return save_open(&opened, 1) == SAVE_RESTORED && opened.current.credited && makings == 1 ? 0 : 46;
+        if (save_open(&opened, 1) != SAVE_RESTORED || !opened.current.credited || makings != 1)
+            return 46;
+        // It begins another one, and the first program saves over that without making it.
+        if (make(3, HARD, DEFAULT_WORK, &made.puzzle) != MAKE_OK ||
+            save_replace(&opened, GENERATED, &(Daily){.puzzle = made.puzzle}) != SAVE_WRITTEN)
+            return 47;
+        makings = 0;
+        setting_put(&file.current, SET_TIMER, !file.current.prefs.timer);
+        return save_again(&file) == SAVE_WRITTEN && !makings ? 0 : 48;
     }
     if (im_equal(mode, "settings-are")) { // what a new process reads: a bit for each switch, and the theme
         int value = 0;
@@ -458,7 +466,7 @@ int im_main(void) {
             setting_put(&rest, i, 0);
         rest.prefs.x = rest.prefs.y = 0; // the window's place goes into the file with each save
         rest.prefs.width = rest.prefs.height = 0;
-        uint32_t sum = 0;                // of everything else in the file
+        uint32_t sum = 0; // of everything else in the file
         for (size_t i = 0; i < sizeof rest; i++)
             sum = sum * 31 + ((unsigned char *)&rest)[i];
         im_text t = {0};
@@ -597,6 +605,19 @@ int im_main(void) {
     }
     // Another puzzle in the place of a game whose last move could not be saved: an Easy one, or that of a
     // day.
+    // Start again finds the file damaged, sets it aside and cannot write a new one.
+    if (im_equal(mode, "again-unwritten")) {
+        report(SAVE_RESTORED);
+        if (!resume() || file.dirty)
+            return 60;
+        im_file_test_fail_next(IM_FILE_FAULT_REPLACE, 0);
+        SaveResult first = save_restart(&file);
+        if (first == SAVE_WRITTEN || first == SAVE_QUARANTINED || !file.dirty || file.last != first ||
+            file.notices != 1)
+            return 61;
+        im_file_test_reset();
+        return save_again(&file) == SAVE_WRITTEN && !file.dirty && file.notices == 1 ? 0 : 62;
+    }
     if (im_equal(mode, "replace") || im_equal(mode, "replace-crash")) {
         static Save before;
         Daily made = {0};

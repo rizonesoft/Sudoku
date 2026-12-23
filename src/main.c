@@ -237,7 +237,8 @@ static void key_action(Command command) {
         view.best_ms = flow_best(&flow);
         message_move(&view);
     } else if (command == SAY_CLOSE)
-        message_clear(&view);
+        flow_command(&flow, command);
+    flow_news(&flow); // before the window takes the height of a page without it
     layout(&view);
 }
 
@@ -258,6 +259,7 @@ static void menu_action(im_window *win, Command command) {
         if (view.move != UNCHANGED)
             message_clear(&view);
         message_move(&view);
+        flow_news(&flow);
     } else if (command == MENU_FAILED || !flow_command(&flow, command) ||
                (command == SETTING && view.setting == SET_THEME && !frame_theme(win)))
         display_failure(win);

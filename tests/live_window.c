@@ -768,7 +768,11 @@ static bool no_hints(im_window *win) {
             if (!act(win, 0, SAY_NEXT))
                 return false;
     }
-    bool good = !g->board.solved && g->hint_used && act(win, 0, SAY_CLOSE);
+    // No making gives this puzzle, so it cannot be saved. That is said when the hint is closed, until it is
+    // closed.
+    bool good = !g->board.solved && g->hint_used && act(win, 0, SAY_CLOSE) &&
+                said(win, "Your last changes are not saved yet. Sudoku keeps trying.", 0) &&
+                act(win, 0, SAY_CLOSE) && said(win, "", 656);
     for (int way = 0; good && way < 4; way++)
         good = no_hint(win, way, HINT_STALLED, "No next step was found.");
     hint_budget = 0; // what is left on this board needs a chain
