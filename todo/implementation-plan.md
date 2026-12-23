@@ -52,7 +52,7 @@ Sections: 19 | Checklist items: 140
 | [ ]    | D01 T01 §24 | Small windows and maximise                  | display-session                | 10    |
 | [ ]    | D01 T01 §25 | Every scale, contrast and size              | display-session                | 9     |
 | [-]    | D01 T01 §30 | README, pictures and docs                   | display-session                | 9     |
-| [ ]    | D01 T01 §32 | README, pictures and docs, reviewed whole   | display-session                | 9     |
+| [x]    | D01 T01 §32 | README, pictures and docs, reviewed whole   | display-session                | 9     |
 | [ ]    | D01 T01 §31 | Website and drift                           | none                           | 8     |
 
 ### Phase 3: Endurance and release
@@ -73,6 +73,6 @@ Sections: 1 | Checklist items: 5
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 5     |
 
-Progress: 19/32 verified sections, 1 withdrawn, 3 ready to run now.
+Progress: 20/32 verified sections, 1 withdrawn, 3 ready to run now.
 
-Checklist: 131/218 items completed (includes Commit items).
+Checklist: 132/218 items completed (includes Commit items).

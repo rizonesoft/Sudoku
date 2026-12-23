@@ -63,7 +63,7 @@ title: "TODO-01 -- Sudoku"
 | 29 | §29 | Speed and resource limits | §28 | [ ] |
 | 30 | §30 | README, pictures and docs | §16 | [-] |
 | 31 | §31 | Website and drift | §32 | [ ] |
-| 32 | §32 | README, pictures and docs, reviewed whole | §16 | [ ] |
+| 32 | §32 | README, pictures and docs, reviewed whole | §16 | [x] |
 
 ## 1. Solver
 > **Started:** 2026-12-17T03:02:39Z
@@ -1716,9 +1716,12 @@ The command of `docs/building.md` runs in a clean clone in WSL, and by Python of
 - [x] Write `docs/accessibility.md` and `docs/building.md`, the first with what works and what does not yet. Done when: the commands of the second pass in a clean clone, and the first names §23 to §25 as open until they are verified. Cheaper substitute: a promise.
 - [x] Check links, headings, alternative text and claims in `tests/test_readme.py`. Done when: a dead file link, a missing or wrong alternative text and a feature of an open section each fail. Cheaper substitute: a look.
 - [x] Set description, topics and address of the GitHub page with `gh repo edit`. Done when: `gh repo view --json description,homepageUrl,repositoryTopics` gives those that `tools/readme.py` has, and an empty address until §31 has set one in `tools/readme.py`. Cheaper substitute: the description of today.
-- [ ] Commit: `docs: README, pictures and docs, reviewed whole`
+- [x] Commit: `docs: README, pictures and docs, reviewed whole`
 
 **Test checkpoint:** `python3 -m unittest tests.test_readme` and `python3 tools/pictures.py --check` exit 0, no test of the browser or the pictures is skipped in WSL, and each planted fault above fails. `bosun run -- python3 -m unittest tests.test_store_file` exits 0, and `test_removal` is in it. In clean clones, one after the other through `bosun run`: `python3 ../SDK/tools/app_build.py .` in WSL, `python ..\SDK\tools\app_build.py .` in Windows, and `python3 ../SDK/tools/prove.py .` exit 0. After the push `python3 tools/readme.py --live` exits 0 for that commit; exit 3 means not looked at, and the section stays open.
+
+> **Verified:** 2026-12-23 | §32 | b7d59b43d02ef339925dcd4cdfb638f3d43ec501
+> **Review:** `docs/reviews/d01-t01-s32.json`
 
 ## Verification
 
