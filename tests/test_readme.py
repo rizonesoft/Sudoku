@@ -1233,6 +1233,7 @@ class Live(unittest.TestCase):
         x64 = "Windows 11 x64", ("Windows 11", "x64")
         self.assertEqual(badge("Windows 11: x64", *x64), ("", ""))
         self.assertTrue(badge("Windows 11: x64 unavailable", *x64)[0])
+        self.assertTrue(badge("license: GPL-3.0 unknown")[0])
         self.assertTrue(badge("Windows 11: x64", x64[0], ("unavailable",))[0])
         for state, good in (("passing", True), ("failing", True), ("gone", False)):
             got = badge(
