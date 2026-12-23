@@ -1,20 +1,28 @@
 {
   "README.md": {
-    "abe301db2cf9 <img alt=\"Impossible Sudoku: Sudoku with a gener": [7, 8, 13, 16, 18, 19],
-    "2fc1cd380053 Sudoku for Windows with hints that explain thems": [7, 8, 13, 16, 18, 19],
-    "d1d0f3919281 > **Status: being built, no release yet.** You c": [7, 8, 13, 16, 18, 19, -24, -25, -26],
-    "3a31f96b7363 <img alt=\"A puzzle being played: the grid with o": [7, 8, 13, 16, 18, 19],
-    "ac4c270197f1 <img alt=\"The second step of a hint: a square wi": [7, 8, 13, 16, 18, 19],
-    "fa9554fdfb4c Choose a square and press a digit. The arrow key": [14, 15, 16],
-    "91766c9a52ff On your own PC, in one small file that Sudoku wr": [8],
-    "0a0274ce7a8e Every part of the page can be reached by keyboar": [15, 23]
+    "c81e21500030 <img alt=\"Sudoku: Sudoku with a generator, a sol": [3, 7, 13, 16],
+    "d15aebe36a0d Sudoku with a generator, a solver and hints that": [3, 7, 16],
+    "1ddcbe0872ca > **Status: no release yet.** It is being built,": [-26],
+    "2fe10eae8565 - Hints that explain themselves: first where to ": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "fa1de9f9e34b - New puzzles at five levels, each with exactly ": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "07f2d7d01f83 - A puzzle from a newspaper can be typed in, che": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "3216fcbed4b1 - Play with a mouse, a finger, a pen or the keyb": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "17573c526912 - Notes, three colours, a digit that stays locke": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "d1f30260231d - One small program: no installer, no account, a": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "95f2f701860d <img alt=\"A puzzle being played: the grid with o": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "03c2fb3a2939 <img alt=\"The second step of a hint: a square wi": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "eac352187cab <img alt=\"A locked 3 with a blue ring, and squar": [2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 18, 19, 23],
+    "d8588f8848f0 Choose a square and press a digit. The arrow key": [14, 15, 16],
+    "cf6b8723078c On your own PC, in one small file that Sudoku wr": [8],
+    "22504af8c205 Every part of the page can be reached by keyboar": [15, 23],
+    "d620da1534c8 There is no download yet. Build it on Windows or": [-26]
   },
-  "docs/playing.md": {
+  "docs/guide/playing.md": {
     "1966f526b00a Fill the grid so that each row, each column and ": [3, 13, 14, 17],
-    "c51f68e7d584 <img alt=\"A puzzle being played: the grid with o": [3, 13, 14, 17],
+    "4da1620bbc74 <img alt=\"A puzzle being played: the grid with o": [3, 13, 14, 17],
     "864256be1706 Choose a square, then press a digit. The small n": [14, 15],
     "274b41e9ef04 A digit can also be locked, so that you choose t": [14, 15],
-    "410caf7608e5 <img alt=\"A locked 3 with a blue ring, and squar": [14, 15],
+    "ebe16b4df8d5 <img alt=\"A locked 3 with a blue ring, and squar": [14, 15],
     "40f414599920 | Tool | What it does |": [6, 14, 16],
     "b03208546de1 | Undo | Takes the last step back |": [6, 14, 16],
     "53ba7e11f3ee | Redo | Does it again |": [6, 14, 16],
@@ -28,7 +36,7 @@
     "8fe94455150c 2. **Why.** It gives the reason in a whole sente": [7, 16],
     "905fb179b36b 3. **What.** It names the digit, and Place it pu": [7, 16],
     "ef3cbb40a8aa Some hints only take notes away, and end with Re": [7, 16],
-    "d68db3980f56 <img alt=\"The second step of a hint: a square wi": [7, 16],
+    "c641db92c4a2 <img alt=\"The second step of a hint: a square wi": [7, 16],
     "153fa694b940 Check says how many digits are wrong and where t": [13, 16],
     "dc694019a0b3 The level above the grid opens the first menu, a": [17],
     "5fedcea2a9d3 New puzzle gives you one of the level that you a": [3, 4, 17, 18],
@@ -67,7 +75,7 @@
     "c252613ada5d Alt+F4 closes Sudoku from anywhere, and the puzz": [15, 16, 17, 18, 19, 22],
     "e2dfe58cfba9 The mouse wheel turns the months of the calendar": [15, 17]
   },
-  "docs/files.md": {
+  "docs/guide/files.md": {
     "f002582b5d41 Sudoku keeps one file on your PC and sends nothi": [8],
     "2172c4ba5bf1 In `%LOCALAPPDATA%\\Sudoku\\puzzle.sdk`. Paste `%L": [8, 18, 22],
     "a982b21f4e7b The file has the puzzle with your digits, notes ": [8, 18, 22],
@@ -83,7 +91,7 @@
     "33d2d035b859 4. Delete that folder if it is empty now. A file": [8],
     "cb779fcbbea7 The third step deletes your puzzle, its steps, y": [8]
   },
-  "docs/accessibility.md": {
+  "docs/guide/accessibility.md": {
     "11107e150f55 You can play with the keyboard alone, by mouse, ": [14, 15, 23],
     "ce9db7f0687a Tab reaches every button in order, and a ring sh": [15],
     "4fefb96aa825 The puzzle is a grid of 9 by 9 squares. A reader": [16, 17, 18, 21, 23],

@@ -30,23 +30,21 @@ ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 PAGES = (
     "README.md",
-    *(f"docs/{n}.md" for n in ("playing", "files", "accessibility", "building")),
+    *(f"docs/guide/{n}.md" for n in ("playing", "files", "accessibility", "building")),
 )
-OWN = "rizonesoft/Sudoku"  # and no other, whatever copy of it this runs in
-HERE = f"https://github.com/{OWN}"
+PAGE = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))["page"]
+HERE, SITE = PAGE["repository"], PAGE["address"]
+OWN = "/".join(HERE.split("/")[-2:])  # and no other, whatever copy of it this runs in
 UNKNOWN = 3
 WORKERS = 2  # each may have a browser, and other projects work on this PC too
 # What each picture shows, for a reader who does not see it: every page that has the picture says this of it.
 WORDS = {
-    "playing": "A puzzle being played: the grid with one square chosen, its row, column and box tinted, "
-    "and under it the tools and the nine digits, each with how many are left.",
-    "colours-and-lock": "A locked 3 with a blue ring, and squares in three colours, each with a sign in its "
-    "corner.",
-    "hint": "The second step of a hint: a square with an orange ring, and under the digits the reason. "
-    "In row 6 every other empty square rules out 4.",
-    "banner": "Impossible Sudoku: Sudoku with a generator, a solver and hints that explain themselves. "
-    "Beside the name, one row of a puzzle and the icon.",
+    **{shot["name"]: shot["alt"] for shot in PAGE["screenshots"]},
+    "banner": f"Sudoku: {PAGE['line']}",
 }
+# The section whose work each picture shows.
+SCENES = {"playing": 15, "colours-and-lock": 15, "hint": 16}
+THEMES = ("light", "dark")
 # What stands at each place outside: its whole title and no pattern of it, so that an error page, a sign-in page or another
 # place is seen, whatever part of the title it keeps. When an owner words a title anew, the check names the new one.
 PLACES = {
@@ -61,15 +59,16 @@ PLACES = {
     "https://sdk.impossibleos.co/": "Impossible SDK: A small C kit for Windows programs that Impossible OS will run too.",
     "https://brand.impossibleos.co/": "Impossible Brand: the art of Impossible OS",
     "https://fonts.impossibleos.co/": "Impossible OS fonts",
+    SITE: "Sudoku for Windows",
+    "https://iodine.impossibleos.co/": "Impossible Iodine: the symbols of Impossible OS",
+    "https://github.com/rizonesoft/ImpossibleSDK/blob/main/abi/tiers.json": "ImpossibleSDK/abi/tiers.json at main "
+    "· rizonesoft/ImpossibleSDK · GitHub",
 }
 # All that each badge may say, by its words on the page. The first tells how the last run went.
 BADGES = {
-    "Commit checks": tuple(
-        f"pre-commit commits - {state}" for state in ("passing", "failing", "no status")
-    ),
-    "License: GPL-3.0": ("license: GPL-3.0",),
-    "Windows 11 x64": ("Windows 11: x64",),
-    "Built on Impossible SDK": ("built on: Impossible SDK",),
+    "Build": tuple(f"Build - {s}" for s in ("passing", "failing", "no status")),
+    "License: GPL-3.0-only": ("license: GPL-3.0-only",),
+    "Windows x64": ("Windows: x64",),
     "For Impossible OS": ("for: Impossible OS",),
 }
 
@@ -90,11 +89,9 @@ FEATURES = (
     ("A release to download", (26, 27)),
 )
 ABOUT = {
-    "description": "Sudoku with a generator, a solver and hints that explain themselves, "
-    "for Windows and Impossible OS.",
-    "homepage": "",  # until the site answers, see section 31
-    "topics": ["c23", "game", "impossible-os", "puzzle", "sudoku", "sudoku-generator"]
-    + ["sudoku-solver", "win32", "windows"],
+    "description": PAGE["line"],
+    "homepage": SITE,
+    "topics": sorted(PAGE["topics"]),
 }
 
 
@@ -306,7 +303,9 @@ def look_at_picture(shown, commit, get=fetch, held=None):
         said, shows = badge_says(body)
         wrong = said not in BADGES[words] or not shows <= set(re.split(": | - ", said))
         return f"the badge {words!r} says {said!r} {sorted(shows)}" if wrong else "", ""
-    name = re.search(r"/((?:docs/pictures|identity)/([\w-]+)-(light|dark)\.png)", url)
+    name = re.search(
+        r"/((?:docs/screenshots|identity)/([\w-]+)-(light|dark)\.png)", url
+    )
     if not name or name[3] != scheme:
         return f"{url} is shown in the {scheme} theme", ""
     if WORDS.get(name[2]) != words:
@@ -438,7 +437,7 @@ LOOK = """article => {
         if (!i.naturalWidth) faults.push('a picture did not load: ' + i.src);
         if (!i.alt.trim()) faults.push('a picture has no words: ' + i.src);
     }
-    let last = 0;
+    let last = 1;  // the banner is the title of the README
     for (const h of article.querySelectorAll('h1,h2,h3,h4')) {
         const level = +h.tagName[1];
         if (level > last + 1) faults.push('a heading skips a step: ' + h.textContent);

@@ -34,7 +34,7 @@ The tests open their windows on a private desktop of the SDK, so nothing comes u
 
 ## What does GitHub build?
 
-[Build](../.github/workflows/build.yml) runs the same command for every pushed change of the program, its tests or its documents, on Windows and on Linux beside each other. GitHub's Linux cannot start a program of Windows, so it skips those tests, and the Windows beside it runs them. Two checks need a PC with WSL: whether Windows and WSL build the same file (`python3 ../SDK/tools/prove.py .` after a commit), and the window on a screen at 150 percent.
+[Build](../../.github/workflows/build.yml) runs the same command for every pushed change of the program, its tests or its documents, on Windows and on Linux beside each other. GitHub's Linux cannot start a program of Windows, so it skips those tests, and the Windows beside it runs them. Two checks need a PC with WSL: whether Windows and WSL build the same file (`python3 ../SDK/tools/prove.py .` after a commit), and the window on a screen at 150 percent.
 
 ## Where is what?
 
@@ -44,7 +44,7 @@ The tests open their windows on a private desktop of the SDK, so nothing comes u
 | `src/` | The window around it |
 | `tests/` | The tests of both, run by `python3 -m unittest` |
 | `tools/` | Checks and generators |
-| `design/` | The working design and [its contract](../design/SPEC.md) |
+| `design/` | The working design and [its contract](../../design/SPEC.md) |
 | `identity/` | Name and banners from Impossible Brand, icons from Impossible Icons |
 | `todo/` | The roadmap |
 
@@ -89,7 +89,8 @@ python3 -m unittest tests.test_readme
 
 ## How are these pages kept true?
 
-- `python3 tools/pictures.py` draws the pictures with the program. With `--check` it fails when one is no longer what the program shows.
+- `python3 ../SDK/tools/program_pages.py screenshots .` draws the pictures with the program, and `readme .` writes the parts of the README that come from `app.json`.
+- `python3 ../SDK/tools/program_pages.py check .` fails when a picture, a part of the README or the website is no longer what the program says. The build runs it too.
 - `python3 tools/readme.py` writes the table of features from the roadmap.
 - `python3 tools/readme.py --live` looks at the published pages in a browser and opens every link.
 - `python3 -m unittest tests.test_readme` holds the guides against the program, key by key. Each line of the README and of the three guides for players has an entry in `docs/claims.json` with the sections of the roadmap that deliver it, and they have to be those that its heading names. A new sentence fails until somebody has said what it rests on. This page has no entries: it says how to build, and its commands are run.

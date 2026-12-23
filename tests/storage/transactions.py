@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
+
 def nearby(folder):
     """The programs, copied to a folder of Windows: hundreds of starts out of WSL's file share take many minutes."""
     exe, app = Path(sys.argv.pop(1)), Path(sys.argv.pop(1))
@@ -178,8 +179,8 @@ class Transactions(unittest.TestCase):
         self.assertEqual(Path(str(self.path) + ".damaged").read_bytes(), b"garbage")
 
     def test_removal(self):
-        """What docs/files.md says to delete is all that there is."""
-        guide = Path(__file__).parents[2] / "docs/files.md"
+        """What docs/guide/files.md says to delete is all that there is."""
+        guide = Path(__file__).parents[2] / "docs/guide/files.md"
         steps = guide.read_text(encoding="utf-8").split("How do I remove")[1]
         program = re.search(r"2\. Delete `([\w.]+)`", steps)[1]
         told = re.search(
@@ -898,7 +899,7 @@ class Transactions(unittest.TestCase):
                 self.key(ui, windows[0], 27)
             self.assertEqual(app.wait(15), 1)
             self.assertEqual(self.path.parent.read_bytes(), b"blocked")
-        # What docs/files.md says to do then: rename that file, and nothing of it is lost.
+        # What docs/guide/files.md says to do then: rename that file, and nothing of it is lost.
         self.path.parent.rename(self.root / "Sudoku.old")
         ui, windows, app = self.open_window(APP)
         self.close(ui, windows[0])
@@ -1937,7 +1938,11 @@ class Transactions(unittest.TestCase):
         from ctypes import wintypes as w
 
         ui = ctypes.WinDLL("user32", use_last_error=True)
-        ui.CreateWindowExW.argtypes = [ctypes.wintypes.DWORD, ctypes.wintypes.LPCWSTR, ctypes.wintypes.LPCWSTR]
+        ui.CreateWindowExW.argtypes = [
+            ctypes.wintypes.DWORD,
+            ctypes.wintypes.LPCWSTR,
+            ctypes.wintypes.LPCWSTR,
+        ]
         ui.CreateWindowExW.argtypes += [ctypes.wintypes.DWORD] + [ctypes.c_int] * 4
         ui.CreateWindowExW.argtypes += [ctypes.wintypes.HWND] + [ctypes.c_void_p] * 3
         ui.CreateWindowExW.restype = ctypes.wintypes.HWND

@@ -226,7 +226,7 @@ Do not compare it with a file that lay beside the archive. Whoever replaces the 
 
 Sudoku is free software under the GNU General Public License, version 3, which is in LICENSE.txt. SOURCE.txt says where the source of just this program is and how to build it. The folder licenses has the notices of the work of others in it.
 
-How to play, with every key: {SOURCE}/blob/main/docs/playing.md""",
+How to play, with every key: {SOURCE}/blob/main/docs/guide/playing.md""",
         ]
     )
 
@@ -284,7 +284,7 @@ def contents(app, sdk, build, commit, sdk_commit):
 def pages_of(app, version):
     pages = [
         (app / page).read_text(encoding="utf-8")
-        for page in ("README.md", "docs/files.md")
+        for page in ("README.md", "docs/guide/files.md")
     ]
     return readme_text(*pages, version) + "\n"
 

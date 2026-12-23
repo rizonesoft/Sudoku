@@ -6,7 +6,6 @@ import itertools
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,11 +17,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from PIL import Image, PngImagePlugin
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import pictures, readme
+from tools import readme
 from tools.windows_test import needs_windows, run_windows
 
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
@@ -54,9 +51,9 @@ KEPT = {
     "cb779fcbbea7 The third step deletes your puzzle, its steps, y",
 }
 # Lines that say nothing of what Sudoku does; the words above bind them all the same.
-ABOUT = {"## How do you build it?", "## License"}
+ABOUT = {"## How do you get it?", "## License"}
 NO_CLAIM = {
-    "d4a042a08d65 [How to play](docs/playing.md) · [Impossible SDK",
+    "63904f9af9d4 [Website](https://sudoku.impossibleos.co/) · [Im",
     '97d977f7e4fc "Works" means that it is on `main` and its secti',
 }
 KEYS = {
@@ -358,8 +355,8 @@ def without_links(line):
     """What a line says: no badge and no picture, and of a link its words, if they are not the page's own title."""
 
     def said(link):
-        there = ROOT / "docs" / Path(link[2].split("#")[0]).name
-        own = there.is_file() and guide(f"docs/{there.name}").startswith(
+        there = ROOT / "docs/guide" / Path(link[2].split("#")[0]).name
+        own = there.is_file() and guide(f"docs/guide/{there.name}").startswith(
             f"# {link[1]}\n"
         )
         return "" if own else link[1]
@@ -371,7 +368,7 @@ def without_links(line):
 def claims_nothing(page, heading, line):
     """Headings, links alone, how to build it, the licence, and three lines about the page itself."""
     return (
-        page == "docs/building.md"
+        page == "docs/guide/building.md"
         or line.startswith("#")
         or heading in ABOUT
         or key_of(line) in NO_CLAIM
@@ -396,7 +393,8 @@ def claim_faults(page, text, claims, verified):
             over = heading
         key, said = key_of(line), without_links(line)
         sections = claims.get(key, [])
-        if not claims_nothing(page, heading, line):
+        silent = claims_nothing(page, heading, line)
+        if sections or not silent:
             found.add(key)
             if not sections:
                 faults.append(f"names no section in docs/claims.json: {key}")
@@ -453,6 +451,8 @@ def link_faults(root, name):
     if any(not alt.strip() for alt in alts):
         faults.append(f"{name}: a picture without words")
     levels = [len(h) for h in re.findall(r"^(#+) ", text, re.MULTILINE)]
+    if name == "README.md":  # its banner is its title
+        levels = [1, *levels]
     if (
         levels[:1] != [1]
         or levels.count(1) != 1
@@ -518,7 +518,7 @@ class Readme(unittest.TestCase):
         finished = {page: readme.built() for page in readme.PAGES}
         finished["README.md"] = readme.verified()  # it says what a reader can count on
         every = json.loads(CLAIMS.read_text(encoding="utf-8"))
-        self.assertEqual(set(every), set(readme.PAGES) - {"docs/building.md"})
+        self.assertEqual(set(every), set(readme.PAGES) - {"docs/guide/building.md"})
         for page in readme.PAGES:
             text, claims = guide(page), every.get(page, {})
             verified = finished[page]
@@ -559,7 +559,7 @@ class Readme(unittest.TestCase):
             linked = f"[Play online with friends](playing.md)\n\n{text}"
             self.assertEqual(len(faults(linked)), int(page in every))
             self.assertEqual(faults(f"[How to play](playing.md#hints)\n\n{text}"), [])
-        page = "docs/playing.md"
+        page = "docs/guide/playing.md"
         text, claims, verified = guide(page), every[page], finished[page]
         # What the generator alone delivers is no dialog: a finished section that is a wrong one is seen too.
         for key, entry in claims.items():
@@ -581,7 +581,7 @@ class Readme(unittest.TestCase):
     def test_settings(self):
         source = guide("src/settings.c")
         names = re.search(r"names\[\] = \{(.*?)\};", source, re.DOTALL)[1]
-        part = guide("docs/playing.md").split("## What can you set?")[1]
+        part = guide("docs/guide/playing.md").split("## What can you set?")[1]
         self.assertEqual([r[0] for r in rows(part)], re.findall(r'"(.*?)"', names))
 
     @needs_windows
@@ -593,7 +593,7 @@ class Readme(unittest.TestCase):
             text=True,
             timeout=300,
         ).stdout
-        text = guide("docs/playing.md")
+        text = guide("docs/guide/playing.md")
         self.assertEqual(key_faults(text, listing), [])
         self.assertEqual(gesture_faults(text, listing), [])
         for old, new in (
@@ -672,7 +672,7 @@ class Readme(unittest.TestCase):
         self.assertRegex(guide("src/main.c"), r"IM_MOD_ALT\) && e->key == 0x73")
 
     def test_files(self):
-        source, text = guide("src/store_file.c"), guide("docs/files.md")
+        source, text = guide("src/store_file.c"), guide("docs/guide/files.md")
         folder = re.search(r'im_app_data_dir\("(\w+)"', source)[1]
         name = re.search(r'im_add\(&path, "\\\\(.*?)"\)', source)[1]
         aside = re.search(r'im_add\(&backup, "(.*?)"\)', source)[1]
@@ -721,7 +721,7 @@ class Readme(unittest.TestCase):
 
     def test_building(self):
         """The commands of the guide are there, take what it says, and leave the program where it says."""
-        text = guide("docs/building.md")
+        text = guide("docs/guide/building.md")
         sdk = (os.environ.get("IMPOSSIBLE_SDK_DIR"), ROOT.parent / "SDK")
         sdk = next((Path(p) for p in sdk if p and Path(p).is_dir()), None)
         # Python is python in Windows and python3 in WSL, and each reader finds the command that works there.
@@ -729,14 +729,12 @@ class Readme(unittest.TestCase):
             "In Windows:": "python ..\\SDK\\tools\\app_build.py .",
             "In WSL, where Python is called `python3`:": "python3 ../SDK/tools/app_build.py .",
         }
-        for page in ("README.md", "docs/building.md"):
-            said = re.findall(
-                r"^(In .*:)\n\n```\n(.*app_build\.py.*)\n```$",
-                guide(page),
-                re.MULTILINE,
-            )
-            self.assertEqual(dict(said), commands, page)
-            self.assertEqual(guide(page).count("app_build.py"), 2, page)
+        # The commands of the README are those of the SDK's kit, which holds them with `program_pages.py check`.
+        said = re.findall(
+            r"^(In .*:)\n\n```\n(.*app_build\.py.*)\n```$", text, re.MULTILINE
+        )
+        self.assertEqual(dict(said), commands)
+        self.assertEqual(text.count("app_build.py"), 2)
         self.assertRegex(text, r"\ngit clone \S+/Sudoku\ncd Sudoku\n```\n\nIn Windows:")
         self.assertTrue(sdk, "the SDK is not beside this folder")
         build = (sdk / "tools/app_build.py").read_text(encoding="utf-8")
@@ -768,8 +766,8 @@ class Readme(unittest.TestCase):
 
 
 SHOWS = {
-    "README.md": {"playing", "hint"},
-    "docs/playing.md": {"playing", "hint", "colours-and-lock"},
+    "README.md": {"playing", "hint", "colours-and-lock"},
+    "docs/guide/playing.md": {"playing", "hint", "colours-and-lock"},
 }
 
 
@@ -789,7 +787,7 @@ def theme_faults(text, scenes):
     for block in re.findall(r"<picture>(.*?)</picture>", text, re.DOTALL):
         files = dict(re.findall(r"scheme: (\w+)\)\" srcset=\"\S*/([\w-]+)\.png", block))
         last = re.search(r'<img [^>]*src="\S*/([\w-]+)-light\.png"', block)
-        if last and files == {t: f"{last[1]}-{t}" for t in pictures.THEMES}:
+        if last and files == {t: f"{last[1]}-{t}" for t in readme.THEMES}:
             found.add(last[1])
     return sorted(scenes - found)
 
@@ -799,21 +797,25 @@ class Pictures(unittest.TestCase):
         shown = {
             m
             for page in readme.PAGES
-            for m in re.findall(r"pictures/([\w-]+\.png)", guide(page))
+            for m in re.findall(r"screenshots/([\w-]+\.png)", guide(page))
         }
-        made = {f"{s}-{t}.png" for s in pictures.SCENES for t in pictures.THEMES}
-        self.assertEqual({p.name for p in pictures.PICTURES.iterdir()}, made)
+        made = {f"{s}-{t}.png" for s in readme.SCENES for t in readme.THEMES}
+        self.assertEqual(
+            {p.name for p in (ROOT / "docs/screenshots").glob("*.png")}, made
+        )
         self.assertEqual(shown, made)
         for page, scenes in SHOWS.items():
             self.assertEqual(theme_faults(guide(page), scenes), [], page)
         text = guide("README.md")
-        dark = '  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/hint-dark.png">\n'
+        dark = '  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hint-dark.png">\n'
         self.assertIn(dark, text)
         self.assertEqual(
             theme_faults(text.replace(dark, ""), SHOWS["README.md"]), ["hint"]
         )
         without = re.sub(r"<picture>.*?</picture>", "", text, flags=re.DOTALL)
-        self.assertEqual(theme_faults(without, SHOWS["README.md"]), ["hint", "playing"])
+        self.assertEqual(
+            theme_faults(without, SHOWS["README.md"]), sorted(SHOWS["README.md"])
+        )
         self.assertEqual(theme_faults(text, {"banner"}), [])
         self.assertEqual(
             theme_faults(text.replace("banner-dark", "banner-light"), {"banner"}),
@@ -832,7 +834,7 @@ class Pictures(unittest.TestCase):
             data = (ROOT / "identity" / name).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(), wanted, name)
         # Each says what it shows, and nothing of another picture.
-        self.assertEqual(set(readme.WORDS), {*pictures.SCENES, "banner"})
+        self.assertEqual(set(readme.WORDS), {*readme.SCENES, "banner"})
         self.assertEqual(len(set(readme.WORDS.values())), len(readme.WORDS))
         for page in readme.PAGES:
             text = guide(page)
@@ -848,130 +850,15 @@ class Pictures(unittest.TestCase):
                             word_faults(text.replace(words, other)), [name], other
                         )
         self.assertEqual(
-            word_faults("![Sudoku](docs/pictures/hint-dark.png)"), ["hint"]
+            word_faults("![Sudoku](docs/screenshots/hint-dark.png)"), ["hint"]
         )
         text = guide("README.md")
         # The words for the hint are those that the picture shows.
         layout = json.loads(guide("design/layout.json"))["hint"]
         reason = next(i["name"] for i in layout["items"] if "rules out" in i["name"])
         self.assertIn(reason, text)
-        self.assertLessEqual(set(pictures.SCENES.values()), readme.verified())
+        self.assertLessEqual(set(readme.SCENES.values()), readme.verified())
         self.assertNotIn("design/frames", "".join(map(guide, readme.PAGES)))
-
-    @unittest.skipUnless(sys.platform == "linux", "the pictures are made in WSL")
-    def test_making(self):
-        """What is there stays whole until the next set is, and then it is replaced at once."""
-
-        def drawing(colour, fault=None):
-            def draw(folder, scenes):
-                for i, scene in enumerate(scenes):
-                    if fault and i:
-                        raise fault
-                    Image.new("RGB", (2, 2), colour).save(folder / f"{scene}.png")
-                return {f"{scene}.png" for scene in scenes}
-
-            return draw
-
-        with tempfile.TemporaryDirectory() as folder:
-            kept = Path(folder) / "docs/pictures"
-
-            def colours():
-                self.assertEqual([p.name for p in kept.parent.iterdir()], ["pictures"])
-                return {p.name: Image.open(p).getpixel((0, 0)) for p in kept.iterdir()}
-
-            red, blue = (255, 0, 0), (0, 0, 255)
-            pictures.make(kept, ["a", "b"], drawing(red))
-            whole = {"a.png": red, "b.png": red}
-            self.assertEqual(colours(), whole)
-            for fault in (
-                ValueError("incomplete PNG"),
-                OSError(28, "No space left on device"),
-                KeyboardInterrupt(),
-            ):
-                with self.assertRaises(type(fault)):
-                    pictures.make(kept, ["a", "b"], drawing(blue, fault))
-                self.assertEqual(colours(), whole)
-            # The exchange is refused, it is ended right after it, and the old set cannot be removed.
-            exchange, remove = pictures.publish, shutil.rmtree
-
-            def held(path, ignore_errors=False):
-                if not ignore_errors:
-                    raise PermissionError(13, "held", str(path))
-
-            def ended(*folders):
-                exchange(*folders)
-                raise KeyboardInterrupt
-
-            with mock.patch("tools.whole.ctypes.CDLL") as libc:
-                libc.return_value.renameat2.return_value = -1
-                with self.assertRaises(OSError):
-                    pictures.make(kept, ["a", "b"], drawing(blue))
-            self.assertEqual(colours(), whole)
-            with (
-                mock.patch.object(pictures, "publish", ended),
-                self.assertRaises(KeyboardInterrupt),
-            ):
-                pictures.make(kept, ["a", "b"], drawing(blue))
-            self.assertEqual(colours(), {"a.png": blue, "b.png": blue})
-            with mock.patch.object(shutil, "rmtree", held):
-                pictures.make(kept, ["a", "b"], drawing(red))
-                (stays,) = (kept.parent / pictures.WORK).iterdir()
-                os.utime(stays, (0, 0))
-                pictures.make(kept, ["a", "b"], drawing(red))  # it is held still
-            for old in (kept.parent / pictures.WORK).iterdir():
-                self.assertEqual(len(list(old.iterdir())), 2)  # each set is whole
-                if old != stays:
-                    remove(old)
-            pictures.make(kept, ["a", "b"], drawing(red))
-            self.assertEqual(colours(), whole)
-            left = kept.parent / pictures.WORK / "ended"  # by a run that was killed
-            left.mkdir(parents=True)
-            (left / "a.png").write_bytes(b"half")
-            os.utime(left, (0, 0))
-            other = left.parent / "another"  # of a run that is at work now
-            other.mkdir()
-            theirs = kept.parent / ".pictures-backup"  # of a person, and old
-            theirs.mkdir()
-            (theirs / "a.png").write_bytes(b"mine")
-            os.utime(theirs, (0, 0))
-            pictures.make(kept, ["a", "c"], drawing(blue))
-            self.assertEqual((theirs / "a.png").read_bytes(), b"mine")
-            self.assertEqual([*left.parent.iterdir()], [other])
-            shutil.rmtree(theirs)
-            other.rmdir()
-            left.parent.rmdir()
-            self.assertEqual(colours(), {"a.png": blue, "c.png": blue})
-
-    def test_comparing(self):
-        with tempfile.TemporaryDirectory() as folder:
-            a, b = Path(folder) / "a", Path(folder) / "b"
-            a.mkdir()
-            b.mkdir()
-            image = Image.new("RGB", (4, 4))
-            image.save(a / "x.png")
-            image.save(b / "x.png")
-            self.assertEqual(pictures.compare(a, b, {"x.png"}), [])
-            person = PngImagePlugin.PngInfo()
-            person.add_text("Author", "someone")
-            image.save(a / "x.png", pnginfo=person)
-            self.assertEqual(
-                pictures.compare(a, b, {"x.png"}), ["x.png holds more than its picture"]
-            )
-            image.putpixel((3, 3), (0, 0, 1))
-            image.save(a / "x.png")
-            self.assertEqual(
-                pictures.compare(a, b, {"x.png"}),
-                ["x.png is not what the program shows"],
-            )
-            whole = (b / "x.png").read_bytes()
-            for cut in (12, 20):  # without its end, and in the middle of its picture
-                (a / "x.png").write_bytes(whole[:-cut])
-                self.assertEqual(
-                    pictures.compare(a, b, {"x.png"}), ["x.png is not whole"]
-                )
-            image.save(a / "x.png")
-            image.save(a / "y.png")
-            self.assertEqual(len(pictures.compare(a, b, {"x.png", "z.png"})), 3)
 
 
 PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -1110,8 +997,8 @@ class Live(unittest.TestCase):
                 self.assertTrue(want in text if want else not text, (path, got))
         self.assertIn("nobody has said", readme.look_at_link(self.at + "/")[0])
         # A page of this project is known by its file and commit.
-        url = f"{readme.HERE}/blob/{'c' * 40}/docs/files.md"
-        good = f"Sudoku/docs/files.md at {'c' * 40} · rizonesoft/Sudoku · GitHub"
+        url = f"{readme.HERE}/blob/{'c' * 40}/docs/guide/files.md"
+        good = f"Sudoku/docs/guide/files.md at {'c' * 40} · rizonesoft/Sudoku · GitHub"
         for title in (
             good,
             "Page not found - rizonesoft/Sudoku",
@@ -1235,15 +1122,17 @@ class Live(unittest.TestCase):
     def test_picture_faults(self):
         """The reader gets this commit's picture of the theme, with its own words, or it is told."""
         held = {
-            f"docs/pictures/{s}-{t}.png": (
-                ROOT / f"docs/pictures/{s}-{t}.png"
+            f"docs/screenshots/{s}-{t}.png": (
+                ROOT / f"docs/screenshots/{s}-{t}.png"
             ).read_bytes()
-            for s in pictures.SCENES
-            for t in pictures.THEMES
+            for s in readme.SCENES
+            for t in readme.THEMES
         }
         words = readme.WORDS
 
-        def look(name="docs/pictures/hint-dark.png", serves=None, status=200, **more):
+        def look(
+            name="docs/screenshots/hint-dark.png", serves=None, status=200, **more
+        ):
             shown = {"src": f"https://a/{'c' * 40}/{name}", "alt": words["hint"]}
             shown |= {"scheme": "dark"} | more
             body = held.get(serves or name, b"")
@@ -1255,13 +1144,13 @@ class Live(unittest.TestCase):
             )
 
         self.assertEqual(look(), ("", ""))
-        light = "docs/pictures/hint-light.png"
+        light = "docs/screenshots/hint-light.png"
         self.assertEqual(look(light, scheme="light"), ("", ""))
         for fault, got in (
             ("in the dark theme", look(light)),
             ("has the words", look(alt=words["playing"])),
             ("is not the picture of", look(serves=light)),
-            ("is not the picture of", look(serves="docs/pictures/playing-dark.png")),
+            ("is not the picture of", look(serves="docs/screenshots/playing-dark.png")),
             ("is no picture", look(serves="none")),
             ("answers 404", look(status=404)),
         ):
@@ -1271,8 +1160,8 @@ class Live(unittest.TestCase):
         # As the script that a person starts, which has only its own folder to import from.
         program = (
             "import sys; sys.path.insert(0, 'tools'); import readme; from pathlib import Path\n"
-            "b = Path('docs/pictures/hint-dark.png').read_bytes()\n"
-            "s = {'src': 'https://a/docs/pictures/hint-dark.png', 'alt': readme.WORDS['hint'], 'scheme': 'dark'}\n"
+            "b = Path('docs/screenshots/hint-dark.png').read_bytes()\n"
+            "s = {'src': 'https://a/docs/screenshots/hint-dark.png', 'alt': readme.WORDS['hint'], 'scheme': 'dark'}\n"
             "print(readme.look_at_picture(s, 'c', lambda u: (200, 'image/png', b, u), lambda c, n: b))"
         )
         said = subprocess.run(
@@ -1285,27 +1174,25 @@ class Live(unittest.TestCase):
         )
         self.assertEqual(said.stdout.strip(), "('', '')")
 
-        def badge(said, words="License: GPL-3.0", shows=()):
+        def badge(said, words="License: GPL-3.0-only", shows=()):
             texts = "".join(f"<text>{t}</text>" for t in shows)
             svg = f'<svg xmlns="http://www.w3.org/2000/svg"><title>{said}</title>{texts}</svg>'
             shown = {"src": "https://b/x", "alt": words, "scheme": "dark"}
             answer = (200, "image/svg+xml", svg.encode(), "")
             return readme.look_at_picture(shown, "c" * 40, lambda url: answer)
 
-        self.assertEqual(badge("license: GPL-3.0"), ("", ""))
+        self.assertEqual(badge("license: GPL-3.0-only"), ("", ""))
         self.assertIn("says '404: badge not found'", badge("404: badge not found")[0])
         # The whole of what it says and shows counts, and not how it begins.
-        x64 = "Windows 11 x64", ("Windows 11", "x64")
-        self.assertEqual(badge("Windows 11: x64", *x64), ("", ""))
-        self.assertTrue(badge("Windows 11: x64 unavailable", *x64)[0])
-        self.assertTrue(badge("license: GPL-3.0 unknown")[0])
-        self.assertTrue(badge("Windows 11: x64", x64[0], ("unavailable",))[0])
+        x64 = "Windows x64", ("Windows", "x64")
+        self.assertEqual(badge("Windows: x64", *x64), ("", ""))
+        self.assertTrue(badge("Windows: x64 unavailable", *x64)[0])
+        self.assertTrue(badge("license: GPL-3.0-only unknown")[0])
+        self.assertTrue(badge("Windows: x64", x64[0], ("unavailable",))[0])
         for state, good in (("passing", True), ("failing", True), ("gone", False)):
-            got = badge(
-                f"pre-commit commits - {state}",
-                "Commit checks",
-                ("pre-commit commits", state),
-            )
+            both = tuple(f"checks - {word}" for word in ("passing", "failing"))
+            with mock.patch.dict(readme.BADGES, {"Checks": both}):
+                got = badge(f"checks - {state}", "Checks", ("checks", state))
             self.assertEqual(got == ("", ""), good, state)
         for page in readme.PAGES:
             for words in re.findall(r"\[!\[([^\]]*)\]", guide(page)):
@@ -1314,14 +1201,18 @@ class Live(unittest.TestCase):
     def test_commit(self):
         """What is looked at is the commit that is meant, and not what `main` has become since."""
         commit = "c" * 40
-        text = '<img alt="x" src="docs/pictures/hint-light.png">'
+        text = '<img alt="x" src="docs/screenshots/hint-light.png">'
         asked, answers, unseen, narrow = [], ([], []), set(), []
-        views = list(itertools.product(pictures.THEMES, readme.WIDTHS))
+        views = list(itertools.product(readme.THEMES, readme.WIDTHS))
 
         def look(urls):
             asked.extend(urls)
             both = [
-                {"src": f"/{commit}/docs/pictures/hint-{t}.png", "alt": "", "scheme": t}
+                {
+                    "src": f"/{commit}/docs/screenshots/hint-{t}.png",
+                    "alt": "",
+                    "scheme": t,
+                }
                 | {"page": urls[0], "width": width}
                 for t, width in views
                 if (t, width) not in narrow
@@ -1454,7 +1345,7 @@ class Live(unittest.TestCase):
     def test_github(self):
         """GitHub as it is: it holds a page, takes a change whole, in part or not at all, and is asked again."""
         about = readme.ABOUT
-        good = {"description": about["description"], "homepage": ""}
+        good = {"description": about["description"], "homepage": about["homepage"]}
         good["topics"] = set(about["topics"])
 
         def github(page, takes=100, refuses=False, silent=()):
@@ -1502,9 +1393,10 @@ class Live(unittest.TestCase):
             self.assertEqual(github(start), (0, ["view", "edit", "view"]))
             self.assertEqual(start, good)
         # An address that this project has not set stays, and is no success.
-        site = page(description="old", homepage="https://sudoku.impossibleos.co")
-        self.assertEqual(github(site)[0], 1)
-        self.assertEqual(site, page(homepage="https://sudoku.impossibleos.co"))
+        site = page(description="old", homepage="https://other.example")
+        with mock.patch.dict(about, homepage=""):
+            self.assertEqual(github(site)[0], 1)
+        self.assertEqual(site, page(homepage="https://other.example"))
         with mock.patch.dict(about, homepage="https://b.example"):
             self.assertEqual(github(site)[0], 0)
         self.assertEqual(site, page(homepage="https://b.example"))

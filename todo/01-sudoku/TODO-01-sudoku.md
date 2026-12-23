@@ -1458,6 +1458,7 @@ The design was approved by eye, so the program is looked at too. No other sectio
 - [ ] Listen to one puzzle with Narrator, from the start to the end by hints and entries, a menu, the calendar and Settings. Done when: `docs/operator-look.md` has Approved or a remark on what was said, too much or too little. Cheaper substitute: the recorded notifications of §23.
 - [ ] File each remark as a section with `add-todo`. Done when: `docs/operator-look.md` names the section beside each. Cheaper substitute: a note.
 - [ ] Set version 1.0.0 in `app.json` and `CHANGELOG.md` after the operator's Approved, and make archive and record again. Done when: the checkpoint of §26 passes for the commit and `docs/releases/1.0.0.md` names it. Cheaper substitute: the archive that was looked at under another name.
+- [ ] Take `unreleased` out of `page` in `app.json` once GitHub has the release, and write the README and the website anew. Done when: `tests/test_site.py` passes with the release there. Cheaper substitute: a sentence typed into the README.
 - [ ] Commit: `docs: the operator's look`
 
 **Test checkpoint:** `python3 scripts/todo-graph.py validate` exits 0 with each remark of `docs/operator-look.md` owned by a section.

@@ -1,39 +1,68 @@
+<!-- page:head -->
+
 <div align="center">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="identity/banner-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="identity/banner-light.png">
-  <img alt="Impossible Sudoku: Sudoku with a generator, a solver and hints that explain themselves. Beside the name, one row of a puzzle and the icon." src="identity/banner-light.png" width="100%">
+  <img alt="Sudoku: Sudoku with a generator, a solver and hints that explain themselves, for Windows and Impossible OS." src="identity/banner-light.png" width="100%">
 </picture>
 
-# Sudoku
-<!-- D01 T01 §7, §8, §13, §16, §18, §19 -->
+[![Build](https://github.com/rizonesoft/Sudoku/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/rizonesoft/Sudoku/actions/workflows/build.yml)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/rizonesoft/ImpossibleSDK/blob/main/abi/tiers.json)
+[![For Impossible OS](https://img.shields.io/badge/for-Impossible%20OS-1B6FE0)](https://impossibleos.co/)
 
-[![Commit checks](https://github.com/rizonesoft/Sudoku/actions/workflows/pre-commit-commits.yml/badge.svg?branch=main)](https://github.com/rizonesoft/Sudoku/actions/workflows/pre-commit-commits.yml)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-1B6FE0)](LICENSE)
-[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4)](docs/building.md)
-[![Built on Impossible SDK](https://img.shields.io/badge/built%20on-Impossible%20SDK-262D3A)](https://github.com/rizonesoft/ImpossibleSDK)
-[![For Impossible OS](https://img.shields.io/badge/for-Impossible%20OS-1B6FE0)](https://github.com/rizonesoft/impossible-os)
-
-[How to play](docs/playing.md) · [Impossible SDK](https://sdk.impossibleos.co/) · [Impossible OS](https://impossibleos.co/) · [Impossible Brand](https://brand.impossibleos.co/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Roadmap](todo/implementation-plan.md)
+[Website](https://sudoku.impossibleos.co/) · [Impossible OS](https://impossibleos.co/) · [Impossible SDK](https://sdk.impossibleos.co/) · [Impossible Brand](https://brand.impossibleos.co/) · [Impossible Fonts](https://fonts.impossibleos.co/) · [Impossible Iodine](https://iodine.impossibleos.co/)
 
 </div>
 
-Sudoku for Windows with hints that explain themselves. It is one small program with no installer, no account and no network, and later it will run on [Impossible OS](https://github.com/rizonesoft/impossible-os) too.
+Sudoku with a generator, a solver and hints that explain themselves, for Windows and Impossible OS.
+
+<!-- /page:head -->
+
+<!-- page:status -->
 
 > [!NOTE]
-> **Status: being built, no release yet.** You can build it and play as many new puzzles as you like, at five levels. You can also type in one from a newspaper. Small windows and contrast themes come next. The table below says what works.
+> **Status: no release yet.** It is being built, and parts of it are missing.
+
+<!-- /page:status -->
+
+## What does it do?
+<!-- D01 T01 §2, §3, §4, §5, §6, §7, §8, §13, §14, §15, §16, §17, §18, §19, §23 -->
+
+<!-- page:what -->
+
+- Hints that explain themselves: first where to look, then why, and only then the digit.
+- New puzzles at five levels, each with exactly one solution, and a puzzle of the day.
+- A puzzle from a newspaper can be typed in, checked and played.
+- Play with a mouse, a finger, a pen or the keyboard alone. Screen readers such as Narrator can play it too.
+- Notes, three colours, a digit that stays locked, and undo for every step.
+- One small program: no installer, no account, and nothing is sent anywhere.
+
+<!-- /page:what -->
+
+<!-- page:screenshots -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/playing-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/pictures/playing-light.png">
-  <img alt="A puzzle being played: the grid with one square chosen, its row, column and box tinted, and under it the tools and the nine digits, each with how many are left." src="docs/pictures/playing-light.png" width="49%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/playing-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/playing-light.png">
+  <img alt="A puzzle being played: the grid with one square chosen, its row, column and box tinted, and under it the tools and the nine digits, each with how many are left." src="docs/screenshots/playing-light.png" width="450">
 </picture>
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/hint-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/pictures/hint-light.png">
-  <img alt="The second step of a hint: a square with an orange ring, and under the digits the reason. In row 6 every other empty square rules out 4." src="docs/pictures/hint-light.png" width="49%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hint-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hint-light.png">
+  <img alt="The second step of a hint: a square with an orange ring, and under the digits the reason. In row 6 every other empty square rules out 4." src="docs/screenshots/hint-light.png" width="450">
 </picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/colours-and-lock-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/colours-and-lock-light.png">
+  <img alt="A locked 3 with a blue ring, and squares in three colours, each with a sign in its corner." src="docs/screenshots/colours-and-lock-light.png" width="450">
+</picture>
+
+<!-- /page:screenshots -->
 
 ## What works today?
 
@@ -62,36 +91,43 @@ Sudoku for Windows with hints that explain themselves. It is one small program w
 ## How do you play?
 <!-- D01 T01 §14, §15, §16 -->
 
-Choose a square and press a digit. The arrow keys, a mouse, a finger and a pen all do. [How to play](docs/playing.md) has every key, how a hint works and what Check tells you.
+Choose a square and press a digit. The arrow keys, a mouse, a finger and a pen all do. [How to play](docs/guide/playing.md) has every key, how a hint works and what Check tells you.
 
 ## Where is my puzzle kept?
 <!-- D01 T01 §8 -->
 
-On your own PC, in one small file that Sudoku writes after each move. Nothing is sent anywhere. [Your files](docs/files.md) says where it is and how to remove it.
+On your own PC, in one small file that Sudoku writes after each move. Nothing is sent anywhere. [Your files](docs/guide/files.md) says where it is and how to remove it.
 
 ## Can everyone use it?
 <!-- D01 T01 §15, §23 -->
 
-Every part of the page can be reached by keyboard alone. Screen readers such as Narrator read it and can play it. [Accessibility](docs/accessibility.md) lists what works and what does not.
+Every part of the page can be reached by keyboard alone. Screen readers such as Narrator read it and can play it. [Accessibility](docs/guide/accessibility.md) lists what works and what does not.
 
-## How do you build it?
+## How do you get it?
 
-Clone Impossible SDK beside this folder and run one command.
+<!-- page:get -->
 
-In Windows:
-
-```
-python ..\SDK\tools\app_build.py .
-```
-
-In WSL, where Python is called `python3`:
+There is no download yet. Build it on Windows or in WSL, with Python 3.12 or newer (in WSL the command is `python3`):
 
 ```
-python3 ../SDK/tools/app_build.py .
+git clone https://github.com/rizonesoft/ImpossibleSDK.git SDK
+git clone https://github.com/rizonesoft/Sudoku.git Sudoku
+python SDK/tools/bootstrap.py
+python SDK/tools/app_build.py Sudoku
 ```
 
-[Building and testing](docs/building.md) has the tools it needs, the tests and where things are.
+The two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.
+
+<!-- /page:get -->
+
+[Building and testing](docs/guide/building.md) has the tools it needs, the tests and where things are.
 
 ## License
 
-GPL-3.0-only. See [LICENSE](LICENSE). The names and icons of the Impossible family belong to [Impossible Brand and Impossible Icons](identity/README.md).
+<!-- page:licence -->
+
+GPL-3.0-only. See [LICENSE](LICENSE).
+
+<!-- /page:licence -->
+
+The names and icons of the Impossible family belong to [Impossible Brand and Impossible Icons](identity/README.md).

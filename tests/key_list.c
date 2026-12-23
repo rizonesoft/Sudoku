@@ -1,6 +1,6 @@
 /* What each key and gesture does, sent through the window's own events: one line for each that does
    something, as `place<tab>key<tab>effect`. A key is `16 65` for the virtual key 65 with Shift.
-   docs/playing.md is held against it. */
+   docs/guide/playing.md is held against it. */
 #include "window.h"
 #include <impossible/text.h>
 

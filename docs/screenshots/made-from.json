@@ -1,0 +1,20 @@
+{
+  "colours-and-lock": {
+    "dark": "a8344850f32b54b8fa42227723f267773c5ef43fb32410287e572fb53e04a8f9",
+    "light": "6bf60d4e805a8124bcfa382311be5b26315d96dc8d234410bf0bdaaeb8844c47",
+    "program": "57b3c0c3633e70f90961c6251993b23883145727e8d06c07ad3f96711b028dc7",
+    "scale": 200
+  },
+  "hint": {
+    "dark": "88a1b2da555d0cd1612e4ba4ab70b8155d4486d717da931cc47d997a5252c996",
+    "light": "52356a2ac112da5a1365bbe4df77cab140bb6403af40684d6988726b2461a588",
+    "program": "57b3c0c3633e70f90961c6251993b23883145727e8d06c07ad3f96711b028dc7",
+    "scale": 200
+  },
+  "playing": {
+    "dark": "f8a642b267fbfecf4461dcabfd590aae9b42defebb8db0a206daaa158110e918",
+    "light": "e77925ec313bec0e6426a5438b331b489a2ff50a42cebdec0402c1342d106ee1",
+    "program": "57b3c0c3633e70f90961c6251993b23883145727e8d06c07ad3f96711b028dc7",
+    "scale": 200
+  }
+}

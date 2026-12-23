@@ -19,5 +19,44 @@
     "user_growth": 0,
     "file_kb": 3562,
     "private_kb": 13312
+  },
+  "page": {
+    "line": "Sudoku with a generator, a solver and hints that explain themselves, for Windows and Impossible OS.",
+    "topics": [
+      "c23",
+      "game",
+      "impossible-os",
+      "puzzle",
+      "sudoku",
+      "sudoku-generator",
+      "sudoku-solver",
+      "win32",
+      "windows"
+    ],
+    "address": "https://sudoku.impossibleos.co/",
+    "repository": "https://github.com/rizonesoft/Sudoku",
+    "highlights": [
+      "Hints that explain themselves: first where to look, then why, and only then the digit.",
+      "New puzzles at five levels, each with exactly one solution, and a puzzle of the day.",
+      "A puzzle from a newspaper can be typed in, checked and played.",
+      "Play with a mouse, a finger, a pen or the keyboard alone. Screen readers such as Narrator can play it too.",
+      "Notes, three colours, a digit that stays locked, and undo for every step.",
+      "One small program: no installer, no account, and nothing is sent anywhere."
+    ],
+    "screenshots": [
+      {
+        "name": "playing",
+        "alt": "A puzzle being played: the grid with one square chosen, its row, column and box tinted, and under it the tools and the nine digits, each with how many are left."
+      },
+      {
+        "name": "hint",
+        "alt": "The second step of a hint: a square with an orange ring, and under the digits the reason. In row 6 every other empty square rules out 4."
+      },
+      {
+        "name": "colours-and-lock",
+        "alt": "A locked 3 with a blue ring, and squares in three colours, each with a sign in its corner."
+      }
+    ],
+    "unreleased": true
   }
 }

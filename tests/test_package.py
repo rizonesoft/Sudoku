@@ -92,7 +92,7 @@ class Package(unittest.TestCase):
             "README.md",
             "CHANGELOG.md",
             "app.json",
-            "docs/files.md",
+            "docs/guide/files.md",
             "assets/fonts/OFL.txt",
         ):
             put(self.app, name, (ROOT / name).read_text(encoding="utf-8"))
@@ -277,12 +277,12 @@ class Package(unittest.TestCase):
 
     def test_faults_of_the_contents(self):
         changes = (self.app / "CHANGELOG.md").read_text(encoding="utf-8")
-        files = (self.app / "docs/files.md").read_text(encoding="utf-8")
+        files = (self.app / "docs/guide/files.md").read_text(encoding="utf-8")
         for name, text, words in (
             ("assets/fonts/OFL.txt", "see the web\n", "Selenium-UI.txt is not whole"),
             ("CHANGELOG.md", "# Changes\n", "does not tell of"),
             (
-                "docs/files.md",
+                "docs/guide/files.md",
                 files.replace("## How do I remove", "## Remove"),
                 "no page has the part",
             ),
@@ -493,7 +493,7 @@ class Package(unittest.TestCase):
         # What goes into it has changed since.
         for name, words in (
             ("src/main.c", "stale: src/main.c"),
-            ("docs/files.md", "pages that README.txt"),
+            ("docs/guide/files.md", "pages that README.txt"),
         ):
             was = (self.app / name).read_text(encoding="utf-8")
             put(self.app, name, was + "\nOne more thing.\n")
