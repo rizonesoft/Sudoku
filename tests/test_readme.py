@@ -552,8 +552,19 @@ class Readme(unittest.TestCase):
         text = guide("docs/building.md")
         sdk = (os.environ.get("IMPOSSIBLE_SDK_DIR"), ROOT.parent / "SDK")
         sdk = next((Path(p) for p in sdk if p and Path(p).is_dir()), None)
-        command = "python ../SDK/tools/app_build.py ."
-        self.assertIn(f"cd Sudoku\n{command}\n```", text)
+        # Python is python in Windows and python3 in WSL, and each reader finds the command that works there.
+        commands = {
+            "In Windows:": "python ..\\SDK\\tools\\app_build.py .",
+            "In WSL, where Python is called `python3`:": "python3 ../SDK/tools/app_build.py .",
+        }
+        for page in ("README.md", "docs/building.md"):
+            said = re.findall(
+                r"^(In .*:)\n\n```\n(.*app_build\.py.*)\n```$",
+                guide(page),
+                re.MULTILINE,
+            )
+            self.assertEqual(dict(said), commands, page)
+            self.assertEqual(guide(page).count("app_build.py"), 2, page)
         self.assertTrue(sdk, "the SDK is not beside this folder")
         build = (sdk / "tools/app_build.py").read_text(encoding="utf-8")
         self.assertIn('program / "build" / bootstrap.host()', build)

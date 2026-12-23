@@ -14,7 +14,18 @@ One command builds Sudoku and runs its tests, in Windows or in WSL.
 git clone https://github.com/rizonesoft/ImpossibleSDK SDK
 git clone https://github.com/rizonesoft/Sudoku
 cd Sudoku
-python ../SDK/tools/app_build.py .
+```
+
+In Windows:
+
+```
+python ..\SDK\tools\app_build.py .
+```
+
+In WSL, where Python is called `python3`:
+
+```
+python3 ../SDK/tools/app_build.py .
 ```
 
 The program is `build/linux/Sudoku.exe` after a build in WSL and `build/windows/Sudoku.exe` after one in Windows. It is a single file and needs Windows 11 on x64.

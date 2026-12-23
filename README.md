@@ -72,10 +72,18 @@ Every part of the page can be reached by keyboard alone. Screen readers are not 
 
 ## How do you build it?
 
-Clone Impossible SDK beside this folder and run one command in Windows or WSL:
+Clone Impossible SDK beside this folder and run one command.
+
+In Windows:
 
 ```
-python ../SDK/tools/app_build.py .
+python ..\SDK\tools\app_build.py .
+```
+
+In WSL, where Python is called `python3`:
+
+```
+python3 ../SDK/tools/app_build.py .
 ```
 
 [Building and testing](docs/building.md) has the tools it needs, the tests and where things are.
