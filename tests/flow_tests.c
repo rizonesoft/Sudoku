@@ -51,8 +51,7 @@ static bool numbers(void) {
            file.current.streak.count == 3;
 }
 /* A tap or a click that begins and ends on a button of the dialog. */
-static bool tap(im_dialog_button which) {
-    im_rect r = view.question.dialog.layout.buttons[which];
+static bool tap_at(im_rect r) {
     im_event e = {.kind = IM_POINTER_DOWN,
                   .mouse_button = IM_MOUSE_BUTTON_PRIMARY,
                   .x = (r.left + r.right) / (2 * IM_ONE),
@@ -65,13 +64,19 @@ static bool tap(im_dialog_button which) {
     window_event(&view, &e, &c);
     return !c || send(c);
 }
+static bool tap(im_dialog_button which) { return tap_at(view.question.dialog.layout.buttons[which]); }
+static int lowest; /* the height of the window, when it is not the page's own */
 static bool drawn(void) {
     static uint32_t frame[450 * 800];
     im_appearance system;
     Style style;
     im_appearance_defaults(&system);
     appearance(&style, &system, USE_DARK);
-    im_surface s = {.pixels = frame, .stride = 450, .width = 450, .height = view.height, .scale = IM_ONE};
+    im_surface s = {.pixels = frame,
+                    .stride = 450,
+                    .width = 450,
+                    .height = lowest ? lowest : view.height,
+                    .scale = IM_ONE};
     return render(&view, &s, &style, true, false);
 }
 /* The two dialogs that are read leave everything as it was and count no time. Reset asks first. */
@@ -129,11 +134,13 @@ static int reads(void) {
         CHECK(send(PICK_STATISTICS) && statistics_shown() && drawn());
         static SaveFile old;
         memcpy(&old, &file, sizeof old);
+        im_rect place = view.question.dialog.layout.buttons[IM_DIALOG_PRIMARY];
         CHECK(tap(IM_DIALOG_PRIMARY) && flow.step == FLOW_RESET && numbers() && drawn());
         CHECK(view.question.dialog.focus == IM_DIALOG_CLOSE && im_equal(view.question.ask.yes, "Reset"));
         // The second click of a double click, and an answer that began before the question.
         view.now_ms += 499;
-        CHECK(tap(IM_DIALOG_PRIMARY) && flow.step == FLOW_RESET && numbers());
+        CHECK(tap_at(place) && flow.step == FLOW_RESET && numbers());
+        CHECK(view.question.dialog.focus == IM_DIALOG_CLOSE); // and Enter is still no
         CHECK(tap(IM_DIALOG_CLOSE) && statistics_shown() && drawn() && tap(IM_DIALOG_PRIMARY) && drawn());
         CHECK(flow.step == FLOW_RESET && key(13) && statistics_shown() && drawn() &&
               numbers()); // Enter is no
@@ -142,11 +149,42 @@ static int reads(void) {
         window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 13}, &c);
         CHECK(c == QUESTION_YES && send(c) && flow.step == FLOW_RESET);
         window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 13, .key_repeat = true}, &c);
-        CHECK(!c && flow.step == FLOW_RESET && key(27) && statistics_shown() && numbers());
+        CHECK(!c && flow.step == FLOW_RESET);
+        // Space that is held while the window comes to another scale answers nothing when it is let go.
+        window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 9}, &c);
+        window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = ' '}, &c);
+        CHECK(view.question.dialog.focus == IM_DIALOG_PRIMARY && view.question.dialog.space_pressed);
+        window_event(&view, &(im_event){.kind = IM_DPI_CHANGED}, &c);
+        window_event(&view, &(im_event){.kind = IM_KEY_UP, .key = ' '}, &c);
+        CHECK(!c && flow.step == FLOW_RESET && numbers());
+        CHECK(key(27) && statistics_shown() && numbers());
+        window_event(&view, &(im_event){.kind = IM_KEY_DOWN, .key = 27, .key_repeat = true}, &c);
+        CHECK(!c && statistics_shown()); // one press of Escape goes one step back
+        // In a low window Reset comes where Reset… was: the second click there does nothing, and Enter is
+        // still no.
+        lowest = 260;
+        CHECK(drawn());
+        place = view.question.dialog.layout.buttons[IM_DIALOG_PRIMARY];
+        CHECK(tap_at(place) && flow.step == FLOW_RESET && drawn());
+        im_rect now_at = view.question.dialog.layout.buttons[IM_DIALOG_PRIMARY];
+        CHECK(now_at.top < place.bottom && now_at.bottom > place.top);
+        view.now_ms += 499;
+        CHECK(tap_at(place) && flow.step == FLOW_RESET && numbers());
+        CHECK(view.question.dialog.focus == IM_DIALOG_CLOSE && key(13) && statistics_shown() && numbers());
+        result = SAVE_RETRY; // the keyboard brings it, so a click on the same place is an answer
+        CHECK(drawn() && key(9) && key(13) && flow.step == FLOW_RESET && drawn() && tap_at(place));
+        CHECK(flow.step == FLOW_RESET && view.question.ask.warning && numbers() && key(27));
+        CHECK(drawn() && tap_at(place) && flow.step == FLOW_RESET && drawn()); // and so is a later one
+        view.now_ms += 500;
+        CHECK(tap_at(place) && view.question.ask.warning && numbers() && key(27));
+        lowest = 0;
+        // Anywhere else a quick click is an answer too.
+        CHECK(drawn() && tap(IM_DIALOG_PRIMARY) && drawn() && tap(IM_DIALOG_PRIMARY));
+        CHECK(flow.step == FLOW_RESET && view.question.ask.warning && numbers());
+        CHECK(key(27) && statistics_shown() && drawn());
         // A save that fails keeps every number, and the sentence goes with the question.
         CHECK(key(9) && key(13) && flow.step == FLOW_RESET && drawn());
-        result = SAVE_RETRY;
-        view.now_ms += 500;
+        result = SAVE_RETRY; // the keyboard brought the question, so a quick click is an answer
         CHECK(tap(IM_DIALOG_PRIMARY) && flow.step == FLOW_RESET && numbers());
         CHECK(im_equal(view.question.ask.warning, "This could not be saved. Try again."));
         CHECK(key(27) && statistics_shown() && numbers() && !memcmp(&old, &file, sizeof old));

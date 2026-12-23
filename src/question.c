@@ -124,13 +124,19 @@ static im_fixed read_place(View *v, Reading *r, im_fixed width) {
     }
     return y + DIP(r->below);
 }
+/* Where the lines begin, moved by what is scrolled. */
+static im_rect read_box(const Question *q) {
+    im_rect b = q->texts[0];
+    b.top = q->lines - q->dialog.offset;
+    return b;
+}
 /* The boxes of the lines, moved by what is scrolled. A paragraph has its strong words as a part of its own.
  */
 static int read_elements(const View *v, Element *out) {
     const Question *q = &v->question;
     const Reading *r = q->ask.reading;
-    im_rect b = q->dialog.layout.content;
-    im_fixed down = DIP(TITLE_HEIGHT) + b.top - q->dialog.offset, width = b.right - b.left;
+    im_rect b = read_box(q);
+    im_fixed down = DIP(TITLE_HEIGHT) + b.top, width = b.right - b.left;
     int n = 0;
     Element *whole = NULL;
     for (int i = 0; i < r->count; i++) {
@@ -184,8 +190,9 @@ static bool read_draw(View *v, im_surface *s, const Style *style) {
     const Question *q = &v->question;
     const Reading *r = q->ask.reading;
     const im_dialog_layout *l = &q->dialog.layout;
-    im_fixed top = DIP(TITLE_HEIGHT) + l->content.top - q->dialog.offset, x = l->content.left;
-    im_fixed width = l->content.right - x, high = l->commands.top - l->content.top;
+    im_rect b = read_box(q);
+    im_fixed top = DIP(TITLE_HEIGHT) + b.top, x = b.left;
+    im_fixed width = b.right - x, high = l->commands.top - l->content.top;
     im_rect view = {l->bounds.left, DIP(TITLE_HEIGHT) + l->content.top, l->bounds.right,
                     DIP(TITLE_HEIGHT) + l->commands.top};
     if (!im_layer_push_clip_rect(s->layers, device_box(view, s->scale)))
@@ -240,6 +247,7 @@ static bool place(View *v) {
         heights[i] = (im_fixed)((int64_t)h * IM_ONE / v->scale);
     }
     // Of what is read only the lines scroll, and of a question all that is said, over the buttons that stay.
+    // Where the title would leave less than a line for them, it scrolls with them.
     im_fixed told = q->ask.reading ? read_place(v, q->ask.reading, width - DIP(2 * PAD)) : 0;
     if (told < 0)
         return false;
@@ -248,7 +256,8 @@ static bool place(View *v) {
     for (int i = 1; i < 3; i++)
         top += texts[i] ? heights[i] + DIP(10) : 0;
     im_fixed below = DIP(1 + 2 * PAD) + button, over = top + below - (high - DIP(2 * EDGE));
-    over = over < 0 ? 0 : told && over > told ? told : over;
+    over = over < 0 ? 0 : over;
+    bool title_stays = told && told - over >= grown(v, body.line_height) + DIP(q->ask.reading->below);
     top -= over;
     im_fixed height = top + below;
     im_dialog_measure measure = {.palette = v->palette,
@@ -273,8 +282,10 @@ static bool place(View *v) {
     }
     l->title = q->texts[0];
     // The SDK scrolls where the wheel and a finger are in it.
-    l->content = q->ask.reading ? (im_rect){l->title.left, at, l->title.right, y + top - DIP(PAD)}
-                                : (im_rect){x, y, x + width, y + top};
+    l->content = title_stays ? (im_rect){l->title.left, at, l->title.right, y + top - DIP(PAD)}
+                             : (im_rect){x, y, x + width, y + top};
+    q->lines = at;
+    q->title_stays = title_stays;
     l->limit = over;
     if (q->dialog.offset > over)
         q->dialog.offset = over;
@@ -315,7 +326,7 @@ bool question_show(View *v, const Ask *ask) {
                                  // agreed to and failed may be tried again at once.
                                  .default_button = q->ask.yes && q->ask.warning && !plain(q)
                                                        ? IM_DIALOG_DEFAULT_PRIMARY
-                                                                        : IM_DIALOG_DEFAULT_CLOSE,
+                                                       : IM_DIALOG_DEFAULT_CLOSE,
                                  .notify = answer,
                                  .ctx = q};
     if (im_content_dialog_show(&q->dialog, &q->window, &options) != IM_DIALOG_OK)
@@ -349,12 +360,22 @@ static void scroll(Question *q, int key) {
     to = key == 0x23 ? limit : key == 0x24 || to < 0 ? 0 : to;
     q->dialog.offset = to > limit ? limit : to;
 }
+/* A second click or tap on the button whose press brought this question, right after the first. */
+static bool again(const View *v, const im_input_event *in) {
+    const Question *q = &v->question;
+    im_rect b = q->tapped_box;
+    int64_t x = (int64_t)in->dev_x * IM_ONE / v->scale, y = (int64_t)in->dev_y * IM_ONE / v->scale;
+    return q->ask.careful && q->tapped && v->now_ms - q->tapped_ms < DOUBLE_MS && x >= b.left - DIP(8) &&
+           x < b.right + DIP(8) && y >= b.top - DIP(8) && y < b.bottom + DIP(8);
+}
 /* An open question takes every key and press. */
 bool question_event(View *v, const im_event *e, Command *out) {
     Question *q = &v->question;
     *out = NONE;
     if (!q->open)
         return false;
+    if (e->kind == IM_DPI_CHANGED) // no press outlives the picture that it began on
+        q->dialog.captured = q->dialog.space_pressed = false;
     im_input_event in;
     if (!im_win_event_to_menu_input(e, &in))
         return e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP;
@@ -363,23 +384,23 @@ bool question_event(View *v, const im_event *e, Command *out) {
         return false;
     if (in.kind == IM_INPUT_KEY_DOWN)
         q->keyboard = true;
+    in.dev_y -= scaled(DIP(TITLE_HEIGHT), v->scale);
     if (in.kind == IM_INPUT_POINTER_DOWN) {
-        if (e->is_double_click && !q->touched) // the first click was for what opened the question
+        if (!q->touched && (e->is_double_click || again(v, &in))) // the first click was for what opened it
             return true;
         q->touched = true;
         q->keyboard = false;
     }
-    in.dev_y -= scaled(DIP(TITLE_HEIGHT), v->scale);
     if (in.kind == IM_INPUT_KEY_DOWN && in.key >= 0x23 && in.key <= 0x28)
         scroll(q, in.key);
     // A key that is held since before the question, or since a start that failed, answers nothing.
-    if (!(in.kind == IM_INPUT_KEY_DOWN && (in.key == 13 || in.key == 32) && e->key_repeat))
+    if (!(in.kind == IM_INPUT_KEY_DOWN && (in.key == 13 || in.key == 27 || in.key == 32) && e->key_repeat))
         im_content_dialog_input(&q->dialog, &in, false);
-    if (in.kind == IM_INPUT_POINTER_DOWN && q->ask.careful && q->dialog.pressed == IM_DIALOG_PRIMARY &&
-        v->now_ms - q->since < DOUBLE_MS)
-        q->dialog.captured = false; // the second click of what opened it
     if (q->answered) {
         q->answered = false;
+        q->tapped = in.kind == IM_INPUT_POINTER_UP;
+        q->tapped_ms = v->now_ms;
+        q->tapped_box = q->dialog.layout.buttons[IM_DIALOG_PRIMARY];
         *out = QUESTION_YES;
     }
     if (!q->open) {
@@ -404,7 +425,7 @@ int question_elements(const View *v, Element *out) {
     int n = 0;
     im_rect texts[3];
     for (int i = 0; i < 3; i++) {
-        im_fixed gone = q->ask.reading ? 0 : q->dialog.offset;
+        im_fixed gone = q->title_stays ? 0 : q->dialog.offset;
         texts[i] = q->texts[i];
         texts[i].top -= gone;
         texts[i].bottom -= gone;

@@ -210,10 +210,11 @@ static void follow(im_window *win) {
         display_failure(win);
 }
 
-/* What the pointer is over in a menu, the calendar or a question. */
-static int shown_hover(void) {
-    return question_shown(&view) ? view.question.dialog.hover * 2 + view.question.dialog.captured
-           : menu_shown(&view)   ? (int)view.menus.menu.hover * 1024 + view.menus.menu.offset / IM_ONE
+/* What the pointer is over in a menu, the calendar or a question, and how far that is scrolled. */
+static int64_t shown_hover(void) {
+    const im_content_dialog *d = &view.question.dialog;
+    return question_shown(&view) ? ((int64_t)d->offset << 8) + d->hover * 2 + d->captured
+           : menu_shown(&view)   ? ((int64_t)view.menus.menu.offset << 16) + (int)view.menus.menu.hover
            : view.calendar.open  ? view.calendar.hover
                                  : -2;
 }
@@ -227,7 +228,7 @@ static bool event(im_window *win, const im_event *e) {
     Command old_hover = view.hover, old_press = view.pressed;
     bool pending = view.tip.is_pending, open = view.tip.is_open;
     view.now_ms = (uint32_t)now();
-    int open_hover = shown_hover();
+    int64_t open_hover = shown_hover();
     Command command;
     flow_event(&flow, e);
     if (!window_event(&view, e, &command))

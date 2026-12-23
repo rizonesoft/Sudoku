@@ -51,11 +51,12 @@ static int numbers(void) {
 
 static uint32_t pixels[2][1350 * 2250];
 static Style style;
+static int lowest; /* the height of the window, when it is not the page's own */
 static im_surface page(int i) {
     return (im_surface){.pixels = pixels[i],
                         .stride = scaled(450, view.scale),
                         .width = scaled(450, view.scale),
-                        .height = scaled(view.height, view.scale),
+                        .height = scaled(lowest ? lowest : view.height, view.scale),
                         .scale = view.scale};
 }
 static bool drawn(int i) {
@@ -89,6 +90,44 @@ static bool finger(im_event_kind kind, int y) {
                            .y = scaled((r.top + r.bottom) / (2 * IM_ONE) + TITLE_HEIGHT + y, view.scale)},
                &c) &&
            !c;
+}
+/* In the lowest window that Windows gives, a line of the text is always in view between the buttons and the
+ * top. */
+static int low(void) {
+    static const unsigned sizes[] = {100, 150, 225};
+    int whole = 0;
+    for (int n = 0; n < 6 * 12; n++) {
+        CHECK(fresh());
+        view.scale = IM_ONE;
+        view.text_scale = sizes[n % 3];
+        lowest = 260 + n / 6 * 20;
+        im_fixed line = 20 * IM_ONE * (int)view.text_scale / 100;
+        CHECK(send(n / 3 % 2 ? PICK_HELP : PICK_STATISTICS) && drawn(0));
+        const im_dialog_layout *l = &view.question.dialog.layout;
+        CHECK(l->content.bottom - l->content.top >= line && l->content.bottom <= l->commands.top);
+        CHECK(l->bounds.top >= 12 * IM_ONE &&
+              l->bounds.bottom + (TITLE_HEIGHT + 12) * IM_ONE <= lowest * IM_ONE);
+        Element parts[QUESTION_NODES];
+        int count = question_elements(&view, parts);
+        im_fixed title = parts[3].box.top;
+        CHECK(title >= l->bounds.top + TITLE_HEIGHT * IM_ONE);
+        whole += !view.question.title_stays;
+        if (l->limit) {
+            CHECK(wheel(-1) && view.question.dialog.offset > 0 && wheel(-100) && drawn(1));
+            count = question_elements(&view, parts);
+            const Element *last = &parts[count - 1];
+            while (last->button)
+                last--;
+            CHECK(last->box.bottom <= l->commands.top + TITLE_HEIGHT * IM_ONE);
+            CHECK(last->box.bottom - line >=
+                  l->content.top + TITLE_HEIGHT * IM_ONE - IM_ONE); // its last line
+            CHECK((parts[3].box.top < title) == !view.question.title_stays);
+        }
+        CHECK(key(27) && !question_shown(&view));
+    }
+    CHECK(whole > 0 && whole < 6 * 12);
+    lowest = 0;
+    return 0;
 }
 /* Every word has its room, nothing lies over another, and the last line can be brought into view. */
 static int fits(void) {
@@ -133,7 +172,7 @@ static int fits(void) {
                 CHECK(inside(e->box, room) && e->box.right > e->box.left && e->box.bottom > e->box.top);
                 if (e->face == SEMIBOLD) // a value lies beside its name or below it
                     CHECK(e->box.left >= last.right || e->box.top >= last.bottom - IM_ONE);
-                else if (e->face == REGULAR && !n % 2)
+                else if (e->face == REGULAR && n % 2 == 0 && seen > 1)
                     CHECK(e->box.top >= last.bottom - IM_ONE);
                 last = e->box;
             }
@@ -164,13 +203,15 @@ static int fits(void) {
                 CHECK(wheel(100) && !d->offset && key(34) && d->offset > 0 && key(33) && !d->offset);
                 CHECK(finger(IM_TOUCH_DOWN, 0) && finger(IM_TOUCH_MOVE, -15) && finger(IM_TOUCH_UP, -15));
                 CHECK(d->offset > 0 && d->offset <= limit && question_shown(&view));
-                CHECK(key(35) && key(40) && d->offset == limit && wheel(-100) && d->offset == limit && drawn(1));
+                CHECK(key(35) && key(40) && d->offset == limit && wheel(-100) && d->offset == limit &&
+                      drawn(1));
             } else
                 CHECK(key(35) && !d->offset && wheel(-1) && !d->offset);
         }
         CHECK(key(27) && !question_shown(&view));
     }
     CHECK(scrolled >= 6);
+    CHECK(!low());
     // A text that grows and shrinks again while the dialog is open.
     view.scale = IM_ONE;
     view.text_scale = 225;

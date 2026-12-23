@@ -72,12 +72,14 @@ static void native_paint(im_window *win, im_canvas *canvas) {
 }
 static bool (*native_event)(im_window *, const im_event *);
 
+static unsigned text_size; /* what Windows says instead of its own setting */
 static bool snapshot(const im_window *win, im_appearance *out) {
     if (!im_appearance_read_window(win, out))
         return false;
     out->palette.theme = sample == 2 ? IM_CONTRAST : sample == 1 ? IM_LIGHT : IM_DARK;
     out->transparency_enabled = sample != 4;
     out->reduced_animation = out->reduced_animation || alone;
+    out->text_scale_percent = text_size ? text_size : out->text_scale_percent;
     return true;
 }
 
@@ -1124,6 +1126,26 @@ static bool own_puzzles(im_window *win, im_canvas *canvas, int way) {
     }
     return !failed;
 }
+/* A finger that moves a long text by a pixel has it drawn again while it is still down. */
+static bool dragged(im_window *win, im_canvas *canvas) {
+    text_size = 225;
+    native_paint(win, canvas);
+    im_rect b = view.question.dialog.layout.content;
+    im_event e = {.kind = IM_TOUCH_DOWN,
+                  .pointer_kind = IM_POINTER_KIND_TOUCH,
+                  .pointer_id = 7,
+                  .x = scaled((b.left + b.right) / (2 * IM_ONE), view.scale),
+                  .y = scaled((b.top + b.bottom) / (2 * IM_ONE) + TITLE_HEIGHT, view.scale)};
+    bool moved = view.question.dialog.layout.limit > 0 && native_event(win, &e);
+    e.kind = IM_TOUCH_MOVE;
+    e.y--;
+    moved = moved && native_event(win, &e) && view.question.dialog.offset > 0;
+    e.kind = IM_TOUCH_UP;
+    moved = native_event(win, &e) && moved;
+    text_size = 0;
+    native_paint(win, canvas);
+    return moved && !view.question.dialog.offset;
+}
 /* Open one of the two dialogs that are read, try the page behind it, and close it. */
 static bool told(im_window *win, im_canvas *canvas, int way, Command c) {
     static Game before;
@@ -1147,6 +1169,8 @@ static bool told(im_window *win, im_canvas *canvas, int way, Command c) {
         memcmp(&before, g, sizeof before))
         return false;
     native_paint(win, canvas);
+    if (way == IM_POINTER_KIND_TOUCH && !dragged(win, canvas))
+        return false;
     if (!reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || g->started != running)
         return false;
     return g->elapsed == before.elapsed && same(&before.board, &g->board) && view.entering == entering &&
@@ -1165,10 +1189,16 @@ static bool cleared(im_window *win, im_canvas *canvas, int way) {
     s->stats[MASTER] = (Statistics){2, 1, 60000, 200000};
     s->streak = (Streak){ordinal((Date){2026, 12, 17}), 3};
     if (save_publish(&file) != SAVE_WRITTEN || !told(win, canvas, way, PICK_STATISTICS) ||
-        !pick(win, way, MORE, PICK_STATISTICS, 0, false) || !step_to(win, canvas, way, FLOW_RESET))
+        !pick(win, way, MORE, PICK_STATISTICS, 0, false))
         return false;
     native_paint(win, canvas);
-    if (way < 3 && (!reply(win, way, IM_DIALOG_PRIMARY) || flow.step != FLOW_RESET))
+    im_rect place = view.question.dialog.layout.buttons[IM_DIALOG_PRIMARY];
+    place.top += TITLE_HEIGHT * IM_ONE;
+    place.bottom += TITLE_HEIGHT * IM_ONE;
+    if (!step_to(win, canvas, way, FLOW_RESET))
+        return false;
+    native_paint(win, canvas);
+    if (way < 3 && (!press(win, (im_pointer_kind)way, place, view.scale) || flow.step != FLOW_RESET))
         return false; // the second of two quick clicks
     if (!reply(win, way, IM_DIALOG_CLOSE) || flow.step != FLOW_READING || s->stats[MASTER].solved != 2)
         return false;
