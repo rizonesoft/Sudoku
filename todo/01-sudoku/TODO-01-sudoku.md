@@ -51,7 +51,7 @@ title: "TODO-01 -- Sudoku"
 | 17 | §17 | Level and More menus | §15, §4, §5 | [x] |
 | 18 | §18 | New puzzle and pause | §16, §17 | [x] |
 | 19 | §19 | One's own puzzle in the window | §18, §5 | [x] |
-| 20 | §20 | Statistics and help | §8, §17, §19 | [ ] |
+| 20 | §20 | Statistics and help | §8, §17, §19 | [x] |
 | 21 | §21 | Settings | §8, §19, §20 | [ ] |
 | 22 | §22 | The puzzle that waits | §8, §18 | [ ] |
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
@@ -945,9 +945,12 @@ Two dialogs to read.
 - [x] Open and close both from each place. Done when: Statistics from More and a result, How to play from More, both in the entry of one's own puzzle and neither in a pause, by each device, leave everything behind as before and no time counted. Cheaper substitute: from More only.
 - [x] Reset after a question with `save_reset` in `src/store_file.c`. Done when: Cancel, a default Enter and a stale press keep every number, Reset clears them in the file too and a new process shows them cleared, each fault and an ended process leaves the old or the new session whole, and undo and redo of a finished puzzle count nothing. Cheaper substitute: clearing at once.
 - [x] Show the rules and the keys. Done when: the state How to play passes and each key it names has the result it promises. Cheaper substitute: a web page.
-- [ ] Commit: `window: statistics and help`
+- [x] Commit: `window: statistics and help`
 
 **Test checkpoint:** `python3 tools/check_native.py "Statistics" "How to play" --below-title` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel, when the menu's command opens nothing and when one number of the session is changed.
+
+> **Verified:** 2026-12-23 | §20 | 7f0b3a6cb863f7c81b651a4793382b421d3fab42
+> **Review:** `docs/reviews/d01-t01-s20.json`
 
 ## 21. Settings
 
