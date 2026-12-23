@@ -44,15 +44,16 @@ WORDS = {
     "banner": "Impossible Sudoku: Sudoku with a generator, a solver and hints that explain themselves. "
     "Beside the name, one row of a puzzle and the icon.",
 }
-# What stands at each place outside, by its whole title, so that an error page or another place is seen.
+# What stands at each place outside, by the name in its title, so that an error page or another place is seen. What
+# follows the name is its owner's to word.
 PLACES = {
     f"{HERE}/actions/workflows/pre-commit-commits.yml": r"pre-commit commits · GitHub",
     "https://github.com/rizonesoft/ImpossibleSDK": r"GitHub - rizonesoft/ImpossibleSDK: .*",
     "https://github.com/rizonesoft/impossible-os": r"GitHub - rizonesoft/impossible-os: .*",
-    "https://impossibleos.co/": r"Impossible OS: A Modern Operating System .*",
-    "https://sdk.impossibleos.co/": r"Impossible SDK: A small C kit .*",
-    "https://brand.impossibleos.co/": r"Impossible OS Icon gallery",
-    "https://fonts.impossibleos.co/": r"Impossible OS fonts",
+    "https://impossibleos.co/": r"Impossible OS: .*",
+    "https://sdk.impossibleos.co/": r"Impossible SDK: .*",
+    "https://brand.impossibleos.co/": r"Impossible Brand: .*",
+    "https://fonts.impossibleos.co/": r"Impossible (OS f|F)onts\b.*",
 }
 # What each badge has to say, by its words on the page.
 BADGES = {
