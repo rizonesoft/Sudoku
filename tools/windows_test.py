@@ -1,6 +1,7 @@
 """Launch Sudoku Windows tests through the SDK selected by app_build or sdk.json."""
 
 import functools
+import hashlib
 import os
 import runpy
 import shutil
@@ -75,3 +76,65 @@ def capture_root():
             ["wslpath", "-u", result.stdout.strip()], text=True, timeout=5
         ).strip()
     )
+
+
+def sdk_parts():
+    """The SDK's own list of its tools, by name, and the module that knows where each is."""
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True  # The SDK archive is verified byte for byte.
+    sys.path.insert(0, str(Path(launcher()["__file__"]).parent))
+    try:
+        import bootstrap
+    finally:
+        sys.path.pop(0)
+        sys.dont_write_bytecode = previous
+    return bootstrap, {
+        p["name"]: p for p in bootstrap.components() + bootstrap.sources()
+    }
+
+
+def released(program):
+    """Nothing when this is the Sudoku.exe that the build linked last from the files as they are, or else what is wrong."""
+    program = Path(program)
+    said = program.parent / "Sudoku.sha256"
+    if not program.is_file():
+        return f"{program} is not there: build it first"
+    linked = said.read_text(encoding="utf-8").split() if said.is_file() else []
+    if hashlib.sha256(program.read_bytes()).hexdigest() not in linked:
+        return f"{program} is not what the build linked"
+    sources = [ROOT / "CMakeLists.txt", ROOT / "sdk.json"]
+    sources += [p for folder in ("src", "engine") for p in (ROOT / folder).iterdir()]
+    newest = max(sources, key=lambda p: p.stat().st_mtime_ns)
+    if newest.stat().st_mtime_ns > said.stat().st_mtime_ns:
+        return f"{program} is older than {newest.relative_to(ROOT)}: build it again"
+    return None
+
+
+def native(path):
+    """The path as Windows writes it."""
+    if os.name == "nt":
+        return str(path)
+    return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
+
+
+def build_client(folder):
+    """Build the other side of the screen reader's bridge, uia-client.exe.
+
+    It is an ordinary Windows program with the C library and COM, which the SDK's own programs may not have: the pinned
+    compiler builds it by itself, as the SDK's bridge test does.
+    """
+    bootstrap, parts = sdk_parts()
+    clang = bootstrap.home(parts["llvm-mingw"]) / "bin/x86_64-w64-mingw32-clang"
+    client = Path(folder) / "uia-client.exe"
+    subprocess.run(
+        [
+            clang.with_suffix(".exe") if os.name == "nt" else clang,
+            *("-std=c23", "-O2", "-Wall", "-Wextra", "-Werror"),
+            ROOT / "tests/uia_client.c",
+            *("-lole32", "-loleaut32", "-luuid", "-luser32"),
+            "-o",
+            client,
+        ],
+        check=True,
+    )
+    return client

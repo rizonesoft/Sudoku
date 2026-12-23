@@ -6,6 +6,8 @@ set(ENGINE engine/engine.c engine/solve.c engine/techniques.c engine/make.c engi
 set(STYLE src/typeface.c src/colours.c src/surface.c)
 
 impossible_add_program(Sudoku WINDOW TIER 2 SOURCES src/main.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
+# What the build linked last, so that the tools that measure it refuse any other program of that name.
+add_custom_command(TARGET Sudoku POST_BUILD COMMAND "${CMAKE_COMMAND}" -E sha256sum Sudoku.exe > Sudoku.sha256 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" VERBATIM)
 impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c ${ENGINE})
 impossible_add_program(appearance-tests CONSOLE TIER 0 SOURCES tests/appearance_tests.c ${STYLE})
 impossible_add_program(window-tests CONSOLE TIER 0 SOURCES tests/window_tests.c tests/grid_tests.c tests/key_tests.c tests/play_tests.c tests/key_list.c tests/message_tests.c tests/menu_tests.c tests/size_tests.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c ${ENGINE} ${STYLE})
@@ -23,6 +25,8 @@ impossible_add_program(contrast-tests CONSOLE TIER 2 SOURCES tests/contrast_test
 impossible_add_program(accessible-tests CONSOLE TIER 2 SOURCES tests/accessible_tests.c tests/accessible_store.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c ${ENGINE} ${STYLE})
 impossible_add_program(live-window WINDOW NOT_SHIPPED TIER 2 SOURCES tests/live_window.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
 impossible_add_program(clipboard-read CONSOLE TIER 2 SOURCES tests/clipboard_read.c src/own_view.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c ${ENGINE} ${STYLE})
+# The program with a fault that tests/test_measure.py plants by the name of its file.
+impossible_add_program(planted WINDOW NOT_SHIPPED TIER 2 SOURCES tests/planted.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
 # No grid is known that takes the engine to its limits, so the test of one's own puzzle can give those answers itself.
 set_source_files_properties(src/own_view.c PROPERTIES COMPILE_DEFINITIONS
     "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,own-view-tests>:own_check=check_probe>")
