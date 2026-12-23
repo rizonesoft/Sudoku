@@ -1318,6 +1318,10 @@ The frames are proved at 96 DPI, some of them without the title bar. This proves
 
 ## 26. Endurance, notices and the archive
 
+> **Started:** 2026-12-23T09:17Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T09:20Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s26-chain1.md`.
+
 What a person downloads, proved over time.
 
 **Corrected 2026-12-22:** What stands already: `prove.py` builds and tests, the live window has been driven through every control, and `build/<host>/objects.json` names each object that is linked with its source. What does not: nothing runs longer than two minutes, the program has no icon and no version in Explorer, `app.json` says 0.0.0, no notice goes with the fonts, and there is no archive. The installer, file types, updates and signing are Impossible SDK's `D08 T01` and not of this section: an archive is unpacked, and Windows says that its publisher is unknown.
@@ -1367,6 +1371,10 @@ What a person downloads, proved over time.
 **Corrected 2026-12-22:** `README.md`, `tools/pictures.py` and `docs/pictures/` are made in §32, which the operator asked for early. This section keeps the archive's `README.txt` and the last look at both when all is built.
 
 **Corrected 2026-12-22:** After the plan review. Version 1.0.0 has its place: an item of §27 sets it after the operator's approval, and makes archive, record and checks again.
+
+**Corrected 2026-12-23:** What the sections before it took over. `tools/measure.py` and its limits of start, memory and rest are §29's: this section runs them on the program of the archive and puts the numbers in its record. `tests/leak.c`, `soak-leak.exe` and `soak-handle.exe` are not made. The control of `tools/soak.py` copies §29's `planted.exe` as `planted-memory.exe` and `planted-handle.exe`, which lose 4 KB and one handle with each frame, and `tools/package.py` refuses that program as a test build. `README.md` and its pictures are §32's, so what is left here is that `tools/pictures.py --check` passes and that `README.txt` is made from them.
+
+**Corrected 2026-12-23:** Which file a running program holds is nothing that Windows tells another program. So `tools/drive.py` gives each program its own new folder as `LOCALAPPDATA` and `USERPROFILE`, waits until the kept file or its lock is in that folder, and sends no input before. A file that does not come there in time stops the program and fails the run. The wait for a kept puzzle in `src/main.c`, 300 ms today, becomes 150 ms.
 
 **Phase:** 3
 **Needs:** display-session
