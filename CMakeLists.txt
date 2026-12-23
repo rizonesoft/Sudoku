@@ -14,6 +14,9 @@ impossible_add_program(own-view-tests CONSOLE TIER 2 SOURCES tests/own_view_test
 impossible_add_program(Sudoku-capture WINDOW TIER 1 SOURCES tests/capture.c src/own_view.c src/window.c src/keys.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/grid.c ${ENGINE} ${STYLE})
 impossible_add_program(live-window WINDOW TIER 2 SOURCES tests/live_window.c src/flow.c src/own_view.c src/maker.c src/window.c src/keys.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
 impossible_add_program(clipboard-read CONSOLE TIER 2 SOURCES tests/clipboard_read.c src/own_view.c src/window.c src/keys.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/grid.c ${ENGINE} ${STYLE})
+# No grid is known that takes the engine to its limits, so the test of one's own puzzle can give those answers itself.
+set_source_files_properties(src/own_view.c PROPERTIES COMPILE_DEFINITIONS
+    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,own-view-tests>:own_check=check_probe>")
 # The live window test measures how long the disk takes to write the save.
 set_source_files_properties(src/store_file.c PROPERTIES COMPILE_DEFINITIONS
     "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,live-window>:im_file_lock_write=timed_lock_write>")

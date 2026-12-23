@@ -1,6 +1,13 @@
 /* A puzzle of one's own: typed, pasted, refused, begun and cancelled. */
 #include "flow_fixture.h"
 
+/* The engine's answer, or the one that is asked for. CMakeLists.txt puts this in its place. */
+static OwnStatus answered;
+OwnStatus check_probe(const uint8_t draft[81], Work work, OwnResult *out) {
+    OwnStatus status = own_check(draft, work, out);
+    return answered ? answered : status;
+}
+
 /* The clipboard of the test. */
 static const char *copied;
 static size_t copied_length;
@@ -34,6 +41,7 @@ static bool put(const char *text) {
     trouble = IM_CLIPBOARD_OK;
     return chord('V', IM_MOD_CTRL, false);
 }
+static bool twice; /* the next press is the second of a double click */
 static bool press(int device, im_rect r) {
     Command c;
     im_event e = {.kind = device ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
@@ -41,6 +49,7 @@ static bool press(int device, im_rect r) {
                                   : device    ? IM_POINTER_KIND_PEN
                                               : IM_POINTER_KIND_MOUSE,
                   .mouse_button = device ? 0 : IM_MOUSE_BUTTON_PRIMARY,
+                  .is_double_click = twice,
                   .x = (r.left + r.right) / (2 * IM_ONE),
                   .y = (r.top + r.bottom) / (2 * IM_ONE)};
     window_event(&view, &e, &c);
@@ -140,6 +149,16 @@ static int types(void) {
                 }
             }
         CHECK(!g->used && !g->started && untouched());
+    }
+    // Two quick clicks or taps lock a digit in play. Here they give the same number twice.
+    for (int device = 0; device < 3; device++) {
+        CHECK(fresh() && open_entry() && press(device, grid_cell(view.grid, 40)));
+        for (int k = 0; k < 4; k++) {
+            twice = !device && k % 2;
+            CHECK(press(device, control(DIGIT_1 + 4)->box) && !view.lock && view.game->clues[40] == 5 &&
+                  typed() == 1);
+        }
+        twice = false;
     }
     // Two alike are both marked when the second is typed, and with the setting off neither is.
     view.clashes = true;
@@ -318,6 +337,22 @@ static int starts(void) {
                 CHECK(view.game->clues[k] == bad[i].text[k] - '0');
             CHECK(!i || (key(39) && im_equal(view.said, bad[i].words)));
         }
+        // What no grid here brings about: the search or the difficulty check gives up.
+        static const struct {
+            OwnStatus status;
+            const char *words;
+        } ends[] = {{OWN_SEARCH_LIMIT, "The search stopped before it could confirm a unique solution."},
+                    {OWN_GRADE_LIMIT, "The difficulty check reached its limit."},
+                    {OWN_GRADE_INVALID, "The difficulty check could not start."},
+                    {OWN_INVALID, "Enter digits from 1 to 9 or leave squares empty."}};
+        CHECK(put(grid));
+        for (int i = 0; i < 4; i++) {
+            answered = ends[i].status;
+            CHECK(send(OWN_START) && im_equal(view.said, ends[i].words) && untouched() && entering());
+            for (int k = 0; k < 81; k++)
+                CHECK(view.game->clues[k] == grid[k] - '0' && view.game->board.grid[k] == grid[k] - '0');
+        }
+        answered = OWN_READY;
         CHECK(put(grid));
         // By the keyboard, first refused by the file.
         for (int k = 0; k < 40 && view.focus != OWN_CANCEL; k++)
