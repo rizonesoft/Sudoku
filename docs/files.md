@@ -1,10 +1,6 @@
 # Your files
 <!-- D01 T01 §8 -->
 
-<!-- review -->
-In review: The puzzle that waits. The program on `main` does it, and its last checks still run.
-<!-- /review -->
-
 Sudoku keeps one file on your PC and sends nothing anywhere. It has no account, and it calls no part of Windows that uses the network.
 
 ## Where is my puzzle?

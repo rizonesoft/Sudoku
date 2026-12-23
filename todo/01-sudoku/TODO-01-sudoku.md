@@ -53,7 +53,7 @@ title: "TODO-01 -- Sudoku"
 | 19 | §19 | One's own puzzle in the window | §18, §5 | [x] |
 | 20 | §20 | Statistics and help | §8, §17, §19 | [x] |
 | 21 | §21 | Settings | §8, §19, §20 | [x] |
-| 22 | §22 | The puzzle that waits | §8, §18 | [ ] |
+| 22 | §22 | The puzzle that waits | §8, §18 | [x] |
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
 | 24 | §24 | Small windows and maximise | §23 | [ ] |
 | 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [ ] |
@@ -1097,9 +1097,12 @@ Close the window in the middle of a puzzle and find it there again.
 - [x] Come back with the clock stopped. Done when: it starts with the next move, and pause, minimising, the lock and the end of the session have saved the time. Cheaper substitute: running at once.
 - [x] Start a new player with an Easy puzzle. Done when: no demo entry and no demo time is ever there. Cheaper substitute: the fixture.
 - [x] Bring the window back inside a screen that is still there in `src/place.c`. Done when: a removed monitor never hides it, and the page's own size, a size by hand and a maximised window come back as they were at 100, 150 and 300 percent. Cheaper substitute: the old place.
-- [ ] Commit: `window: the puzzle that waits`
+- [x] Commit: `window: the puzzle that waits`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-23 | §22 | 8c414a2b629369f3cf3ec4431ec6e02480810af8
+> **Review:** `docs/reviews/d01-t01-s22.json`
 
 ## 23. Screen reader
 

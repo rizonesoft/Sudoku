@@ -47,7 +47,7 @@ Sections: 19 | Checklist items: 140
 | [x]    | D01 T01 §19 | One's own puzzle in the window              | display-session                | 6     |
 | [x]    | D01 T01 §20 | Statistics and help                         | display-session, dialog        | 7     |
 | [x]    | D01 T01 §21 | Settings                                    | display-session, settings      | 7     |
-| [ ]    | D01 T01 §22 | The puzzle that waits                       | display-session                | 9     |
+| [x]    | D01 T01 §22 | The puzzle that waits                       | display-session                | 9     |
 | [ ]    | D01 T01 §23 | Screen reader                               | display-session, uia           | 10    |
 | [ ]    | D01 T01 §24 | Small windows and maximise                  | display-session                | 10    |
 | [ ]    | D01 T01 §25 | Every scale, contrast and size              | display-session                | 9     |
@@ -73,6 +73,6 @@ Sections: 1 | Checklist items: 5
 | ------ | ----------- | ------------------- | -------- | ----- |
 | [ ]    | D01 T01 §27 | The operator's look | operator | 5     |
 
-Progress: 22/32 verified sections, 1 withdrawn, 2 ready to run now.
+Progress: 23/32 verified sections, 1 withdrawn, 2 ready to run now.
 
-Checklist: 154/218 items completed (includes Commit items).
+Checklist: 155/218 items completed (includes Commit items).
