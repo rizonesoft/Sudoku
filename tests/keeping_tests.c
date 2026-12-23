@@ -123,6 +123,17 @@ static int slowly(void) {
     // No puzzle is known, so the page behind tells of none, and no button of it can be used.
     CHECK(!view.place[0] && !view.left[0] && view.hide_counts && view.hide_timer);
     CHECK(!key_enabled(&view, DIGIT_1) && !key_enabled(&view, TOOL_HINT) && !key_enabled(&view, PAUSE));
+    Element parts[QUESTION_NODES]; // the last one is the part of the bar that moves
+    CHECK(question_place(&view));
+    int count = question_elements(&view, parts), whole = count, at = count;
+    while (count--)
+        if (parts[count].fill == CYAN)
+            at = count;
+        else if (parts[count].name && im_equal(parts[count].name, "bar"))
+            whole = count;
+    im_fixed third = (parts[whole].box.right - parts[whole].box.left) / 3;
+    CHECK(third > 0 && parts[at].box.left == parts[whole].box.left &&
+          parts[at].box.right - parts[at].box.left == third);
     Game nothing = flow.empty;
     for (int k = '1'; k <= '9'; k++)
         CHECK(key(k));

@@ -1994,6 +1994,34 @@ class Transactions(unittest.TestCase):
         self.assertTrue(ui.IsZoomed(hwnd))
         ui.ShowWindow(hwnd, 9)
         message((450, 656), (450, 752))
+        # Every size: all is reached at 320 x 480, and what was played stands.
+        margin = width - 450, height - 656
+
+        def make(wide, high):
+            self.assertTrue(
+                ui.SetWindowPos(
+                    hwnd, None, 0, 0, wide + margin[0], high + margin[1], 0x16
+                )
+            )
+
+        make(100, 100)
+        self.assertEqual(size(), (320, 320))
+        make(320, 480)
+        self.assertEqual(size(), (320, 480))
+        self.assertEqual(paint(17), b"sizes ok\n")
+        make(320, 500)
+        self.assertEqual(paint(17), b"sizes ok\n")
+        ui.ShowWindow(hwnd, 3)
+        self.assertEqual(paint(17), b"sizes ok\n")
+        ui.ShowWindow(hwnd, 9)
+        self.assertEqual(size(), (320, 500))
+        make(450, 656)
+        self.assertEqual(paint(17), b"sizes ok\n")
+        self.assertEqual(paint(17), b"sizes ok\n")
+        name, median = paint(17).split()
+        self.assertEqual(name, b"ms")
+        print(f"a frame of 1920 x 1080 takes {median.decode()} ms", file=sys.stderr)
+        self.assertLessEqual(int(median), 50)
         self.assertEqual(paint(6), b"draw failed\n")
         self.assertEqual(app.wait(15), 1)
 

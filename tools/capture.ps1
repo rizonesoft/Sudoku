@@ -1,6 +1,6 @@
 # Put this short-lived host in a kill-on-close job before it can spawn Sudoku.
 # Windows then contains every child, even if the renderer exits unexpectedly.
-param($Program, $State, $Theme, $Folder, [int]$Milliseconds)
+param($Program, $State, $Theme, $Folder, [int]$Milliseconds, $Size)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -32,6 +32,7 @@ $info.FileName = $Program
 $info.UseShellExecute = $false
 $info.CreateNoWindow = $true
 $info.Arguments = "--design-state $State --theme $Theme --out `"$Folder`""
+if ($Size) { $info.Arguments += " --size $Size" }
 $child = [System.Diagnostics.Process]::Start($info)
 if (-not $child.WaitForExit($Milliseconds)) {
     [Console]::Error.WriteLine("Capture timed out after $Milliseconds ms")

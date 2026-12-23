@@ -28,6 +28,9 @@ class Window(unittest.TestCase):
     def test_events_and_layout(self):
         run_windows([BUILD / "window-tests.exe"], check=True)
 
+    def test_scrolling(self):
+        run_windows([BUILD / "scroll-tests.exe"], check=True)
+
     def test_replacing_and_pausing(self):
         run_windows([BUILD / "flow-tests.exe"], check=True)
 

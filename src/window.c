@@ -4,6 +4,7 @@
 #include <impossible/base.h>
 #include <impossible/text.h>
 #include <input.h>
+#include <layer.h>
 
 #define PX(n) ((n) * IM_ONE)
 enum { NATIVE_BUTTONS = 3 * 46 }; // minimise, maximise and close, until Windows has measured them
@@ -94,13 +95,15 @@ static void symbol(View *v, im_icon_id icon, im_fixed x, int size, Role ink) {
     node(v, "symbol", box(x, PX(52 - size / 2), PX(size), PX(size)), ink)->icon = icon;
 }
 static bool pressed(View *v, Command cmd) { return v->pressed == cmd && (v->key || v->hover == cmd); }
-static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed w, im_icon_id icon) {
+/* New puzzle in 40 has its symbol alone. */
+static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed w, im_icon_id icon,
+                    int size) {
     Role ink = !available(v, cmd) ? DISABLED : pressed(v, cmd) ? SECONDARY : PRIMARY;
-    int h = cmd == NEW_GAME ? 32 : 36;
+    int h = cmd == NEW_GAME && w > PX(40) ? 32 : 36;
     Element *e = node(v, name, box(x, PX(52 - h / 2), w, PX(h)), ink);
     e->button = cmd;
     e->radius = 4;
-    if (cmd == NEW_GAME) {
+    if (cmd == NEW_GAME && w > PX(40)) {
         e->size = body.size;
         e->face = body.face;
         e->fill = CONTROL;
@@ -109,7 +112,7 @@ static void control(View *v, const char *name, Command cmd, im_fixed x, im_fixed
         Element *label =
             node(v, level_names[v->title], box(x + PX(10), PX(40), w - PX(46), PX(heading.line_height)), ink);
         label->face = heading.face;
-        label->size = heading.size;
+        label->size = size;
         symbol(v, icon, x + w - PX(28), 18, ink);
     } else
         symbol(v, icon, x + PX(11), 18, ink);
@@ -141,13 +144,72 @@ static void cover(View *v) {
     button->fill = ACTION_TOP;
     button->button = RESUME;
 }
-void layout(View *v) {
-    if (v->lock && !key_available(v, LOCK_CELL))
-        v->lock = 0;
+/* The width of the grid in a window of this size. 302 is what does not grow, with a message of two lines. */
+static im_fixed grid_width(im_fixed width, im_fixed height) {
+    int64_t high = ((int64_t)height - PX(302)) * 1000 / 1124, wide = width - PX(32);
+    high = high < PX(418) ? PX(418) : high;
+    return (im_fixed)((wide < high ? wide : high) / IM_ONE * IM_ONE);
+}
+/* The level with its time and the three buttons, from left to right. What has no room side by side first has
+   the time in a second line, then New puzzle without its words, then the level in the size of the text. */
+static void row_layout(View *v, im_fixed width) {
+    im_fixed nw = text_width(v, "New puzzle", body.face, body.size) + PX(48);
+    im_fixed timer = v->hide_timer ? 0 : text_width(v, v->clock, REGULAR, 16);
+    int size = heading.size;
+    im_fixed title = text_width(v, level_names[v->title], heading.face, size);
+    im_fixed pause = width - PX(50 + 42) - nw;
+    bool wrap = title + PX(56) + timer > pause;
+    im_fixed column = wrap && timer > title ? timer : title;
+    if (column + PX(6 + 46) > pause) {
+        nw = PX(40);
+        pause = width - PX(50 + 42) - nw;
+    }
+    if (column + PX(6 + 46) > pause) {
+        size = body.size;
+        title = text_width(v, level_names[v->title], heading.face, size);
+        column = timer > title ? timer : title;
+    }
+    control(v, "Difficulty", DIFFICULTY, PX(6), column + PX(46), IM_ICON_CHEVRON_DOWN_SMALL, size);
+    if (!v->hide_timer) {
+        im_rect time = box(pause - PX(2) - timer, PX(42), timer, PX(20));
+        if (wrap) {
+            v->nodes[1].box = box(PX(16), PX(32), title, PX(20));
+            time = box(PX(16), PX(52), timer, PX(20));
+        }
+        node(v, v->clock, time, SECONDARY)->size = 16;
+    }
+    control(v, "Pause (P)", PAUSE, pause, PX(40), IM_ICON_PAUSE, 0);
+    control(v, "New puzzle", NEW_GAME, width - PX(50) - nw, nw, IM_ICON_ADD, 0);
+    control(v, "More", MORE, width - PX(48), PX(40), IM_ICON_MORE, 0);
+}
+/* The place, the bar and how many are to go, around `mid`. */
+static void foot_layout(View *v, im_fixed width, im_fixed mid, int full) {
+    im_fixed w = text_width(v, v->place, small.face, small.size),
+             remaining = text_width(v, v->left, small.face, small.size);
+    Element *place = node(v, v->place, box(PX(18), mid - PX(10), w, PX(20)), SECONDARY);
+    place->size = small.size;
+    place->face = small.face;
+    im_fixed x = PX(32) + w, bar = width - PX(32) - remaining - x;
+    for (int i = 0; i < 2; i++) {
+        Element *e =
+            node(v, i ? "i" : "bar",
+                 box(x, mid - PX(3) / 2, i ? (im_fixed)((int64_t)bar * full / 81) : bar, PX(3)), SECONDARY);
+        e->radius = 2;
+        e->fill = i ? CYAN : LINE;
+    }
+    Element *left =
+        node(v, v->left, box(width - PX(18) - remaining, mid - PX(10), remaining, PX(20)), SECONDARY);
+    left->size = small.size;
+    left->face = small.face;
+}
+static void place(View *v) {
     int full = labels(v);
-    v->grid = box(PX(16), PX(76), PX(418), PX(418));
-    v->tools = box(PX(16), PX(502), PX(418), PX(52));
-    v->digits = box(PX(16), PX(562), PX(418), PX(418) * 31 / 250);
+    im_fixed width = v->own_size ? PX(450) : v->client_width;
+    im_fixed w = v->own_size ? PX(418) : grid_width(width, v->client_height);
+    im_fixed left = (width - w) / (2 * IM_ONE) * IM_ONE, top = PX(76) - (v->own_size ? 0 : v->page.offset);
+    v->grid = box(left, top, w, w);
+    v->tools = box(left, v->grid.bottom + PX(8), w, PX(52));
+    v->digits = box(left, v->tools.bottom + PX(8), w, w * 31LL / 250);
     v->count = 0;
     if (!command_enabled(v, v->hover))
         v->hover = NONE;
@@ -158,47 +220,37 @@ void layout(View *v) {
     }
     if (!command_enabled(v, v->pressed))
         cancel_press(v);
-    im_fixed nw = text_width(v, "New puzzle", body.face, body.size) + PX(48);
-    im_fixed pause = PX(400 - 42) - nw;
-    im_fixed title = text_width(v, level_names[v->title], heading.face, heading.size);
-    im_fixed timer = v->hide_timer ? 0 : text_width(v, v->clock, REGULAR, 16);
-    // Wrap a long clock below the title inside the same 40 DIP row.
-    bool wrap = title + PX(56) + timer > pause;
-    im_fixed column = wrap && timer > title ? timer : title;
-    control(v, "Difficulty", DIFFICULTY, PX(6), column + PX(46), IM_ICON_CHEVRON_DOWN_SMALL);
-    if (!v->hide_timer) {
-        im_rect time = box(pause - PX(2) - timer, PX(42), timer, PX(20));
-        if (wrap) {
-            v->nodes[1].box = box(PX(16), PX(32), title, PX(20));
-            time = box(PX(16), PX(52), timer, PX(20));
-        }
-        node(v, v->clock, time, SECONDARY)->size = 16;
-    }
-    control(v, "Pause (P)", PAUSE, pause, PX(40), IM_ICON_PAUSE);
-    control(v, "New puzzle", NEW_GAME, PX(400) - nw, nw, IM_ICON_ADD);
-    control(v, "More", MORE, PX(402), PX(40), IM_ICON_MORE);
-    im_fixed said = message_layout(v, v->digits.bottom, PX(16), PX(434));
+    row_layout(v, width);
+    int row = v->count;
+    im_fixed said = message_layout(v, v->digits.bottom, left, left + w);
     v->height = 656 + said / IM_ONE;
-    im_fixed mid = v->digits.bottom + PX(22) + said;
-    im_fixed w = text_width(v, v->place, small.face, small.size),
-             remaining = text_width(v, v->left, small.face, small.size);
-    Element *place = node(v, v->place, box(PX(18), mid - PX(10), w, PX(20)), SECONDARY);
-    place->size = small.size;
-    place->face = small.face;
-    im_fixed x = PX(32) + w, bar = PX(418) - remaining - x;
-    for (int i = 0; i < 2; i++) {
-        Element *e =
-            node(v, i ? "i" : "bar",
-                 box(x, mid - PX(3) / 2, i ? (im_fixed)((int64_t)bar * full / 81) : bar, PX(3)), SECONDARY);
-        e->radius = 2;
-        e->fill = i ? CYAN : LINE;
-    }
-    Element *left = node(v, v->left, box(PX(432) - remaining, mid - PX(10), remaining, PX(20)), SECONDARY);
-    left->size = small.size;
-    left->face = small.face;
+    int foot = v->count;
+    // The foot is at the end of the window. The page is a part of a pixel lower than its window is high.
+    im_fixed end = v->digits.bottom + said + PX(2 + 40);
+    im_fixed over = v->own_size ? 0 : end + v->page.offset - v->client_height;
+    if (!v->own_size)
+        end = over > -IM_ONE && over <= 0 ? end : v->client_height;
+    foot_layout(v, width, end - PX(20), full);
+    for (int i = 0; i < v->count; i++)
+        v->nodes[i].pinned = i < row || i >= foot;
     if (v->game->paused)
         cover(v);
     key_layout(v);
+    page_limit(v, over > 0 ? over + PX(2) : 0);
+}
+static void dismiss(View *v);
+void layout(View *v) {
+    if (v->lock && !key_available(v, LOCK_CELL))
+        v->lock = 0;
+    im_fixed before = v->page.offset;
+    place(v);
+    if (page_follow(v) || v->page.offset != before)
+        place(v);
+    for (int i = 0; v->tip_owner && i < v->count; i++) {
+        const im_rect *was = &v->tip.owner_rect, *is = &v->nodes[i].box;
+        if (v->nodes[i].button == v->tip_owner && (was->left != is->left || was->top != is->top))
+            dismiss(v); // the button is elsewhere now, and its tip would be another one's
+    }
 }
 static const im_allocator alloc;
 bool view_init(View *v, Game *game) {
@@ -215,6 +267,7 @@ bool view_init(View *v, Game *game) {
                 .text_scale = 100,
                 .client_width = PX(450),
                 .client_height = PX(656),
+                .own_size = true,
                 .peers = true};
     if (!typeface_init(&v->fonts))
         return false;
@@ -315,12 +368,13 @@ static bool on_grid(Command c) { return c == LOCK_CELL || c == CELL; }
 static Command hit(View *v, const im_event *e) {
     if (v->scale <= 0)
         return NONE;
-    int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale, y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale;
+    im_fixed x = dip(v, e->x), y = dip(v, e->y);
+    bool outside = page_scrolls(v) && (y < page_room(v).top || y >= page_room(v).bottom);
     for (int i = 0; i < v->count + v->key_count; i++) {
         Element *a = element(v, i);
         im_rect b = a->box;
-        if (a->button && command_enabled(v, a->button) && x >= b.left && x < b.right && y >= b.top &&
-            y < b.bottom)
+        if (a->button && !(outside && !a->pinned) && command_enabled(v, a->button) && x >= b.left &&
+            x < b.right && y >= b.top && y < b.bottom)
             return a->button;
     }
     if (grid_hit(v, e->x, e->y) >= 0 && key_enabled(v, CELL))
@@ -333,26 +387,25 @@ static void dismiss(View *v) {
 }
 
 static void tooltip(View *v, const im_event *e) {
-    Command owner = v->hover == NEW_GAME || v->hover >= TOOL_UNDO ? NONE : v->hover;
+    Command owner = v->hover >= TOOL_UNDO ? NONE : v->hover;
     if (owner && owner != v->tip_owner) {
         dismiss(v);
         for (int i = 0; i < v->count; i++) {
             Element *a = &v->nodes[i];
-            if (a->button != owner)
+            if (a->button != owner || (owner == NEW_GAME && a->fill == CONTROL)) // it says it itself
                 continue;
             v->tip_owner = owner;
             v->tip.owner_rect = a->box;
             // Windows draws its buttons over the title bar, so a tip stays below it.
-            v->tip.work_area = box(0, PX(TITLE_HEIGHT), PX(450), PX(v->height));
+            v->tip.work_area = box(0, PX(TITLE_HEIGHT), v->client_width, v->client_height);
             im_tooltip_set_text(&v->tip, &v->fonts.face[REGULAR], a->name, im_length(a->name));
             break;
         }
     }
     if (!v->tip_owner)
         return;
-    int64_t x = (int64_t)e->x * IM_ONE * IM_ONE / v->scale;
-    int64_t y = (int64_t)e->y * IM_ONE * IM_ONE / v->scale;
-    if (x < 0 || x >= PX(450) || y < 0 || y >= PX(v->height))
+    im_fixed x = dip(v, e->x), y = dip(v, e->y);
+    if (x < 0 || x >= v->client_width || y < 0 || y >= v->client_height)
         dismiss(v);
     else
         im_tooltip_on_pointer_move(&v->tip, x, y, v->now_ms);
@@ -377,6 +430,11 @@ uint32_t next_frame(const View *v) {
     uint32_t menu = menu_frame(v);
     if (menu && (!tip || menu < tip))
         tip = menu;
+    if (v->page.run.active)
+        tip = 16;
+    uint32_t click = page_scrolls(v) ? second_click(v) : 0; // the page follows then
+    if (click && (!tip || click < tip))
+        tip = click;
     uint32_t question = question_frame(v);
     if (question && (!tip || question < tip))
         tip = question;
@@ -452,13 +510,16 @@ Command handle(View *v, const im_event *e) {
             break;
         }
         if (e->mods & IM_MOD_CTRL) { // undo and redo; every other one is for Windows
-            cmd = play_key(v, e);
+            if ((cmd = play_key(v, e)))
+                v->page.played = true;
             break;
         }
         if (lock_shortcut(v, e))
             break;
-        if ((cmd = play_key(v, e)))
+        if ((cmd = play_key(v, e))) {
+            v->page.played = true;
             break;
+        }
         if (e->key == 9) {
             v->grid_keyboard = false;
             cancel_press(v);
@@ -499,6 +560,7 @@ Command handle(View *v, const im_event *e) {
             v->hover = v->pressed = hit(v, e);
             v->focus = v->game->paused ? RESUME : on_grid(v->pressed) ? NONE : v->pressed;
             v->down_ms = v->now_ms;
+            v->hold_locked = false;
             key_contact(v, e, true);
             if (on_grid(v->pressed))
                 v->target = grid_hit(v, e->x, e->y);
@@ -605,7 +667,7 @@ static bool label(View *v, im_surface *surface, Element *e, im_rect b, uint32_t 
         size -= size / 25;
     }
     im_fixed y = text_foot(font, size, b.top, b.bottom);
-    im_fixed x = b.left + (e->button == NEW_GAME ? 36 * v->scale : 0);
+    im_fixed x = b.left + (e->button == NEW_GAME && e->size ? 36 * v->scale : 0);
     for (const char *p = e->name; *p; p++) {
         im_fixed cell = advance(font, *p, size, !e->owner), natural = advance(font, *p, size, false);
         if (!im_font_draw_glyph(surface, alloc, font, im_font_glyph_index(font, *p), x + (cell - natural) / 2,
@@ -670,13 +732,13 @@ static bool cover_text(View *v, im_surface *s, const Style *style) {
     }
     return true;
 }
-static bool draw(im_surface *s, const Style *style, void *context) {
-    View *v = context;
+/* The row and the foot, or the page between them. */
+static bool elements_draw(View *v, im_surface *s, const Style *style, bool pinned) {
     bool covered = menu_shown(v) || v->calendar.open || question_shown(v); // the focus is in there
-    if (!im_title_bar_draw(&v->caption, s))
-        return false;
     for (int i = 0; i < v->count + v->key_count; i++) {
         Element *e = element(v, i);
+        if (e->pinned != pinned)
+            continue;
         im_rect r = e->box;
         im_rect b = {scaled(r.left, v->scale), scaled(r.top, v->scale), scaled(r.right, v->scale),
                      scaled(r.bottom, v->scale)};
@@ -703,7 +765,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
                 message_button(s, style, e, b, state);
             else if (c >= TOOL_UNDO)
                 key_background(v, s, style, e, b);
-            else if (c == NEW_GAME)
+            else if (e->fill == CONTROL)
                 plain_button(s, style, b, state);
             else
                 im_draw_button(s, b, IM_BUTTON_SUBTLE, state);
@@ -738,9 +800,28 @@ static bool draw(im_surface *s, const Style *style, void *context) {
         if ((e->size || e->digit_size) && !e->wrapped && !label(v, s, e, text_box, ink))
             return false;
     }
-    if (v->game->paused && !cover_text(v, s, style))
+    return true;
+}
+/* What scrolls is cut off at the row and at the foot, and the bar tells where it is. */
+static bool page_draw(View *v, im_surface *s, const Style *style) {
+    bool scrolls = page_scrolls(v);
+    if (scrolls && !im_layer_push_clip_rect(s->layers, device_box(page_room(v), v->scale)))
         return false;
-    if (!message_draw(v, s, style) || !question_draw(v, s, style) || !menu_draw(v, s, style))
+    bool ok = elements_draw(v, s, style, false) && (!v->game->paused || cover_text(v, s, style)) &&
+              message_draw(v, s, style);
+    if (!scrolls)
+        return ok;
+    im_layer_pop_clip(s->layers);
+    im_fixed round = 3 * v->scale / 2;
+    im_fill_argb(s, device_box(page_bar(v), v->scale), (im_radii){round, round, round, round},
+                 style->colour[SECONDARY]);
+    return ok;
+}
+static bool draw(im_surface *s, const Style *style, void *context) {
+    View *v = context;
+    if (!im_title_bar_draw(&v->caption, s) || !elements_draw(v, s, style, true) || !page_draw(v, s, style))
+        return false;
+    if (!question_draw(v, s, style) || !menu_draw(v, s, style))
         return false;
     if (v->tip.is_open) {
         im_tooltip_set_allocator(&v->tip, alloc);
@@ -754,11 +835,12 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
         cancel_press(v);
     hold_step(v);
     menu_refresh(v);
-    layout(v);
     v->scale = dest->scale;
+    v->client_width = dip(v, dest->width);
+    v->client_height = dip(v, dest->height);
+    page_step(v);
+    layout(v);
     v->palette = style->palette;
-    v->client_width = (im_fixed)((int64_t)dest->width * IM_ONE * IM_ONE / dest->scale);
-    v->client_height = (im_fixed)((int64_t)dest->height * IM_ONE * IM_ONE / dest->scale);
     v->active = active;
     if (!active || !command_enabled(v, v->tip_owner))
         dismiss(v);

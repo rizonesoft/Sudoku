@@ -79,7 +79,7 @@ def run(command, timeout):
             raise ValueError(f"{command[0]} exited with {code}")
 
 
-def launch(app, state, theme, folder, timeout=30):
+def launch(app, state, theme, folder, timeout=30, size=None):
     if app.suffix.lower() == ".exe":
         shell = (
             shutil.which("powershell.exe")
@@ -106,11 +106,16 @@ def launch(app, state, theme, folder, timeout=30):
                 theme,
                 windows(folder),
                 str(timeout * 1000),
+                *([size] if size else []),
             ],
             timeout + 10,
         )
     else:
-        run([app, "--design-state", state, "--theme", theme, "--out", folder], timeout)
+        run(
+            [app, "--design-state", state, "--theme", theme, "--out", folder]
+            + (["--size", size] if size else []),
+            timeout,
+        )
 
 
 def ordinary(path):
@@ -120,17 +125,20 @@ def ordinary(path):
     return path
 
 
-def capture(app, state, theme, size, out):
+def capture(app, state, theme, size, out, other=False):
     key = f"{state}-{theme}"
     if app.suffix.lower() == ".exe":
         with tempfile.TemporaryDirectory(dir=capture_root()) as tmp:
-            return collect(app, state, theme, size, out, Path(tmp) / key)
-    return collect(app, state, theme, size, out, out / key)
+            return collect(app, state, theme, size, out, Path(tmp) / key, other)
+    return collect(app, state, theme, size, out, out / key, other)
 
 
-def collect(app, state, theme, size, out, folder):
+def collect(app, state, theme, size, out, folder, other=False):
     key = f"{state}-{theme}"
-    launch(app, state, theme, folder)
+    if other:  # not the page's own
+        launch(app, state, theme, folder, size="x".join(map(str, size)))
+    else:
+        launch(app, state, theme, folder)
     if folder.is_symlink():
         raise ValueError("capture directory replaced")
     path = ordinary(folder / f"{key}.png")
@@ -193,6 +201,7 @@ def main():
     parser.add_argument("--program", type=Path)
     parser.add_argument("--below-title", action="store_true")
     parser.add_argument("--within")
+    parser.add_argument("--width", type=int, choices=design.WIDTHS)
     args = parser.parse_args()
     try:
         want = json.loads(design.LAYOUT.read_text(encoding="utf-8"))
@@ -200,7 +209,9 @@ def main():
         selected = ", ".join(map(design.slug, args.states)) or "all states"
         print(f"{selected} (dark/light): {design.LAYOUT}: {error}", file=sys.stderr)
         return 1
-    states = list(dict.fromkeys(map(design.slug, args.states))) or list(want)
+    states = list(dict.fromkeys(map(design.slug, args.states))) or list(
+        design.GROWING if args.width else want
+    )
     for state in states:
         if state not in want:
             parser.error(f"unknown state {state!r}")
@@ -222,8 +233,13 @@ def main():
                 themes = []
                 for theme in design.THEMES:
                     key = f"{state}-{theme}"
+                    size = want[state]["size"]
+                    other = {}
+                    if args.width:
+                        size = list(design.window(args.width, state))
+                        other = {"other": True}
                     themes.append(
-                        capture(app.resolve(), state, theme, want[state]["size"], out)
+                        capture(app.resolve(), state, theme, size, out, **other)
                     )
                 key = f"{state}-dark/light"
                 layouts[state] = merge(*themes)
@@ -237,6 +253,8 @@ def main():
                 "--states",
                 *states,
             ]
+            if args.width:
+                command.extend(["--width", str(args.width)])
             if args.below_title:
                 command.append("--below-title")
             if args.within is not None:
@@ -245,7 +263,8 @@ def main():
                 command.extend(["--within", args.within])
             if subprocess.run(command, check=False).returncode:
                 print(f"{key}: comparison failed", file=sys.stderr)
-                differences(out, scratch)
+                if not args.width:  # its frames are not kept
+                    differences(out, scratch)
                 return 1
     except (
         OSError,

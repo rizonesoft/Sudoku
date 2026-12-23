@@ -176,9 +176,12 @@ bool message_draw(View *v, im_surface *s, const Style *style) {
     return !message_shown(v) || flow(v, s, style->colour[PRIMARY]) > 0;
 }
 
+static im_fixed button_width(View *v, const char *name, bool action) {
+    return text_width(v, name, action ? SEMIBOLD : REGULAR, body.size) + DIP(24);
+}
 static im_fixed button(View *v, const char *name, Command c, im_fixed right, im_fixed y, bool action) {
     Face face = action ? SEMIBOLD : REGULAR;
-    im_fixed w = text_width(v, name, face, body.size) + DIP(24);
+    im_fixed w = button_width(v, name, action);
     Element *e = node(v, name, (im_rect){right - w, y, right, y + DIP(32)}, action ? ACTION_TEXT : PRIMARY);
     e->button = c;
     e->radius = 4;
@@ -199,6 +202,7 @@ im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right) {
     v->notice = (im_rect){left, top, right, top};
     im_fixed text = flow(v, NULL, 0) * DIP(body.line_height);
     v->notice.bottom = top + text + DIP(12 + 8 + 32 + 12);
+    int card = v->count;
     Element *e = node(v, "msg", v->notice, PRIMARY);
     e->fill = CARD;
     e->radius = 4;
@@ -217,15 +221,21 @@ im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right) {
         e->wrapped = true;
     }
     im_fixed y = top + DIP(12) + text + DIP(8), x = right - DIP(14);
-    if (v->entering)
-        button(v, "Cancel", OWN_CANCEL, button(v, "Start", OWN_START, x, y, true), y, false);
-    else if (v->result)
-        button(v, "Statistics", SAY_STATISTICS, button(v, "New puzzle", SAY_NEW, x, y, true), y, false);
-    else {
-        if (message_has(v, SAY_NEXT))
-            x = button(v, hint_button(v->hint.stage), SAY_NEXT, x, y, true);
-        button(v, "Close", SAY_CLOSE, x, y, false);
+    const char *yes = v->entering ? "Start" : v->result ? "New puzzle" : hint_button(v->hint.stage);
+    const char *no = v->entering ? "Cancel" : v->result ? "Statistics" : "Close";
+    Command go = v->entering ? OWN_START : v->result ? SAY_NEW : SAY_NEXT;
+    Command leave = v->entering ? OWN_CANCEL : v->result ? SAY_STATISTICS : SAY_CLOSE;
+    if (go != SAY_NEXT || message_has(v, SAY_NEXT)) {
+        // Without room for both side by side the first has a line of its own under the other.
+        bool two = button_width(v, yes, true) + DIP(8) + button_width(v, no, false) > x - left - DIP(14);
+        im_fixed next = button(v, yes, go, x, y + (two ? DIP(40) : 0), true);
+        if (two)
+            v->notice.bottom += DIP(40);
+        else
+            x = next;
     }
+    button(v, no, leave, x, y, false);
+    v->nodes[card].box = v->notice;
     return v->notice.bottom - top + DIP(12);
 }
 void message_button(im_surface *s, const Style *style, const Element *e, im_rect b, im_button_state state) {

@@ -9,6 +9,7 @@ static View v;
 static Game game;
 static Date now;
 static bool no_date;
+static bool low; // the lowest window that Windows can make: 1920 x 1080 at 300 percent
 static bool today(Date *d) {
     *d = now;
     return !no_date;
@@ -26,8 +27,9 @@ static bool reset(void) {
     v.menus.alone = v.menus.bar = v.menus.swallow = v.entering = no_date = false;
     v.keyboard = v.grid_keyboard = false;
     v.text_scale = 100;
-    v.client_width = DIP(450);
-    v.client_height = DIP(656);
+    v.client_width = low ? DIP(320) : DIP(450);
+    v.client_height = low ? DIP(312) : DIP(656);
+    v.own_size = !low;
     v.focus = NONE;
     v.title = 0;
     v.day = (Date){0};
@@ -431,6 +433,21 @@ static bool open_days(int device) {
     }
     return !press(device, button_box(DIFFICULTY)) && !press(device, shown(6, true)) && v.calendar.open;
 }
+/* All six weeks and the head stand in the window, apart from each other. */
+static bool whole(void) {
+    const Calendar *c = &v.calendar;
+    if (c->box.left < DIP(4) || c->box.top < DIP(4) || c->box.right > v.client_width - DIP(4) ||
+        c->box.bottom > v.client_height - DIP(4))
+        return false;
+    for (int i = 0; i < 44; i++) {
+        im_rect b = calendar_box(c, i);
+        if (b.left < c->box.left || b.right > c->box.right || b.top < c->box.top ||
+            b.bottom > c->box.bottom || b.bottom - b.top < DIP(32) ||
+            (i >= 9 && b.top < calendar_box(c, i - 7).bottom))
+            return false;
+    }
+    return true;
+}
 static bool calendar(void) {
     for (int device = 0; device < 4;
          device++) { // over a month and a year, to 31 December 2025 and 4 December 2024
@@ -455,6 +472,28 @@ static bool calendar(void) {
         }
         if (c != PICK_DAY || ordinal(v.picked_day) != ordinal((Date){2025, 12, 31}) || !closed() ||
             !focused(DIFFICULTY, device == 3))
+            return false;
+    }
+    // November 2026 has six weeks. A day of its last week is chosen, and one after today is refused.
+    for (int device = 0; device < 4; device++) {
+        if (!reset() || (v.day = (Date){2026, 11, 5}, !open_days(device)) || !at(2026, 11, 5) || !whole())
+            return false;
+        if (device < 3) {
+            if (press(device, calendar_box(&v.calendar, 2 + 35)) != PICK_DAY)
+                return false;
+        } else {
+            for (int i = 0; i < 25; i++)
+                if (key(RIGHT))
+                    return false;
+            if (key(13) != PICK_DAY)
+                return false;
+        }
+        if (ordinal(v.picked_day) != ordinal((Date){2026, 11, 30}) || !closed())
+            return false;
+        if (!reset() || !open_days(device) || !whole())
+            return false;
+        if (device < 3 ? press(device, calendar_box(&v.calendar, 2 + 18)) || !at(2026, 12, 17)
+                       : key(RIGHT) || !at(2026, 12, 17))
             return false;
     }
     // It opens on the day played. No day after today can be reached or pressed.
@@ -484,6 +523,17 @@ static bool calendar(void) {
         !at(1, 1, 1) || key(0x21))
         return false;
     Command c;
+    for (int device = 0; device < 4; device++) {
+        if (!reset() || (now = (Date){1, 1, 3}, !open_days(device)) || !at(1, 1, 3) || !whole() ||
+            calendar_enabled(&v.calendar, 0))
+            return false;
+        if (device < 3 ? press(device, calendar_box(&v.calendar, 0)) || !at(1, 1, 3)
+                       : key(LEFT) || key(LEFT) || key(LEFT) || !at(1, 1, 1) || key(UP) || !at(1, 1, 1))
+            return false;
+        c = device < 3 ? press(device, calendar_box(&v.calendar, 2)) : key(13);
+        if (c != PICK_DAY || ordinal(v.picked_day) != 1 || !closed())
+            return false;
+    }
     // A press that ends on another day chooses none.
     if (!reset() || !open_days(0))
         return false;
@@ -1388,7 +1438,8 @@ int menu_tests(void) {
                : !clocks()           ? 146
                : !days()             ? 155
                : !calendar()         ? 156
-               : !scrolls()          ? 157
+               : (low = true, !calendar()) ? 144
+               : (low = false, !scrolls()) ? 157
                : !question()         ? 158
                : !rows_drawn()       ? 145
                : !one_focus()        ? 148

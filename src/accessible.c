@@ -466,6 +466,13 @@ static void dialog_parts(Accessible *a, Page *g, uint32_t reach) {
     }
 }
 
+/* The level, the time and the buttons above the page, and the place and the count under it. */
+static bool pinned(const Part *p) {
+    unsigned kind = p->key >> 56, which = p->key & ((1 << 24) - 1);
+    return kind == IS_COMMAND
+               ? which <= MORE
+               : kind == IS_TEXT && (which == CLOCK || which == PLACE_TEXT || which == LEFT_TEXT);
+}
 const Page *accessible_page(Accessible *a) {
     View *v = a->view;
     Page *g = &a->pages[!a->now];
@@ -476,7 +483,17 @@ const Page *accessible_page(Accessible *a) {
     bool dialog = question_shown(v), over = menu_shown(v) || v->calendar.open;
     part(g, -1, KEY(IS_WINDOW, 0, 0), IM_ROLE_WINDOW, "Sudoku",
          (im_rect){0, 0, v->client_width, v->client_height}, HERE, 0);
+    int page = g->count;
     page_parts(a, g, dialog ? IM_PEER_STATE_KEYBOARD_FOCUSABLE : over ? ~IM_PEER_STATE_ENABLED : ~0u);
+    // What the page has scrolled out of the window can be brought back. The row and the foot stay.
+    for (int i = page; page_scrolls(v) && i < g->count; i++) {
+        Part *p = &g->parts[i];
+        if (pinned(p))
+            continue;
+        p->patterns |= IM_PAT_SCROLL_ITEM;
+        if (cut(p->box, page_room(v)))
+            p->states |= IM_PEER_STATE_OFFSCREEN;
+    }
     if (dialog)
         dialog_parts(a, g, over ? ~IM_PEER_STATE_ENABLED : ~0u);
     if (v->calendar.open)
@@ -868,6 +885,12 @@ static im_peer_result scroll_to(im_peer_tree *tree, im_peer_id id, void *context
         return r;
     if (kind(p) == IS_ENTRY) {
         menu_reveal(a->view, (size_t)which(p));
+        after(a);
+        a->send(&(im_event){.kind = IM_POINTER_LEAVE});
+        return IM_PEER_OK;
+    }
+    if (!question_shown(a->view)) {
+        page_show(a->view, p->box);
         after(a);
         a->send(&(im_event){.kind = IM_POINTER_LEAVE});
         return IM_PEER_OK;
