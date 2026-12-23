@@ -153,12 +153,25 @@ class Transactions(unittest.TestCase):
         steps = guide.read_text(encoding="utf-8").split("How do I remove")[1]
         program = re.search(r"2\. Delete `([\w.]+)`", steps)[1]
         told = re.search(
-            r"3\. In `%LOCALAPPDATA%\\(\w+)`, delete `(\S+)`, `(\S+)`, `(\S+)`, those with only a number after "
-            r"that, such as `\4\.1`, and each file whose name begins with `(\S+)` and ends with `(\S+)`\.",
+            r"3\. In `%LOCALAPPDATA%\\(\w+)`, delete `(\S+)`, `(\S+)`, `(\S+)`, and `\4\.(\d+)` to `\4\.(\d+)`, "
+            r"where they are there\. .* such as `(\S+)`: after `imtx-` come (\d+), (\d+) and (\d+) of the signs "
+            r"0 to 9 and a to f\.",
             steps,
         )
-        folder, names = told[1], told.group(2, 3, 4)
-        aside, begins, ends = told.group(4, 5, 6)
+        folder, names, aside = told[1], told.group(2, 3, 4), told[4]
+        numbers = range(int(told[5]), int(told[6]) + 1)
+        parts = "-".join(f"[0-9a-f]{{{n}}}" for n in told.group(8, 9, 10))
+        staged = re.escape(f"{names[0]}.imtx-") + parts + re.escape(".part")
+        self.assertRegex(told[7], f"^{staged}$")  # the name that the guide shows
+
+        def named(name):
+            """Whether the guide says to delete it."""
+            return (
+                name in names
+                or name in {f"{aside}.{n}" for n in numbers}
+                or re.fullmatch(staged, name)
+            )
+
         self.assertIn("4. Delete that folder if it is empty now.", steps)
         downloads = self.root / "Downloads"  # the program stands among other files
         downloads.mkdir()
@@ -182,26 +195,41 @@ class Transactions(unittest.TestCase):
         (downloads / program).unlink()
         # A file of the player's or of another program stays, and without one the folder goes too.
         folder = self.root / folder
-        (folder / "puzzle.sdk.imtx-00000001-0000000000000001-00000001.part").touch()
+        # A program that ends inside a save leaves its own file there, and nobody else knows its name.
+        self.path = folder / "puzzle.sdk"
+        self.assertEqual(self.call("save")[1][0], WRITTEN)
+        p = self.start("restart-crash", 1, 1)
+        self.read(p)
+        self.read(p)
+        self.stop(p)
+        left = [p.name for p in folder.iterdir() if ".imtx-" in p.name]
+        self.assertEqual(len(left), 1)
+        self.assertRegex(left[0], f"^{staged}$")
+        (folder / "puzzle.sdk.damaged.9999").touch()
+        stage = "puzzle.sdk.imtx-00000001-0000000000000001-00000001"
         mine = dict.fromkeys(
             (
                 "a.ico",
                 "puzzle backup.sdk",
                 "puzzle.sdk.backup",
                 "puzzle.sdk.damaged.backup",
+                "puzzle.sdk.damaged.0",
+                "puzzle.sdk.damaged.01",
                 "puzzle.sdk.damaged.1.old",
+                "puzzle.sdk.damaged.10000",
+                "puzzle.sdk.imtx-notes.part",
                 "puzzle.sdk.imtx-notes.txt",
+                f"{stage}0.part",
+                f"{stage[:-1]}.part",
+                f"{stage[:-1]}g.part",
+                f"{stage}.part.old",
             ),
             b"mine",
         )
         for name, data in mine.items():
             (folder / name).write_bytes(data)
         for path in folder.iterdir():
-            if (
-                path.name in names
-                or re.fullmatch(re.escape(aside) + r"\.\d+", path.name)
-                or (path.name.startswith(begins) and path.name.endswith(ends))
-            ):
+            if named(path.name):
                 path.unlink()
         self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, mine)
         for name in mine:

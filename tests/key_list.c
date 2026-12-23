@@ -6,9 +6,23 @@
 
 #define DIP(x) ((x) * IM_ONE)
 enum { SHIFT = 0x10, CTRL, ALT };
-typedef enum { PAGE, BUTTON, HELD, LOCKED, PAUSED, BAR, MENU, MORE_MENU, CALENDAR, QUESTION, PLACES } Place;
-static const char *const names[] = {"page", "button", "held",      "locked",   "paused",
-                                    "alt",  "menu",   "more menu", "calendar", "question"};
+typedef enum {
+    PAGE,
+    BUTTON,
+    HELD,
+    LOCKED,
+    PAUSED,
+    BAR,
+    MENU,
+    MORE_MENU,
+    CALENDAR,
+    QUESTION,
+    WAITING,
+    FAILED,
+    PLACES
+} Place;
+static const char *const names[] = {"page", "button",    "held",     "locked",   "paused",  "alt",
+                                    "menu", "more menu", "calendar", "question", "waiting", "failed"};
 static View v, was;
 static Game game, start;
 
@@ -78,7 +92,7 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
     v.last_tap = NONE;
     v.now_ms += 5000;
     v.day = (Date){2026, 11, 18};
-    v.text_scale = at == QUESTION ? 225 : 100;
+    v.text_scale = at >= QUESTION ? 225 : 100;
     game = start;
     game_pause(&game, at == PAUSED, 0);
     layout(&v);
@@ -99,6 +113,13 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
         ok = question_show(&v, &(Ask){.title = "Start this puzzle again?",
                                       .text = "This clears your entries, notes and time.",
                                       .yes = "Start"});
+    else if (at == WAITING)
+        ok = question_show(
+            &v, &(Ask){.title = "Start a new puzzle?", .text = "Making a Medium puzzle…", .moving = true});
+    else if (at == FAILED)
+        ok = question_show(&v, &(Ask){.title = "Start a new puzzle?",
+                                      .warning = "This could not be saved. Try again.",
+                                      .yes = "Try again"});
     if (ok && at == MORE_MENU)
         menu_focus(&v, 2); // the third, so that the first, the last and both beside it are others
     if (ok && (at == MENU || at == CALENDAR)) {
@@ -110,7 +131,7 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
             send((im_event){.kind = IM_KEY_DOWN, .key = 0x27});
         ok = at == MENU || v.calendar.open;
     }
-    if (!ok || at != QUESTION)
+    if (!ok || at < QUESTION)
         return ok;
     // It is laid out as it is drawn, has more words than this window has room for, and is in the middle of
     // them.
@@ -284,6 +305,11 @@ static bool gestures(im_surface *dest, const Style *style) {
         OUTSIDE,
         WORDS,
         DRAG,
+        MADE_NO,
+        MADE_BESIDE,
+        FAILED_YES,
+        FAILED_NO,
+        FAILED_BESIDE,
         WAYS
     };
     static const char *const way[] = {"square",
@@ -303,19 +329,26 @@ static bool gestures(im_surface *dest, const Style *style) {
                                       "cancel in question",
                                       "beside question",
                                       "wheel in question",
-                                      "drag in question"};
+                                      "drag in question",
+                                      "cancel in waiting",
+                                      "beside waiting",
+                                      "again in failed",
+                                      "cancel in failed",
+                                      "beside failed"};
     for (int d = 0; d < 3; d++)
         for (int i = 0; i < WAYS; i++) {
             im_pointer_kind kind = d == 0   ? IM_POINTER_KIND_MOUSE
                                    : d == 1 ? IM_POINTER_KIND_TOUCH
                                             : IM_POINTER_KIND_PEN;
-            Place at = i == INTO      ? LOCKED
-                       : i < ROW      ? PAGE
-                       : i < MORE_ROW ? MENU
-                       : i < DAY      ? MORE_MENU
-                       : i < YES      ? CALENDAR
-                                      : QUESTION;
-            dest->height = at == QUESTION ? 240 : 656;
+            Place at = i == INTO        ? LOCKED
+                       : i < ROW        ? PAGE
+                       : i < MORE_ROW   ? MENU
+                       : i < DAY        ? MORE_MENU
+                       : i < YES        ? CALENDAR
+                       : i < MADE_NO    ? QUESTION
+                       : i < FAILED_YES ? WAITING
+                                        : FAILED;
+            dest->height = at >= QUESTION ? 240 : 656;
             v.client_height = DIP(dest->height);
             if (!stand(at, dest, style))
                 return false;
@@ -337,10 +370,11 @@ static bool gestures(im_surface *dest, const Style *style) {
                 b = calendar_box(&v.calendar, 12);
             const im_dialog_layout *l = &v.question.dialog.layout;
             if (i >= YES) {
-                b = i == YES       ? l->buttons[IM_DIALOG_PRIMARY]
-                    : i == NO      ? l->buttons[IM_DIALOG_CLOSE]
-                    : i == OUTSIDE ? (im_rect){DIP(2), DIP(20), DIP(6), DIP(24)}
-                                   : l->content;
+                b = i == YES || i == FAILED_YES                 ? l->buttons[IM_DIALOG_PRIMARY]
+                    : i == NO || i == MADE_NO || i == FAILED_NO ? l->buttons[IM_DIALOG_CLOSE]
+                    : i == OUTSIDE || i == MADE_BESIDE || i == FAILED_BESIDE
+                        ? (im_rect){DIP(2), DIP(20), DIP(6), DIP(24)}
+                        : l->content;
                 b.top += DIP(TITLE_HEIGHT);
                 b.bottom += DIP(TITLE_HEIGHT);
             }
@@ -404,7 +438,7 @@ int key_list(void) {
     v.scale = IM_ONE;
     v.client_width = DIP(450);
     for (Place at = PAGE; at < PLACES; at++) {
-        dest.height = at == QUESTION ? 240 : 656;
+        dest.height = at >= QUESTION ? 240 : 656;
         v.client_height = DIP(dest.height);
         if (!keys(at, &dest, &style))
             return 2 + at;

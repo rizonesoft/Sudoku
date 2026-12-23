@@ -12,11 +12,13 @@
 import argparse
 import http.client
 import io
+import itertools
 import json
 import re
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -103,7 +105,7 @@ def verified(root=ROOT):
 
 def built(root=ROOT):
     """Those and the section that is in review: all its steps are ticked, and its stamp is still to come.
-    The program and its guide change together; the table of the README waits for the stamp."""
+    The program and its guide change together, and the guide says so; the README waits for the stamp."""
     text = (root / "todo/01-sudoku/TODO-01-sudoku.md").read_text(encoding="utf-8")
     parts = re.split(r"^## (\d+)\. .*\n", text, flags=re.MULTILINE)[1:]
     found = set()
@@ -128,6 +130,42 @@ def written(text, done):
     start, end = "<!-- features -->\n", "<!-- /features -->"
     head, rest = text.split(start)
     return head + start + "\n" + table(done) + "\n\n" + end + rest.split(end)[1]
+
+
+def in_review(text, done, ready, names):
+    """A guide with a line that says which of its sections still wait for their reviews, or without one."""
+    text = re.sub(
+        r"<!-- review -->\n.*?<!-- /review -->\n\n", "", text, flags=re.DOTALL
+    )
+    told = {
+        int(n)
+        for part in re.findall(r"^<!-- D01 T01 (.*?) -->$", text, re.MULTILINE)
+        for n in re.findall(r"\d+", part)
+    }
+    if not (waiting := sorted(told & (ready - done))):
+        return text
+    line = f"In review: {'; '.join(names[n] for n in waiting)}. The program on `main` does it, and its last checks still run."
+    title, rest = text.split("\n\n", 1)
+    return f"{title}\n\n<!-- review -->\n{line}\n<!-- /review -->\n\n{rest}"
+
+
+def titles(root=ROOT):
+    text = (root / "todo/01-sudoku/TODO-01-sudoku.md").read_text(encoding="utf-8")
+    return {
+        int(n): name for n, name in re.findall(r"^## (\d+)\. (.*)$", text, re.MULTILINE)
+    }
+
+
+def pages_now(root=ROOT):
+    """Each page as the roadmap has it now."""
+    done, ready, names = verified(root), built(root), titles(root)
+    now = {name: (root / name).read_text(encoding="utf-8") for name in PAGES}
+    return {
+        name: written(text, done)
+        if name == "README.md"
+        else in_review(text, done, ready, names)
+        for name, text in now.items()
+    }
 
 
 def fetch(url, limit=20_000_000, patience=60):
@@ -177,15 +215,19 @@ def is_picture(kind, body):
 ERROR = re.compile(r"\b(not found|error|unavailable|40\d|50\d)\b", re.IGNORECASE)
 
 
-def title_in(browser, body):
+def title_in(browser, body, patience=30000):
     """The title of a page as a browser shows it: nobody else knows what it makes of the text. Nothing else is fetched."""
     page = browser.new_page()
     try:
         whole = {"content_type": "text/html; charset=utf-8", "body": body}
         page.route("**/*", lambda route: route.abort())
         page.route("http://page.invalid/", lambda route: route.fulfill(**whole))
-        page.goto("http://page.invalid/", timeout=30000)
-        return page.title()
+        page.goto("http://page.invalid/", timeout=patience)
+        # A page that is busy for ever has no title that anybody sees.
+        title = page.wait_for_function(
+            "() => ({said: document.title})", timeout=patience
+        )
+        return title.json_value()["said"]
     finally:
         page.close()
 
@@ -282,28 +324,90 @@ PART = """github => {
 }"""
 
 
-def look_at_parts(urls, github="github.com", patience=45000):
+class Unseen(Exception):
+    """A page that has no end, or is larger than any that is meant."""
+
+
+class Watched:
+    """A page in the browser, with a limit for all that it loads and for its whole time."""
+
+    # One process for all that stands in a page, so that a frame of another host counts too.
+    WHOLE = ("--disable-site-isolation-trials",)
+
+    def __init__(self, browser, limit=100_000_000, patience=90, **view):
+        self.page = browser.new_page(**view)
+        self.limit, self.patience, self.size = limit, patience, 0
+        self.end = time.monotonic() + patience
+        network = self.page.context.new_cdp_session(self.page)
+        network.on("Network.dataReceived", self.count)
+        network.send("Network.enable")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.page.close()
+
+    def count(self, event):
+        self.size += event["dataLength"]
+
+    def left(self):
+        """What is left of its time, in ms, while it has not used up its limits."""
+        left = self.end - time.monotonic()
+        if self.size > self.limit:
+            raise Unseen(f"more than {self.limit} bytes")
+        if left <= 0:
+            raise Unseen(f"no end after {self.patience} s")
+        return left * 1000
+
+    def wait(self, what, *words, patience=None, **more):
+        """Wait in short steps, since the limits are looked at between them."""
+        from playwright.sync_api import TimeoutError
+
+        end = time.monotonic() + patience if patience else self.end
+        while True:
+            left = min(self.left(), 250)
+            try:
+                done = what(*words, timeout=left, **more)
+                self.left()
+                return done
+            except TimeoutError:
+                if patience and time.monotonic() > end:
+                    raise
+
+    def go(self, url):
+        answer = self.page.goto(url, wait_until="commit", timeout=self.left())
+        if answer.status < 400:
+            self.wait(self.page.wait_for_load_state, "load")
+        return answer.status
+
+
+def look_at_parts(urls, github="github.com", reach=45, **limits):
     """Faults and what could not be seen, for the addresses that name a part of a page."""
     from playwright.sync_api import Error, TimeoutError, sync_playwright
 
     faults, unknown = [], []
     with sync_playwright() as play:
-        browser = play.chromium.launch()
+        browser = play.chromium.launch(args=Watched.WHOLE)
         for url in urls:
-            page = browser.new_page(viewport={"width": 1280, "height": 300})
+            view = {"viewport": {"width": 1280, "height": 300}}
             try:
-                answer = page.goto(url, timeout=60000)
-                if answer.status >= 400:
-                    unknown.append(f"cannot verify {url}: {answer.status}")
-                    continue
-                try:  # a page's own script may take its time on a busy PC
-                    page.wait_for_function(PART, arg=github, timeout=patience)
-                except TimeoutError:
-                    faults.append(f"{url} has no part of that name")
-            except Error as error:
+                with Watched(browser, **limits, **view) as seen:
+                    status = seen.go(url)
+                    if status >= 400:
+                        unknown.append(f"cannot verify {url}: {status}")
+                        continue
+                    try:  # a page's own script may take its time on a busy PC
+                        seen.wait(
+                            seen.page.wait_for_function,
+                            PART,
+                            arg=github,
+                            patience=reach,
+                        )
+                    except TimeoutError:
+                        faults.append(f"{url} has no part of that name")
+            except (Error, Unseen) as error:
                 unknown.append(f"cannot verify {url}: {str(error).splitlines()[0]}")
-            finally:
-                page.close()
         browser.close()
     return faults, unknown
 
@@ -329,65 +433,71 @@ LOOK = """article => {
 }"""
 
 
-def look_at_pages(urls, article="article.markdown-body"):
-    """Faults, what could not be seen, links, pictures, and (page, theme) of what was seen, narrow and wide."""
+WIDTHS = (320, 1280)
+
+
+def look_at_pages(urls, article="article.markdown-body", **limits):
+    """Faults, what could not be seen, links, pictures, and (page, theme, width) of what was seen."""
     from playwright.sync_api import Error, sync_playwright
 
     faults, unknown, links, pictures, seen = [], [], set(), [], set()
     with sync_playwright() as play:
-        browser = play.chromium.launch()
-        for url in urls:
-            for scheme in ("light", "dark"):
-                for width in (320, 1280):
-                    page = browser.new_page(
-                        color_scheme=scheme, viewport={"width": width, "height": 900}
-                    )
-                    where = f"{url} ({scheme}, {width})"
-                    try:
-                        answer = page.goto(url, timeout=60000)
-                        if answer.status >= 500 or answer.status == 429:
-                            unknown.append(f"cannot verify {where}: {answer.status}")
-                            continue
-                        if answer.status >= 400:
-                            faults.append(f"{where}: answers {answer.status}")
-                            continue
-                        body = page.locator(article).first
-                        body.wait_for(timeout=30000)
-                        page.mouse.wheel(
-                            0, 20000
-                        )  # pictures below the window load when they are near
-                        page.wait_for_load_state("networkidle", timeout=30000)
-                        page_has = body.evaluate(LOOK)
-                        seen.add((url, scheme))
-                    except Error as error:
-                        unknown.append(
-                            f"cannot verify {where}: {str(error).splitlines()[0]}"
-                        )
+        browser = play.chromium.launch(args=Watched.WHOLE)
+        for url, scheme, width in itertools.product(urls, ("light", "dark"), WIDTHS):
+            where = f"{url} ({scheme}, {width})"
+            view = {"color_scheme": scheme, "viewport": {"width": width, "height": 900}}
+            try:
+                with Watched(browser, **limits, **view) as looked:
+                    page = looked.page
+                    status = looked.go(url)
+                    if status >= 500 or status == 429:
+                        unknown.append(f"cannot verify {where}: {status}")
                         continue
-                    finally:
-                        page.close()
-                    faults += [f"{where}: {fault}" for fault in page_has["faults"]]
-                    links |= set(page_has["links"])
-                    for picture in page_has["pictures"]:
-                        picture |= {"scheme": scheme, "page": url}
-                        if picture not in pictures:
-                            pictures.append(picture)
+                    if status >= 400:
+                        faults.append(f"{where}: answers {status}")
+                        continue
+                    body = page.locator(article).first
+                    looked.wait(body.wait_for)
+                    body = looked.wait(body.element_handle)
+                    # Pictures below the window load when they are near.
+                    down = "() => { scrollTo(0, 20000); return true; }"
+                    looked.wait(page.wait_for_function, down)
+                    looked.wait(page.wait_for_load_state, "networkidle")
+                    # This has a limit too, where a script of the page never lets go.
+                    page_has = looked.wait(page.wait_for_function, LOOK, arg=body)
+                    page_has = page_has.json_value()
+            except (Error, Unseen) as error:
+                unknown.append(f"cannot verify {where}: {str(error).splitlines()[0]}")
+                continue
+            seen.add((url, scheme, width))
+            faults += [f"{where}: {fault}" for fault in page_has["faults"]]
+            links |= set(page_has["links"])
+            for picture in page_has["pictures"]:
+                picture |= {"scheme": scheme, "page": url, "width": width}
+                if picture not in pictures:
+                    pictures.append(picture)
         browser.close()
     return faults, unknown, links, pictures, seen
 
 
 def missing_scenes(url, text, pictures, seen):
-    """The pictures in the text of a page that its reader does not get in both themes."""
+    """The pictures in the text of a page that its reader does not get, by theme and width."""
     scenes = set(re.findall(r'<img [^>]*src="\S*/([\w-]+)-light\.png"', text))
-    return [
-        f"{url} does not show {scene} in the {scheme} theme"
-        for scene in sorted(scenes)
-        for scheme in ("light", "dark")
-        if (url, scheme) in seen
-        and not any(
-            p["page"] == url and p["scheme"] == scheme and f"/{scene}-" in p["src"]
-            for p in pictures
+    got = {
+        (
+            p["page"],
+            p["scheme"],
+            p["width"],
+            re.sub(r"^.*/|-(light|dark)\.png.*$", "", p["src"]),
         )
+        for p in pictures
+    }
+    return [
+        f"{url} does not show {scene} in the {scheme} theme at {width}"
+        for scene, scheme, width in itertools.product(
+            sorted(scenes), ("light", "dark"), WIDTHS
+        )
+        if (url, scheme, width) in seen and (url, scheme, width, scene) not in got
     ]
 
 
@@ -513,15 +623,23 @@ def main():
         return live()
     if options.github:
         return github()
-    text = README.read_text(encoding="utf-8")
-    want = written(text, verified())
+    old = [
+        name
+        for name, text in pages_now().items()
+        if text != (ROOT / name).read_text(encoding="utf-8")
+    ]
     if options.check:
-        print("the table is current" if text == want else "run python3 tools/readme.py")
-        return int(text != want)
-    if text != want:
-        part = README.with_suffix(".part")
-        part.write_text(want, encoding="utf-8")
-        part.replace(README)
+        print(
+            f"run python3 tools/readme.py for {', '.join(old)}"
+            if old
+            else "the pages are current"
+        )
+        return int(bool(old))
+    for name, text in pages_now().items():
+        if name in old:
+            part = (ROOT / name).with_suffix(".part")
+            part.write_text(text, encoding="utf-8")
+            part.replace(ROOT / name)
     return 0
 
 

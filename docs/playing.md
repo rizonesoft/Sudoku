@@ -1,5 +1,9 @@
 # How to play
 
+<!-- review -->
+In review: New puzzle and pause. The program on `main` does it, and its last checks still run.
+<!-- /review -->
+
 Fill the grid so that each row, each column and each box of nine squares has the digits 1 to 9 once. Each puzzle has one solution, and you never have to guess.
 
 <picture>
@@ -67,18 +71,30 @@ A puzzle of your own, Statistics, How to play and Settings are in the menus too,
 ## How do you get another puzzle?
 <!-- D01 T01 §3, §4, §17, §18 -->
 
-New puzzle gives you one of the level that you are playing. To play another level, open the menu above the grid and choose it: Easy, Medium, Hard, Expert or Master.
+New puzzle gives you one of the level that you are playing. After the puzzle of the day or one of your own it gives you an Easy one. To play another level, open the menu above the grid and choose it: Easy, Medium, Hard, Expert or Master.
 
 The puzzle of the day is the same for everybody who plays on that date. Its date opens a calendar, where you can choose any earlier day.
 
-When you have begun a puzzle, Sudoku asks first, because the new one takes its place and its time. Cancel keeps everything as it is. A hard puzzle can take a moment to make, and you can cancel that too: the old one is still there.
+When you have begun a puzzle, Sudoku asks first, because the new one takes its place and its time. Cancel keeps everything as it is.
+
+A puzzle can take a moment to make. The window then says what it is making, such as "Making a Hard puzzle…", with a bar that moves, and Cancel is the only button. Nothing else in the window takes a key or a press until the puzzle is there or you cancel.
+
+Sometimes that fails. The window then says which of these it was, and Try again and Cancel are the two buttons:
+
+| What it says | What happened |
+| ------------ | ------------- |
+| Windows gave no date for this puzzle. Try again. | The puzzle of the day needs the date of your PC |
+| This puzzle could not be made. Try again. | Sudoku had too little memory, for example |
+| This could not be saved. Try again. | The new puzzle could not be written to your file |
+
+Whatever happens, your old puzzle stays until the new one is saved. Cancel takes you back to it.
 
 ## What does Pause do?
 <!-- D01 T01 §16, §18 -->
 
 Pause stops the clock and hides the grid, so nobody can think ahead while the time stands still. Resume brings the same grid back, with its notes, its steps and the hint that was open.
 
-Sudoku also pauses when you minimise the window, when Windows is locked and when the computer sleeps. It waits for you to press Resume.
+Sudoku also pauses when you minimise the window, when Windows is locked and when the computer sleeps, if the clock is running. Before your first entry and after your last it stands still, and nothing happens. After a pause Sudoku waits for you to press Resume.
 
 ## Which keys are there?
 <!-- D01 T01 §15, §16, §17, §18 -->
@@ -185,12 +201,14 @@ Right on the puzzle of the day opens its calendar instead.
 | Key | What it does |
 | --- | ------------ |
 | Tab, Shift+Tab, Left, Right | To the other button |
-| Enter, Space | Presses the button, which is Cancel at first |
+| Enter, Space | Presses the button |
 | Escape | Cancels |
 | Up, Page Up | Scrolls up, where the words need more room |
 | Down, Page Down | Scrolls down |
 | Home | To the start of the words |
 | End | To the end of the words |
+
+The button is Cancel at first, and Try again after something failed. While a puzzle is made, Cancel is the only one, so Tab and the arrows to the side do nothing.
 
 Alt+F4 closes Sudoku from anywhere. The puzzle is kept.
 

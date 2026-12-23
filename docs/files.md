@@ -24,7 +24,7 @@ Three things stop it, and each leaves your file as it is. Another program may ho
 
 1. Close Sudoku. While it is open it writes the file again.
 2. Delete `Sudoku.exe`. The program is that one file, and nothing beside it belongs to it.
-3. In `%LOCALAPPDATA%\Sudoku`, delete `puzzle.sdk`, `puzzle.sdk.lock`, `puzzle.sdk.damaged`, those with only a number after that, such as `puzzle.sdk.damaged.1`, and each file whose name begins with `puzzle.sdk.imtx-` and ends with `.part`.
-4. Delete that folder if it is empty now. A file with another name is not Sudoku's.
+3. In `%LOCALAPPDATA%\Sudoku`, delete `puzzle.sdk`, `puzzle.sdk.lock`, `puzzle.sdk.damaged`, and `puzzle.sdk.damaged.1` to `puzzle.sdk.damaged.9999`, where they are there. If the PC went off while Sudoku was writing, there is also a file such as `puzzle.sdk.imtx-5d1c07a2-01dc73f0a1b2c3d4-0000001f.part`: after `imtx-` come 8, 16 and 8 of the signs 0 to 9 and a to f. Delete that one too.
+4. Delete that folder if it is empty now. A file with any other name is not Sudoku's, however much it looks like one of these.
 
 The third step deletes your puzzle, its steps, your settings and your statistics, and they cannot be brought back. Leave it out to keep them. Sudoku writes nothing else, and nothing to the registry.

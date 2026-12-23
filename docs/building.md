@@ -48,6 +48,23 @@ The tests open their windows on a private desktop of the SDK, so nothing comes u
 
 `python3 tools/check_native.py` draws each state with the program and compares it with the design's frames. `python3 design/check_design.py` compares the design's page with the same frames. They run in WSL and need Playwright with Chromium, Pillow and NumPy.
 
+## What do the checks of the pages need?
+
+The checks of the window and of these pages run in WSL. They need three Python packages and the browser that Playwright brings. These commands install them in an environment of their own:
+
+```
+python3 -m venv ~/.venvs/sudoku
+. ~/.venvs/sudoku/bin/activate
+python3 -m pip install playwright pillow numpy
+python3 -m playwright install --with-deps chromium
+```
+
+`--with-deps` also installs the libraries that Chromium needs, and asks for your password to do that. Leave it out if they are there. Then build Sudoku and run the checks from the same terminal:
+
+```
+python3 -m unittest tests.test_readme
+```
+
 ## How are these pages kept true?
 
 - `python3 tools/pictures.py` draws the pictures with the program. With `--check` it fails when one is no longer what the program shows.

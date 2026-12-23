@@ -102,11 +102,12 @@ WORDS = {
     },
     "question": {
         "other button": "To the other button",
-        "press": "Presses the button, which is Cancel at first", "cancel": "Cancels",
+        "press": "Presses the button", "cancel": "Cancels",
         "words up": "Scrolls up, where the words need more room", "words down": "Scrolls down",
         "start of words": "To the start of the words", "end of words": "To the end of the words",
     },
 }  # fmt: skip
+WORDS["waiting"] = WORDS["failed"] = WORDS["question"]  # other faces of the same dialog
 GESTURES = {
     "square": ("A square", "Chooses it", "choose"),
     "square locked": ("A square while a digit is locked", "Places that digit", "place"),
@@ -127,6 +128,17 @@ GESTURES = {
     "start in question": ("A button of a question", "Presses it", "start"),
     "cancel in question": ("A button of a question", "Presses it", "cancel"),
     "beside question": ("Beside a question", "Does nothing", "nothing"),
+    "cancel in waiting": ("A button of a question", "Presses it", "cancel"),
+    "beside waiting": ("Beside a question", "Does nothing", "nothing"),
+    "again in failed": ("A button of a question", "Presses it", "start"),
+    "cancel in failed": ("A button of a question", "Presses it", "cancel"),
+    "beside failed": ("Beside a question", "Does nothing", "nothing"),
+}
+# The button that has the ring when a question opens.
+FIRST = {
+    "question": ("cancel", "The button is Cancel at first"),
+    "failed": ("start", "and Try again after something failed"),
+    "waiting": ("cancel", "While a puzzle is made, Cancel is the only one"),
 }
 # What only one device does, told in the sentences under the table.
 ALONE = {
@@ -197,6 +209,16 @@ def key_faults(text, listing):
     tables, faults = told(text), []
     if "menu" in tables:  # one table for both
         tables["more menu"] = tables["menu"]
+    if (
+        "question" in tables
+    ):  # and one for each face of the question, with the sentences under it
+        tables["failed"] = tables["question"]
+        one = "Cancel is the only one, so Tab and the arrows to the side do nothing."
+        tables["waiting"] = {
+            key: does
+            for key, does in tables["question"].items()
+            if does != "To the other button" or one not in text
+        }
     if set(tables) != set(WORDS) or set(real) != set(WORDS):
         return ["the guide and the program have other places"]
     for place, table in tables.items():
@@ -205,7 +227,14 @@ def key_faults(text, listing):
             same = {
                 real[place].get(key.replace("16 ", ""))
             }  # Shift makes no difference
-            if place in ("menu", "more menu", "calendar", "question"):  # nor Ctrl
+            if place not in (
+                "page",
+                "button",
+                "held",
+                "locked",
+                "paused",
+                "alt",
+            ):  # nor Ctrl
                 same.add(real[place].get(key.split()[-1]))
             if place in ("button", "held", "locked", "alt") and effect == real[
                 "page"
@@ -220,11 +249,11 @@ def key_faults(text, listing):
                     or "Shift with the same digit unlocks it too." not in text
                 ):
                     faults.append("locked: Shift with the same digit")
-        if place == "question":  # they press Cancel, as Escape does
-            effects = {
-                k: "press" if k in ("13", "32") and e == "cancel" else e
-                for k, e in effects.items()
-            }
+        if place in FIRST:  # what they press is what Escape does, or Start or Try again
+            effect, words = FIRST[place]
+            if words not in text or {effects.get("13"), effects.get("32")} != {effect}:
+                faults.append(f"{place}: the button at first")
+            effects |= {"13": "press", "32": "press"}
         want = {
             key: WORDS[place].get(effect, effect) for key, effect in effects.items()
         }
@@ -261,7 +290,9 @@ def gesture_faults(text, listing):
 def lines_of(text):
     """What a page says, line by line, with the heading over it; what the program or the roadmap writes is left out."""
     text = re.sub(r"^```.*$", "", text, flags=re.MULTILINE)
-    text = re.sub(r"<!-- features -->.*?<!-- /features -->", "", text, flags=re.DOTALL)
+    text = re.sub(
+        r"<!-- (features|review) -->.*?<!-- /\1 -->", "", text, flags=re.DOTALL
+    )
     text = re.sub(r"(<!-- (?:keys: .*|gestures) -->\n\n)(?:\|.*\n)+", r"\1", text)
     heading = ""
     for line in text.splitlines():
@@ -413,13 +444,38 @@ class Readme(unittest.TestCase):
             self.assertIn(31, readme.built(Path(folder)))
             self.assertNotIn(31, readme.verified(Path(folder)))
 
+    def test_in_review(self):
+        """What is built and not stamped yet: the README is silent about it, and a guide says that it is in review."""
+        for page, text in readme.pages_now().items():
+            self.assertEqual(guide(page), text, "run python3 tools/readme.py")
+        done, names = {8}, {8: "Files", 18: "New puzzle", 21: "Settings"}
+        plain = "# A\n\nWords.\n\n## B\n<!-- D01 T01 §8, §18 -->\n\nMore.\n"
+        waiting = readme.in_review(plain, done, {8, 18, 21}, names)
+        self.assertIn("\n\n<!-- review -->\nIn review: New puzzle. ", waiting)
+        self.assertEqual(readme.in_review(waiting, done, {8, 18, 21}, names), waiting)
+        self.assertEqual(readme.in_review(waiting, {8, 18}, {8, 18}, names), plain)
+        both = readme.in_review(plain.replace("§8", "§21"), done, {8, 18, 21}, names)
+        self.assertIn("In review: New puzzle; Settings. ", both)
+        # A sentence about such a section stands in the guide, and is a fault in the README and its picture's words.
+        said = "You can play as many new puzzles as you like, at five levels."
+        claims = {key_of(said): [18]}
+        self.assertEqual(claim_faults("README.md", said, claims, {8, 18}), [])
+        self.assertTrue(claim_faults("README.md", said, claims, done))
+        for faults in (
+            claim_faults("README.md", said, {key_of(said): [-18]}, {8, 18}),
+            claim_faults("README.md", said, {key_of(said): [8]}, done),
+        ):
+            self.assertTrue(faults)
+
     def test_claims(self):
         """Nothing is said without a section, with a wrong one or of one that is open."""
-        verified = readme.built()
+        finished = {page: readme.built() for page in readme.PAGES}
+        finished["README.md"] = readme.verified()  # it says what a reader can count on
         every = json.loads(CLAIMS.read_text(encoding="utf-8"))
         self.assertEqual(set(every), set(readme.PAGES) - {"docs/building.md"})
         for page in readme.PAGES:
             text, claims = guide(page), every.get(page, {})
+            verified = finished[page]
 
             def faults(text, claims=claims, verified=verified, page=page):
                 return claim_faults(page, text, claims, verified)
@@ -458,7 +514,7 @@ class Readme(unittest.TestCase):
             self.assertEqual(len(faults(linked)), int(page in every))
             self.assertEqual(faults(f"[How to play](playing.md#hints)\n\n{text}"), [])
         page = "docs/playing.md"
-        text, claims = guide(page), every[page]
+        text, claims, verified = guide(page), every[page], finished[page]
         for old, new in (
             ("<!-- D01 T01 §6, §14, §16 -->\n", ""),
             ("<!-- D01 T01 §6, §14, §16 -->", "<!-- D01 T01 §6, §14 -->"),
@@ -496,6 +552,9 @@ class Readme(unittest.TestCase):
             ("| Page Up | The month before |\n", ""),
             ("| Escape, Alt | Closes the menu |", "| Escape | Closes the menu |"),
             ("Shift with the same digit unlocks it too.", ""),
+            ("The button is Cancel at first", "The button is Start at first"),
+            ("and Try again after something failed", "always"),
+            ("so Tab and the arrows to the side do nothing.", ""),
         ):
             self.assertIn(old, text)
             self.assertTrue(key_faults(text.replace(old, new), listing), old)
@@ -503,12 +562,18 @@ class Readme(unittest.TestCase):
         for old, new in (
             ("question\t13\tcancel", "question\t13\tstart"),  # Enter begins on Cancel
             ("question\t32\tcancel", "question\t32\tstart"),
+            ("failed\t13\tstart", "failed\t13\tcancel"),
+            ("waiting\t13\tcancel", "waiting\t13\tnext"),
+            ("waiting\t27\tcancel\n", ""),
+            ("failed\t9\tother button\n", ""),
             ("more menu\t40\tnext", "more menu\t40\tlast"),
         ):
             self.assertIn(old, listing)
             self.assertTrue(key_faults(text, listing.replace(old, new)), new)
         for old, new in (
             ("beside question\tnothing", "beside question\tcancel"),
+            ("mouse beside waiting\tnothing", "mouse beside waiting\tcancel"),
+            ("pen again in failed\tstart", "pen again in failed\tcancel"),
             ("mouse start in question\tstart", "mouse start in question\tnothing"),
             ("pen entry in more\tcolour", "pen entry in more\tnothing"),
             ("pen drag in question\tnothing", "pen drag in question\twords down"),
@@ -535,6 +600,10 @@ class Readme(unittest.TestCase):
         folder = re.search(r'im_app_data_dir\("(\w+)"', source)[1]
         name = re.search(r'im_add\(&path, "\\\\(.*?)"\)', source)[1]
         aside = re.search(r'im_add\(&backup, "(.*?)"\)', source)[1]
+        last = (
+            int(re.search(r"i < (\d+); i\+\+\) \{\n        im_text backup", source)[1])
+            - 1
+        )
         self.assertIn(f"%LOCALAPPDATA%\\{folder}\\{name}`", text)
         self.assertIn(f"`{name}{aside}.1`", text)
         # Only what is Sudoku's own goes, whatever lies beside it.
@@ -544,9 +613,8 @@ class Readme(unittest.TestCase):
             ["`Sudoku.exe`", "that folder if it is empty now"],
         )
         self.assertIn(
-            f"In `%LOCALAPPDATA%\\{folder}`, delete `{name}`, `{name}.lock`, `{name}{aside}`, those with only a "
-            f"number after that, such as `{name}{aside}.1`, and each file whose name begins with `{name}.imtx-` "
-            "and ends with `.part`.",
+            f"In `%LOCALAPPDATA%\\{folder}`, delete `{name}`, `{name}.lock`, `{name}{aside}`, and "
+            f"`{name}{aside}.1` to `{name}{aside}.{last}`, where they are there.",
             steps,
         )
         self.assertIn(f"look whether `%LOCALAPPDATA%\\{folder}` is a file", text)
@@ -830,6 +898,9 @@ SHOWN = {
     "/silent": '<img src="/good.png" alt="">',
     "/wide": '<div style="width:900px"><p>wide</p></div>',
     "/skips": "<h4>C</h4>",
+    "/large": '<img src="/large.png" alt="words" width="20">',
+    "/spins": "<script>for (;;);</script>",
+    "/later": "<script>addEventListener('load', () => setTimeout(() => { for (;;); }, 0));</script>",
     "/themed": """<picture><source media="(prefers-color-scheme: dark)" srcset="/good.svg">
 <img src="/good.png" alt="two" width="20"></picture>""",
     "/goes": """<div style="height:3000px"></div><h2 id="user-content-far">D</h2><script>addEventListener('load', () => {
@@ -863,6 +934,24 @@ class Site(BaseHTTPRequestHandler):
                     return
                 time.sleep(0.1)
             return
+        elif self.path in ("/pours", "/stalls"):
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.end_headers()
+            for n in range(
+                300
+            ):  # for longer than anybody looks, and with an end for this test
+                try:
+                    some = b"<p>x</p>" * 20000 if self.path == "/pours" else b"<p>"
+                    self.wfile.write(some)
+                    self.wfile.flush()
+                except OSError:
+                    return
+                time.sleep(0.02 if self.path == "/pours" else 0.1)
+            return
+        elif self.path == "/large.png":
+            body = (ROOT / "identity/icon-64.png").read_bytes() + bytes(4_000_000)
+            kind = "image/png"
         elif self.path == "/good.png":
             body, kind = (ROOT / "identity/icon-64.png").read_bytes(), "image/png"
         elif self.path == "/half.png":
@@ -946,7 +1035,7 @@ class Live(unittest.TestCase):
 
     def test_titles(self):
         """A place is known by its whole title, and the title is the one that a browser shows."""
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import Error, sync_playwright
 
         signs, right = "<title>Sign in</title>", "<title>Good\n place &amp; all</title>"
         with sync_playwright() as play:
@@ -985,6 +1074,11 @@ class Live(unittest.TestCase):
                 ("<p>none", ""),
             ):
                 self.assertEqual(read(page.encode()), title, page)
+            busy = "addEventListener('load', () => setTimeout(() => { for (;;); }, 0));"
+            for script in ("for (;;);", busy):
+                with self.assertRaises(Error):
+                    page = f"{signs}<script>{script}</script>".encode()
+                    readme.title_in(browser, page, patience=2000)
             browser.close()
 
     def test_large_and_slow(self):
@@ -1070,16 +1164,18 @@ class Live(unittest.TestCase):
         """What is looked at is the commit that is meant, and not what `main` has become since."""
         commit = "c" * 40
         text = '<img alt="x" src="docs/pictures/hint-light.png">'
-        asked, answers, unseen = [], ([], []), set()
+        asked, answers, unseen, narrow = [], ([], []), set(), []
+        views = list(itertools.product(pictures.THEMES, readme.WIDTHS))
 
         def look(urls):
             asked.extend(urls)
             both = [
                 {"src": f"/{commit}/docs/pictures/hint-{t}.png", "alt": "", "scheme": t}
-                | {"page": urls[0]}
-                for t in pictures.THEMES
+                | {"page": urls[0], "width": width}
+                for t, width in views
+                if (t, width) not in narrow
             ]
-            seen = {(url, t) for url in urls for t in pictures.THEMES}
+            seen = {(url, *view) for url in urls for view in views}
             shown = both if urls[0].endswith("README.md") else []
             return [*answers[0]], [*answers[1]], set(), shown, seen - unseen
 
@@ -1094,18 +1190,26 @@ class Live(unittest.TestCase):
             told = said.call_args[0][0].splitlines()
             # A page that never came has no missing pictures: it is not known.
             answers[1].append("cannot verify")
-            unseen |= {(url, t) for url in asked for t in pictures.THEMES}
+            unseen |= {(url, *view) for url in asked for view in views}
             self.assertEqual(readme.live(commit), readme.UNKNOWN)
+            # One that goes at one width alone is named with that width.
+            answers[1].clear()
+            unseen -= {view for view in unseen if view[0].endswith("README.md")}
+            for width in readme.WIDTHS:
+                narrow[:] = [("dark", width)]
+                self.assertEqual(readme.live(commit), 1)
+                (only,) = said.call_args[0][0].splitlines()
+                self.assertIn(f"hint in the dark theme at {width}", only)
         self.assertTrue(asked and all(f"/blob/{commit}/" in url for url in asked))
-        self.assertEqual(len(told), 2 * (len(readme.PAGES) - 1))
-        self.assertIn("does not show hint in the dark theme", told[1])
+        self.assertEqual(len(told), 4 * (len(readme.PAGES) - 1))
+        self.assertIn("does not show hint in the dark theme at 320", told[2])
 
     @unittest.skipUnless(sys.platform == "linux", "WSL has the browser, and needs it")
     def test_parts(self):
         """The browser says whether a link's part is there to be seen."""
 
         def look(urls, **more):
-            return readme.look_at_parts(urls, patience=3000, **more)
+            return readme.look_at_parts(urls, reach=3, **more)
 
         there = ("old", "user-content-part", "made", "top", "caf%C3%A9")
         gone = ("part", "other", "field", "shape", "note", "hidden", "unused", "search")
@@ -1131,8 +1235,9 @@ class Live(unittest.TestCase):
     def test_pages(self):
         good = readme.look_at_pages([self.at + "/"])
         shown = {"src": self.at + "/good.png", "alt": "words", "page": self.at + "/"}
-        both = [shown | {"scheme": scheme} for scheme in ("light", "dark")]
-        seen = {(self.at + "/", scheme) for scheme in ("light", "dark")}
+        views = list(itertools.product(("light", "dark"), readme.WIDTHS))
+        both = [shown | {"scheme": scheme, "width": width} for scheme, width in views]
+        seen = {(self.at + "/", *view) for view in views}
         self.assertEqual(good, ([], [], {self.at + "/"}, both, seen))
         # The picture that the browser takes, and not the one that the page falls back to.
         themed = readme.look_at_pages([self.at + "/themed"])[3]
@@ -1152,6 +1257,38 @@ class Live(unittest.TestCase):
             self.assertEqual(unknown, [])
         faults, unknown, *_ = readme.look_at_pages([self.at + "/busy"])
         self.assertEqual((faults, len(unknown)), ([], 4))
+
+    @unittest.skipUnless(sys.platform == "linux", "WSL has the browser, and needs it")
+    def test_limits(self):
+        """A page that sends without an end, is too large or never lets go is not known, and is left in time."""
+        far = self.at.replace("127.0.0.1", "localhost")
+        SHOWN["/framed"] = f'<iframe src="{far}/pours"></iframe>'
+        self.addCleanup(SHOWN.pop, "/framed")
+        looks = (
+            readme.look_at_pages,
+            lambda urls, **more: readme.look_at_parts(
+                [f"{u}#part" for u in urls], **more
+            ),
+        )
+        for look in looks:
+            for path, why in (
+                ("/pours", "more than 3000000 bytes"),  # the page itself
+                ("/large", "more than 3000000 bytes"),  # a picture in it
+                ("/framed", "more than 3000000 bytes"),  # and a frame of another host
+                ("/stalls", "no end after 4 s"),
+                ("/spins", "no end after 4 s"),
+                ("/later", "no end after 4 s"),
+            ):
+                start = time.monotonic()
+                faults, unknown, *_ = look(
+                    [self.at + path], limit=3_000_000, patience=4
+                )
+                took = time.monotonic() - start
+                views = 4 if look is looks[0] else 1
+                self.assertEqual((faults, len(unknown)), ([], views), path)
+                for said in unknown:
+                    self.assertIn(why, said)
+                self.assertLess(took, 12 * views, path)
 
     def test_github(self):
         """GitHub as it is: it holds a page, takes a change whole, in part or not at all, and is asked again."""
