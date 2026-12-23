@@ -22,7 +22,7 @@
 Sudoku for Windows with hints that explain themselves. It is one small program with no installer, no account and no network, and later it will run on [Impossible OS](https://github.com/rizonesoft/impossible-os) too.
 
 > [!NOTE]
-> **Status: being built, no release yet.** You can build it and play as many new puzzles as you like, at five levels. You can also type in one from a newspaper. Settings come next. The table below says what works.
+> **Status: being built, no release yet.** You can build it and play as many new puzzles as you like, at five levels. You can also type in one from a newspaper. Support for screen readers and small windows comes next. The table below says what works.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/playing-dark.png">
@@ -50,7 +50,7 @@ Sudoku for Windows with hints that explain themselves. It is one small program w
 | New puzzles at five levels, and a puzzle of the day | Works <!-- D01 T01 §3, §4, §18 --> |
 | A puzzle of your own, from a newspaper | Works <!-- D01 T01 §5, §19 --> |
 | Statistics, and help in the window | Works <!-- D01 T01 §8, §20 --> |
-| Settings | Not yet <!-- D01 T01 §21 --> |
+| Settings | Works <!-- D01 T01 §21 --> |
 | Screen readers | Not yet <!-- D01 T01 §23 --> |
 | Small windows, contrast themes and larger text | Not yet <!-- D01 T01 §24, §25 --> |
 | A release to download | Not yet <!-- D01 T01 §26 --> |

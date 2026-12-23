@@ -52,7 +52,7 @@ title: "TODO-01 -- Sudoku"
 | 18 | §18 | New puzzle and pause | §16, §17 | [x] |
 | 19 | §19 | One's own puzzle in the window | §18, §5 | [x] |
 | 20 | §20 | Statistics and help | §8, §17, §19 | [x] |
-| 21 | §21 | Settings | §8, §19, §20 | [ ] |
+| 21 | §21 | Settings | §8, §19, §20 | [x] |
 | 22 | §22 | The puzzle that waits | §8, §18 | [ ] |
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
 | 24 | §24 | Small windows and maximise | §23 | [ ] |
@@ -1019,9 +1019,12 @@ Each setting acts at once and is kept.
 - [x] Change the theme in play with the menu of the theme's button. Done when: page, dialog and window frame change, grid, clock, history and chosen square do not, a choice made in a contrast theme is seen after it, and "Use system setting" follows Windows with the dialog open and after a restart. Cheaper substitute: a new puzzle.
 - [x] Keep all seven through `save_publish`. Done when: each is read by a new process while the dialog is still open, a save that failed keeps the old file and both of two changes until the next save or the closing, and Check as I go is carried to a new puzzle and to Start again. Cheaper substitute: some.
 - [x] Change a setting while a puzzle of one's own is typed. Done when: it acts on the draft as said above, the file has it with the waiting puzzle, and Cancel, Start and a restart keep it. Cheaper substitute: settings closed during the entry.
-- [ ] Commit: `window: settings`
+- [x] Commit: `window: settings`
 
 **Test checkpoint:** `python3 tools/check_native.py "Settings" --below-title` and `python3 -m unittest tests.test_window tests.test_store_file` exit 0. The first compares frames and layouts of the built program in both themes and fails when one element is moved by a pixel and when one switch stands the other way. The second fails when the entry Settings of the menu sends another command or none, and when the window's frame does not follow the theme.
+
+> **Verified:** 2026-12-23 | §21 | 36dfbc196ba363778d62310ca5cabee0eb7a7588
+> **Review:** `docs/reviews/d01-t01-s21.json`
 
 ## 22. The puzzle that waits
 

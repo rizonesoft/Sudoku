@@ -1,10 +1,6 @@
 # Accessibility
 <!-- D01 T01 §14, §15 -->
 
-<!-- review -->
-In review: Settings. The program on `main` does it, and its last checks still run.
-<!-- /review -->
-
 You can play with the keyboard alone, by mouse, by touch or by pen. Screen readers are not supported yet.
 
 ## What works?
