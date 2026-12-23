@@ -78,13 +78,14 @@ static bool wheel(int steps) {
                         &c) &&
            !c;
 }
+static im_pointer_kind touches = IM_POINTER_KIND_TOUCH; /* a finger, or a pen */
 static bool finger(im_event_kind kind, int y) {
     im_rect r = view.question.dialog.layout.content;
     Command c;
     return window_event(
                &view,
                &(im_event){.kind = kind,
-                           .pointer_kind = IM_POINTER_KIND_TOUCH,
+                           .pointer_kind = touches,
                            .pointer_id = 7,
                            .x = scaled(r.left / IM_ONE + 5, view.scale),
                            .y = scaled((r.top + r.bottom) / (2 * IM_ONE) + TITLE_HEIGHT + y, view.scale)},
@@ -96,6 +97,9 @@ static bool reaches(int way) {
     const im_content_dialog *d = &view.question.dialog;
     if (!key(36) || d->offset)
         return false;
+    touches = way == 5 ? IM_POINTER_KIND_PEN : IM_POINTER_KIND_TOUCH;
+    if (way == 5)
+        way = 1;
     for (int n = 0; n < 60 && d->offset < d->layout.limit; n++)
         if (way == 0   ? !wheel(-1)
             : way == 1 ? !finger(IM_TOUCH_DOWN, 8) || !finger(IM_TOUCH_MOVE, -8) || !finger(IM_TOUCH_UP, -8)
@@ -216,7 +220,7 @@ static int fits(void) {
                 CHECK(wheel(100) && !d->offset && key(34) && d->offset > 0 && key(33) && !d->offset);
                 CHECK(finger(IM_TOUCH_DOWN, 0) && finger(IM_TOUCH_MOVE, -15) && finger(IM_TOUCH_UP, -15));
                 CHECK(d->offset > 0 && d->offset <= limit && question_shown(&view));
-                for (int way = 0; way < 5; way++)
+                for (int way = 0; way < 6; way++)
                     CHECK(reaches(way));
                 CHECK(key(35) && key(40) && d->offset == limit && wheel(-100) && d->offset == limit &&
                       drawn(1));

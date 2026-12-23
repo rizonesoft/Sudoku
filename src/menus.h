@@ -64,6 +64,7 @@ typedef struct Question {
     Ask ask;
     im_rect texts[3];   /* the title, the text and the warning, in the dialog before it is scrolled */
     uint32_t since;     /* when it opened */
+    im_rect laid_for;   /* the scale, the size of the text and the room that it is laid out for */
     im_rect tapped_box; /* the button that was pressed last with a pointer, and when */
     uint32_t tapped_ms;
     bool open, answered, arranged, keyboard, tapped;

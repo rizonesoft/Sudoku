@@ -233,3 +233,8 @@ uint32_t settings_frame(const View *v);
 int settings_look(const View *v); /* another number when a pointer has changed how they look */
 bool settings_event(View *v, const im_input_event *in, Command *out);
 void settings_cancel(View *v);
+void settings_reveal(View *v);
+/* A pen that touches with its end or with its button held down is not one that writes. */
+static inline bool pen_writes(uint32_t valid, uint32_t flags) {
+    return !(valid & IM_POINTER_HAS_PEN_FLAGS) || !(flags & (IM_PEN_FLAG_BARREL | IM_PEN_FLAG_ERASER));
+}

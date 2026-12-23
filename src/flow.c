@@ -211,6 +211,8 @@ bool flow_command(Flow *f, Command c) {
         settings_open(v, s);
         return show(f, FLOW_SETTINGS, (Ask){.title = "Settings", .settings = true, .no = "Close"});
     case SETTING:
+        if (!f->file->dirty && setting_get(s, v->setting) == (unsigned)v->setting_to)
+            return true; // the theme that is chosen already
         setting_put(&f->file->current, v->setting, v->setting_to);
         settings_apply(v, s);
         v->cards.theme = s->prefs.theme;
@@ -228,6 +230,8 @@ bool flow_command(Flow *f, Command c) {
             maker_forget(&f->maker);
         if (f->step == FLOW_RESET)
             return statistics(f);
+        if (f->step == FLOW_SETTINGS && f->file->dirty)
+            save_publish(f->file); // what could not be saved before
         leave(f, f->running);
         return true;
     case PAUSE:

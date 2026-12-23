@@ -1,5 +1,6 @@
 #include "store_file.h"
 #include "settings.h"
+#include "flow.h"
 #include "../capture_output.h"
 #include <impossible/thread.h>
 #include <impossible/file_test.h>
@@ -16,6 +17,39 @@ MakeStatus counted_make(uint32_t seed, int level, Work work, Puzzle *out) {
 MakeStatus counted_daily_make(Date selected, Date today, uint32_t attempts, Daily *out) {
     makings++;
     return daily_make(selected, today, attempts, out);
+}
+
+/* The window, with a puzzle of one's own half typed and Settings open over it. */
+static View view;
+static SaveResult asked;
+SaveResult seen_publish(SaveFile *f) { return asked = save_publish(f); }
+static uint64_t a_time(void) { return 1000; }
+static Flow flow = {.view = &view, .file = &file, .now = a_time};
+static bool typing(void) {
+    if (!view_init(&view, &file.current.game))
+        return false;
+    settings_apply(&view, &file.current);
+    if (!flow_command(&flow, PICK_OWN))
+        return false;
+    if (flow.step == FLOW_ASKED && !flow_command(&flow, QUESTION_YES)) // whether the game in the file may go
+        return false;
+    if (!view.entering || question_shown(&view))
+        return false;
+    view.target = 40;
+    return flow_command(&flow, CELL) && flow_command(&flow, DIGIT_1 + 4) && own_typed(&flow.own) &&
+           flow_command(&flow, PICK_SETTINGS) && flow.step == FLOW_SETTINGS;
+}
+/* One setting is turned and saved, `during` an entry by the window itself. */
+static SaveResult turned(int which, unsigned value, bool during) {
+    if (!during) {
+        setting_put(&file.current, which, value);
+        return save_publish(&file);
+    }
+    asked = SAVE_BAD_STATE;
+    view.setting = which;
+    view.setting_to = value;
+    return flow_command(&flow, SETTING) && view.entering && own_typed(&flow.own) == 1 ? asked
+                                                                                      : SAVE_BAD_STATE;
 }
 
 static void report(SaveResult result) {
@@ -91,8 +125,10 @@ int im_main(void) {
     im_free(folder);
     const char *mode = args[1];
     unsigned seed = args[2][0] - '0';
+    if (args[2][1])
+        seed = 10 * seed + args[2][1] - '0';
     int fault = args[3][0] - '0';
-    if (seed < 1 || seed > 9 || fault < 0 || fault > IM_FILE_FAULT_DISK_FULL)
+    if (seed < 1 || seed > 2 * SETTINGS || fault < 0 || fault > IM_FILE_FAULT_DISK_FULL)
         return 2;
     im_file_test_reset();
     if (im_equal(mode, "capture")) {
@@ -264,18 +300,33 @@ int im_main(void) {
         int value = 0;
         for (int i = 0; i < SETTINGS; i++)
             value |= (int)setting_get(&file.current, i) << (i ? i + 1 : 0);
+        static Save rest;
+        rest = file.current;
+        for (int i = 0; i < SETTINGS; i++)
+            setting_put(&rest, i, 0);
+        uint32_t sum = 0; // of everything else in the file
+        for (size_t i = 0; i < sizeof rest; i++)
+            sum = sum * 31 + ((unsigned char *)&rest)[i];
+        im_text t = {0};
+        im_add_number(&t, sum, 1);
+        im_add(&t, "\n");
+        im_print(t.data);
+        im_text_free(&t);
         return 1000 + value;
     }
-    if (im_equal(mode, "settings")) { // `seed` counts the settings from one
+    // `seed` counts the settings from one, and those from SETTINGS on are turned during an entry.
+    bool during = seed > SETTINGS;
+    if (im_equal(mode, "settings")) {
         static Save before;
+        if (during && !typing())
+            return 40;
         for (unsigned turn = 0; turn < 2; turn++) {
             int which = (int)((seed - 1 + turn) % SETTINGS);
             before = file.current;
             unsigned value = which ? !setting_get(&before, which) : 2;
-            setting_put(&file.current, which, value);
             if (!turn)
                 im_file_test_fail_next(fault, 0);
-            report(save_publish(&file));
+            report(turned(which, value, during));
             if (setting_get(&file.current, which) != value || file.dirty != !turn)
                 return 41;
             setting_put(&before, which, value);
@@ -286,10 +337,11 @@ int im_main(void) {
         }
         return 0;
     }
-    // `seed` counts the settings from one. The program ends inside the save, or the file is another one by
-    // then.
+    // The program ends inside the save, or the file is another one by then.
     if (im_equal(mode, "setting-crash") || im_equal(mode, "setting-over")) {
-        int which = (int)seed - 1;
+        int which = (int)(seed - 1) % SETTINGS;
+        if (during && !typing())
+            return 44;
         im_file_tx_stage boundary = (im_file_tx_stage)fault;
         if (im_equal(mode, "setting-crash"))
             im_file_test_set_observer(interrupt_at, &boundary);
@@ -299,8 +351,7 @@ int im_main(void) {
                 return 45;
         }
         unsigned value = which ? !setting_get(&file.current, which) : 2;
-        setting_put(&file.current, which, value);
-        SaveResult result = save_publish(&file);
+        SaveResult result = turned(which, value, during);
         if (setting_get(&file.current, which) != value)
             return 46;
         report(result);

@@ -345,7 +345,7 @@ static bool actions(im_window *win) {
 /* One press with a mouse, a pen or a finger in the middle of a box. */
 static im_canvas *between; // a frame of this comes while the button is down
 static bool press(im_window *win, im_pointer_kind device, im_rect box, im_fixed scale) {
-    bool touch = device == IM_POINTER_KIND_TOUCH;
+    bool touch = device != IM_POINTER_KIND_MOUSE; // Windows gives a pen as a contact too
     im_event e = {.kind = touch ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
                   .pointer_kind = device,
                   .pointer_id = device == IM_POINTER_KIND_MOUSE ? 0 : 7,
@@ -1102,6 +1102,25 @@ static bool control(im_window *win, int way, int i) {
     return press(win, (im_pointer_kind)way, (im_rect){r.left + x, r.top + y, r.right + x, r.bottom + y},
                  view.scale);
 }
+/* The whole page behind the dialog, with two digits alike and a note of the same digit. */
+static uint32_t behind(im_window *win, im_canvas *canvas) {
+    static Game other;
+    Game *real = view.game;
+    other = *real;
+    memset(&other.clues, 0, sizeof other.clues);
+    memset(&other.board, 0, sizeof other.board);
+    other.board.grid[0] = other.board.grid[1] = 5;
+    other.board.notes[80] = 1u << 5;
+    view.game = &other;
+    view.question.open = false;
+    im_canvas seen = native_paint(win, canvas);
+    uint32_t sum = 0;
+    for (int i = seen.width * scaled(TITLE_HEIGHT, view.scale); i < seen.width * seen.height; i++)
+        sum = sum * 31 + seen.pixels[i];
+    view.question.open = true;
+    view.game = real;
+    return sum;
+}
 /* Settings from More: each one both ways, seen at once behind the dialog and in the file before it is closed.
  */
 static bool settings(im_window *win, im_canvas *canvas, int way) {
@@ -1120,9 +1139,11 @@ static bool settings(im_window *win, im_canvas *canvas, int way) {
                     return false;
         for (int turn = 0; turn < 2; turn++) {
             unsigned was = setting_get(s, i);
-            uint32_t seen = edge(win, canvas);
+            uint32_t page = behind(win, canvas), seen = edge(win, canvas);
             if (!(way == 3 ? type(win, 32) : control(win, way, i)) || setting_get(s, i) == was ||
                 !question_shown(&view) || !save_same(i))
+                return false;
+            if ((behind(win, canvas) != page) != (i != SET_CHECK && !(i == SET_LEFT && entering)))
                 return false;
             bool shows = i == SET_PEERS || (i == SET_LEFT && !entering); // the rest lies under the dialog
             if (shows && edge(win, canvas) == seen)

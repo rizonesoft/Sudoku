@@ -75,7 +75,7 @@ static bool keys(void) {
 }
 
 static bool squares(im_pointer_kind device) {
-    bool touch = device == IM_POINTER_KIND_TOUCH;
+    bool touch = device != IM_POINTER_KIND_MOUSE; // Windows gives a pen as a contact too
     im_rect a = grid_focus(&v, 20), b = grid_focus(&v, 21);
     im_event e = {.kind = touch ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
                   .pointer_kind = device,

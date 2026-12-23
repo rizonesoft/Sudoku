@@ -1,5 +1,6 @@
 """Compare the linked Windows renderer with the approved page and contract."""
 
+import importlib.util
 import json
 import math
 import os
@@ -183,6 +184,28 @@ class Appearance(unittest.TestCase):
                         widths[ord(c)], w, delta=0.25, msg=(weight, size, c)
                     )
         self.assertIsNone(next(rows, None))
+
+    @unittest.skipUnless(
+        sys.platform == "linux" and importlib.util.find_spec("playwright"),
+        "needs a browser",
+    )
+    def test_the_prototype_marks_notes_with_same_digits_only(self):
+        """Notes of the chosen digit are strong while Highlight same digits is on, as in the program."""
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as play:
+            browser = play.chromium.launch()
+            page = browser.new_page()
+            page.goto((ROOT / "design/sudoku.html").as_uri())
+            page.evaluate("setState('All notes')")
+            page.evaluate("sel = ids.find(i => val[i]); paint()")
+            strong = "document.querySelectorAll('.notes .m').length"
+            self.assertGreater(page.evaluate(strong), 0)
+            page.evaluate("Q.show.same = false; paint()")
+            self.assertEqual(page.evaluate(strong), 0)
+            page.evaluate("lock = val[sel]; paint()")  # the lock is another matter
+            self.assertGreater(page.evaluate(strong), 0)
+            browser.close()
 
 
 def browser_widths(chars, sizes):

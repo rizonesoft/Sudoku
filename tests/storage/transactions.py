@@ -344,33 +344,44 @@ class Transactions(unittest.TestCase):
         p = self.start("settings-are")
         self.read(p)
         p.stdin.close()
+        self.rest = self.line(p)  # a sum of everything else in the file
         return p.wait(timeout=15) - 1000
 
     def test_settings(self):
-        """Each of the seven is read by a new process, also when the first save of two fails."""
+        """Each of the seven is read by a new process, also when the first save of two fails. The second
+        seven are the same ones, turned in the window while a puzzle of one's own is typed."""
         self.finish(self.start("play"))
         original, bits = self.path.read_bytes(), lambda i: 1 << (i + 1) if i else 2
         first = self.settings()
-        self.assertEqual(first, 0b11110100)  # as a new file has them: only Check as I go is off
-        for which in range(7):
+        self.assertEqual(
+            first, 0b11110100
+        )  # as a new file has them: only Check as I go is off
+        rest = self.rest
+        for turn, which in ((t, t % 7) for t in range(14)):
             for fault in (3, 5, 9):  # flush, replace, a full disk
                 self.path.write_bytes(original)
-                p = self.start("settings", which + 1, fault)
+                p = self.start("settings", turn + 1, fault)
                 self.read(p)
                 self.assertEqual(self.read(p)[0], RETRY, (which, fault))
                 self.assertEqual(self.path.read_bytes(), original)
                 self.assertEqual(self.finish(p)[0][0], WRITTEN)
-                self.assertEqual(self.settings(), first ^ bits(which) ^ bits((which + 1) % 7))
+                self.assertEqual(
+                    self.settings(), first ^ bits(which) ^ bits((which + 1) % 7)
+                )
+                self.assertEqual(self.rest, rest)
 
     def test_setting_over(self):
         """A setting that is saved while the program ends, or into a file that is another one by then."""
         self.finish(self.start("play"))
         original, bits = self.path.read_bytes(), lambda i: 1 << (i + 1) if i else 2
         first = self.settings()
-        for which in range(7):
+        rest = self.rest
+        for turn, which in (
+            (t, t % 7) for t in range(14)
+        ):  # the second seven during an entry
             for stage in (1, 2, 3, 4):
                 self.path.write_bytes(original)
-                p = self.start("setting-crash", which + 1, stage)
+                p = self.start("setting-crash", turn + 1, stage)
                 self.read(p)
                 self.assertEqual(self.read(p)[17], stage)
                 self.stop(p)
@@ -378,6 +389,7 @@ class Transactions(unittest.TestCase):
                 self.assertEqual(
                     self.settings(), first ^ (bits(which) if stage == 4 else 0)
                 )
+                self.assertEqual(self.rest, rest)
             newer, damaged = bytearray(original), bytearray(original)
             newer[4] = 2
             damaged[40] ^= 1
@@ -388,7 +400,7 @@ class Transactions(unittest.TestCase):
                 (None, WRITTEN),
             ):
                 self.path.write_bytes(original)
-                p = self.start("setting-over", which + 1)
+                p = self.start("setting-over", turn + 1)
                 self.read(p), self.read(p)
                 backups = set(self.path.parent.glob("*.damaged*"))
                 if other is None:
@@ -400,9 +412,11 @@ class Transactions(unittest.TestCase):
                     self.assertEqual(self.path.read_bytes(), other)
                     continue
                 self.assertEqual(self.settings(), first ^ bits(which))
+                self.assertEqual(self.rest, rest)
                 new = set(self.path.parent.glob("*.damaged*")) - backups
                 self.assertEqual(
-                    [f.read_bytes() for f in new], [other] if result == QUARANTINED else []
+                    [f.read_bytes() for f in new],
+                    [other] if result == QUARANTINED else [],
                 )
 
     def test_frame_theme(self):

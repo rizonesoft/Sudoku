@@ -239,6 +239,14 @@ static bool place(View *v) {
     im_fixed width = DIP(WIDE), room = v->client_width - DIP(24), high = v->client_height - DIP(TITLE_HEIGHT);
     if (width > room)
         width = room;
+    im_rect now_for = {v->scale, (im_fixed)v->text_scale, v->client_width, high};
+    bool moved = memcmp(&q->laid_for, &now_for, sizeof now_for);
+    q->laid_for = now_for;
+    if (moved) { // no press outlives the layout that it began on
+        q->dialog.captured = q->dialog.space_pressed = false;
+        if (q->ask.settings)
+            settings_cancel(v);
+    }
     im_rect line = {0, 0, scaled(width - DIP(2 * PAD), v->scale), 0};
     im_fixed heights[3] = {0};
     const char *texts[] = {q->ask.title, q->ask.text, q->ask.warning};
@@ -299,9 +307,11 @@ static bool place(View *v) {
     l->content = lines(q) ? (im_rect){l->title.left, at, l->title.right, y + top - pad}
                           : (im_rect){x, y, x + width, y + top};
     l->limit = over;
+    l->commands = (im_rect){x, y + top, x + width, y + height};
+    if (moved && q->ask.settings && q->dialog.focus == IM_DIALOG_CONTENT)
+        settings_reveal(v);
     if (q->dialog.offset > over)
         q->dialog.offset = over;
-    l->commands = (im_rect){x, y + top, x + width, y + height};
     im_fixed half = q->ask.yes ? (width - DIP(2 * PAD + 8)) / 2 : width - DIP(2 * PAD);
     im_fixed by = y + top + DIP(1) + pad;
     if (q->ask.yes)
@@ -415,6 +425,9 @@ bool question_event(View *v, const im_event *e, Command *out) {
     bool taken = q->ask.settings && settings_event(v, &in, out);
     if (!taken && in.kind == IM_INPUT_KEY_DOWN && in.key >= 0x23 && in.key <= 0x28)
         scroll(q, in.key);
+    // WORKAROUND: the dialog of the pinned SDK scrolls under a finger only, and a pen scrolls in Windows too.
+    if (in.kind == IM_INPUT_POINTER_DOWN && in.device == IM_DEVICE_PEN && lines(q))
+        in.device = IM_DEVICE_TOUCH;
     // A key that is held since before the question, or since a start that failed, answers nothing.
     if (!(in.kind == IM_INPUT_KEY_DOWN && (in.key == 13 || in.key == 27 || in.key == 32) && e->key_repeat))
         im_content_dialog_input(&q->dialog, &in, taken);

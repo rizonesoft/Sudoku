@@ -229,7 +229,7 @@ static bool keys(void) {
         return false;
     im_rect r = next->box;
     for (int device = 0; device <= 2; device++) {
-        bool touch = device == IM_POINTER_KIND_TOUCH;
+        bool touch = device != IM_POINTER_KIND_MOUSE; // Windows gives a pen as a contact too
         im_event e = {.kind = touch ? IM_TOUCH_DOWN : IM_POINTER_DOWN,
                       .pointer_kind = (im_pointer_kind)device,
                       .pointer_id = 3,

@@ -42,10 +42,13 @@ static Point middle(int i) {
     im_fixed y = laid()->content.top - view.question.dialog.offset + (r.top + r.bottom) / 2;
     return (Point){laid()->content.left + (r.left + r.right) / 2, y + TITLE_HEIGHT * IM_ONE};
 }
+static uint32_t pen; /* how it is held */
 static Command pointer(im_event_kind kind, int device, Point at) {
     im_event e = {.kind = kind,
                   .pointer_kind = device,
                   .pointer_id = device == MOUSE ? 0 : 7,
+                  .pointer_valid_mask = device == PEN ? IM_POINTER_HAS_PEN_FLAGS : 0,
+                  .pen_flags = device == PEN ? pen : 0,
                   .mouse_button = device == MOUSE ? IM_MOUSE_BUTTON_PRIMARY : IM_MOUSE_BUTTON_NONE,
                   .x = scaled(at.x, view.scale) / IM_ONE,
                   .y = scaled(at.y, view.scale) / IM_ONE};
@@ -53,9 +56,10 @@ static Command pointer(im_event_kind kind, int device, Point at) {
     window_event(&view, &e, &c);
     return c;
 }
-static im_event_kind down(int device) { return device == TOUCH ? IM_TOUCH_DOWN : IM_POINTER_DOWN; }
-static im_event_kind move(int device) { return device == TOUCH ? IM_TOUCH_MOVE : IM_POINTER_MOVE; }
-static im_event_kind up(int device) { return device == TOUCH ? IM_TOUCH_UP : IM_POINTER_UP; }
+/* Windows gives a pen that touches as a contact, as it does a finger. */
+static im_event_kind down(int device) { return device != MOUSE ? IM_TOUCH_DOWN : IM_POINTER_DOWN; }
+static im_event_kind move(int device) { return device != MOUSE ? IM_TOUCH_MOVE : IM_POINTER_MOVE; }
+static im_event_kind up(int device) { return device != MOUSE ? IM_TOUCH_UP : IM_POINTER_UP; }
 static Command press(int device, Point at) {
     Command c = pointer(down(device), device, at);
     return c ? c : pointer(up(device), device, at);
@@ -335,6 +339,13 @@ static int presses(void) {
                 CHECK(!c && !pointer(up(device), device, at) && stand() == was);
                 window_event(&view, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true}, &c);
             }
+            Point across = {at.x - to * 15 * IM_ONE, at.y};
+            CHECK(!pointer(down(device), device, at) && !pointer(move(device), device, across));
+            CHECK(view.cards.switches[i].dragging);
+            view.text_scale = 225; // the cards move under it
+            CHECK(drawn(0) && !pointer(up(device), device, across) && stand() == was);
+            view.text_scale = 100;
+            CHECK(drawn(0) && !strike(36, 0) && drawn(0)); // it scrolled to what has the focus
             // The next press is a new one, also on another switch.
             Command gone;
             int next = i == SET_TIMER ? SET_CLASHES : i + 1;
@@ -343,7 +354,7 @@ static int presses(void) {
             window_event(&view, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true}, &gone);
             CHECK(press(device, middle(next)) == SETTING && view.setting == next && send(SETTING));
             CHECK(!pointer(down(device), device, at));
-            CHECK(!pointer(device == TOUCH ? IM_TOUCH_CANCEL : IM_POINTER_CANCEL, device, at));
+            CHECK(!pointer(device != MOUSE ? IM_TOUCH_CANCEL : IM_POINTER_CANCEL, device, at));
             CHECK(press(device, middle(next)) == SETTING && view.setting == next && send(SETTING));
             CHECK(stand() == was);
             // A second contact beside it, on another switch and on Close.
@@ -422,6 +433,12 @@ static int themes(void) {
             CHECK(send(SETTING) && !menu_shown(&view) && question_shown(&view) && !file.dirty);
             CHECK(file.current.prefs.theme == next && kept.prefs.theme == next && drawn(0));
             CHECK(view.question.dialog.focus == IM_DIALOG_CONTENT && view.cards.at == SET_THEME);
+            kept.prefs.x++; // the one that is chosen already is not saved again
+            view.now_ms += 1000;
+            CHECK(!press(device, middle(SET_THEME)) && menu_shown(&view) && drawn(0));
+            view.now_ms += 1000;
+            CHECK(press(device, row((int)next)) == SETTING && send(SETTING) && !menu_shown(&view));
+            CHECK(kept.prefs.x != file.current.prefs.x && file.current.prefs.theme == next && drawn(0));
         }
         CHECK(!memcmp(view.game, &before, sizeof before) && key(27) && !question_shown(&view));
     }
@@ -483,6 +500,58 @@ static int follows(void) {
     return 0;
 }
 /* A save that fails keeps the setting here, and the next one that works writes them all. */
+/* The end of a pen and its button turn nothing, neither here nor on the page. */
+static int pens(void) {
+    static const uint32_t held[] = {IM_PEN_FLAG_BARREL, IM_PEN_FLAG_INVERTED | IM_PEN_FLAG_ERASER};
+    for (int i = 0; i < 2; i++) {
+        CHECK(shown(false));
+        im_rect b = view.keys[2 * (TOOL_NOTES - TOOL_UNDO)].box;
+        Point notes_key = {(b.left + b.right) / 2, (b.top + b.bottom) / 2};
+        pen = held[i];
+        CHECK(!press(PEN, notes_key) && !view.pressed);
+        CHECK(opened());
+        unsigned stood = stand();
+        CHECK(!press(PEN, middle(SET_CHECK)) && !press(PEN, middle(SET_THEME)));
+        CHECK(stand() == stood && !menu_shown(&view));
+        pen = 0;
+        CHECK(!pointer(IM_TOUCH_DOWN, PEN, middle(SET_CHECK)));
+        pen = held[i]; // its button goes down while it touches
+        CHECK(!pointer(IM_TOUCH_MOVE, PEN, middle(SET_CHECK)));
+        pen = 0;
+        CHECK(!pointer(IM_TOUCH_UP, PEN, middle(SET_CHECK)) && stand() == stood);
+        CHECK(press(PEN, middle(SET_CHECK)) == SETTING && send(SETTING) && key(27));
+        CHECK(press(PEN, notes_key) == TOOL_NOTES);
+    }
+    return 0;
+}
+/* A pen reaches the last card without a key, and what has the focus stays in view when the text grows. */
+static int larger(void) {
+    const im_content_dialog *d = &view.question.dialog;
+    for (int device = TOUCH; device <= PEN; device++) {
+        CHECK(shown(false));
+        view.text_scale = 225;
+        CHECK(opened() && d->layout.limit > 0);
+        for (int n = 0; n < 20 && d->offset < d->layout.limit; n++) {
+            Point from = {laid()->content.left + 5 * IM_ONE, // beside the words
+                          (laid()->content.top + laid()->commands.top) / 2 + TITLE_HEIGHT * IM_ONE};
+            CHECK(!pointer(down(device), device, from));
+            from.y -= 60 * IM_ONE;
+            CHECK(!pointer(move(device), device, from) && !pointer(up(device), device, from) && drawn(0));
+        }
+        CHECK(d->offset == d->layout.limit);
+        CHECK(press(device, middle(SET_TIMER)) == SETTING && view.setting == SET_TIMER && send(SETTING));
+        CHECK(key(27));
+    }
+    CHECK(shown(false) && opened() && !strike(9, IM_MOD_SHIFT) && view.cards.at == SET_TIMER && drawn(0));
+    view.text_scale = 225;
+    CHECK(drawn(0) && d->layout.limit > 0);
+    im_rect b = view.cards.control[SET_TIMER];
+    CHECK(b.top - d->offset >= 0);
+    CHECK(b.bottom - d->offset <= laid()->commands.top - laid()->content.top);
+    CHECK(!strike(36, 0) && d->offset == 0 && drawn(0) && d->offset == 0); // it can still be scrolled away
+    CHECK(key(27));
+    return 0;
+}
 static int failures(void) {
     for (int entry = 0; entry < 2; entry++) {
         CHECK(shown(entry) && opened());
@@ -499,7 +568,12 @@ static int failures(void) {
         view.now_ms += 1000;
         CHECK(press(MOUSE, middle(SET_LEFT)) == SETTING && send(SETTING) && !file.dirty);
         CHECK(!kept.prefs.peers && kept.game.auto_check == 1 && !kept.prefs.remaining && kept.prefs.clashes);
-        CHECK(key(27) && view.entering == (entry == 1));
+        result = SAVE_RETRY; // and closing the dialog saves what could not be saved
+        view.now_ms += 1000;
+        CHECK(press(MOUSE, middle(SET_LEFT)) == SETTING && send(SETTING) && file.dirty);
+        CHECK(!kept.prefs.remaining);
+        result = SAVE_WRITTEN;
+        CHECK(key(27) && !file.dirty && kept.prefs.remaining && view.entering == (entry == 1));
         if (entry) { // without what was typed, so that Cancel asks nothing
             CHECK(send(OWN_CANCEL) && !view.entering && !view.peers && view.game->auto_check == 1);
         }
@@ -586,8 +660,8 @@ static int movement(void) {
 }
 
 int im_main(void) {
-    static int (*const parts[])(void) = {effects, notes,    checks, round_of_keys, presses, themes,
-                                         follows, failures, fits,   movement,      both};
+    static int (*const parts[])(void) = {effects,  notes, checks,   round_of_keys, presses, themes, follows,
+                                         failures, fits,  movement, both,          pens,    larger};
     if (!view_init(&view, &file.current.game))
         return 1;
     flow = (Flow){.view = &view, .file = &file, .now = now, .maker = {.fill = fill, .day = day}};

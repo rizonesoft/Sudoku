@@ -550,6 +550,11 @@ bool menu_draw(View *v, im_surface *s, const Style *style) {
 }
 
 bool window_event(View *v, const im_event *e, Command *out) {
+    if ((e->kind == IM_TOUCH_DOWN || e->kind == IM_POINTER_DOWN) && e->pointer_kind == IM_POINTER_KIND_PEN &&
+        !pen_writes(e->pointer_valid_mask, e->pen_flags)) {
+        *out = NONE;
+        return true;
+    }
     // The menu of the theme lies over the dialog, and has the rest of the press that closed it.
     if (question_shown(v) && (menu_shown(v) || v->menus.swallow) && menu_event(v, e, out))
         return true;

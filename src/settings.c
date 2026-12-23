@@ -4,7 +4,17 @@
 #include <impossible/text.h>
 
 #define DIP(x) ((x) * IM_ONE)
-enum { SIDE = 14, INNER = 12, TALL = 56, APART = 4, WIDTH = 40, HEIGHT = 20, SYMBOL = 14, SETTLED = 1000 };
+enum {
+    SIDE = 14,
+    INNER = 12,
+    TALL = 56,
+    APART = 4,
+    WIDTH = IM_TOGGLE_TRACK_WIDTH_DIP,
+    HEIGHT = IM_TOGGLE_TRACK_HEIGHT_DIP,
+    TRAVEL = IM_TOGGLE_KNOB_TRAVEL_DIP,
+    SYMBOL = 14,
+    SETTLED = 1000
+};
 static const char *const names[] = {"App theme",
                                     "Mark clashes",
                                     "Check as I go",
@@ -165,8 +175,8 @@ int settings_elements(const View *v, Element *out) {
 static bool switch_draw(const View *v, im_surface *s, const Style *style, int i, im_rect b) {
     const im_toggle *t = &v->cards.switches[i];
     bool still = !t->dragging && v->reduced;
-    im_fixed along = still ? (t->is_on ? DIP(20) : 0) : im_toggle_knob_offset(t, v->now_ms);
-    bool on = t->dragging ? along >= DIP(10) : t->is_on;
+    im_fixed along = still ? (t->is_on ? DIP(TRAVEL) : 0) : im_toggle_knob_offset(t, v->now_ms);
+    bool on = t->dragging ? along >= DIP(IM_TOGGLE_MIDPOINT_DIP) : t->is_on;
     im_fixed r = (b.bottom - b.top) / 2, line = rounded(s->scale) < IM_ONE ? IM_ONE : rounded(s->scale);
     im_fill_argb(s, b, (im_radii){r, r, r, r}, style->colour[on ? CYAN : ALT_FILL]);
     if (!on)
@@ -174,7 +184,7 @@ static bool switch_draw(const View *v, im_surface *s, const Style *style, int i,
     bool pressed = t->pointer_pressed || t->space_pressed;
     im_fixed w = pressed ? DIP(17) : t->pointer_over ? DIP(14) : DIP(12), h = w > DIP(12) ? DIP(14) : DIP(12);
     // It grows from its middle, and when it is pressed to the side that is free.
-    im_fixed x = pressed ? DIP(3) + along * 17 / 20 : DIP(10) + along - w / 2;
+    im_fixed x = pressed ? DIP(3) + along * (WIDTH - 6 - 17) / TRAVEL : DIP(HEIGHT / 2) + along - w / 2;
     im_rect k = {b.left + scaled(x, s->scale), b.top + r - scaled(h / 2, s->scale), 0, 0};
     k.right = k.left + scaled(w, s->scale);
     k.bottom = k.top + scaled(h, s->scale);
@@ -255,7 +265,8 @@ static im_rect target(const View *v, int i, bool touch) {
     }
     return r;
 }
-static void reveal(View *v) {
+/* What has the focus is in view. */
+void settings_reveal(View *v) {
     im_content_dialog *d = &v->question.dialog;
     im_rect card = v->cards.card[v->cards.at];
     im_fixed room = d->layout.commands.top - d->layout.content.top;
@@ -287,12 +298,12 @@ static bool keys(View *v, const im_input_event *in, Command *out) {
         settings_cancel(v);
         if (own && (back ? c->at > 0 : c->at < SETTINGS - 1)) {
             c->at += back ? -1 : 1;
-            reveal(v);
+            settings_reveal(v);
             return true;
         }
         if (!own) { // the round goes into the cards at the end that it comes from
             c->at = back ? SETTINGS - 1 : 0;
-            reveal(v);
+            settings_reveal(v);
         }
         return false;
     }
@@ -342,7 +353,7 @@ bool settings_event(View *v, const im_input_event *in, Command *out) {
     bool owns = c->held >= 0 && in->pointer_id == c->contact && in->device == c->device;
     if (c->held >= 0 && !owns)
         return in->kind == IM_INPUT_POINTER_DOWN; // a second contact presses nothing
-    if (owns && in->kind == IM_INPUT_POINTER_CANCEL) {
+    if (owns && (in->kind == IM_INPUT_POINTER_CANCEL || !pen_writes(in->pointer_valid_mask, in->pen_flags))) {
         settings_cancel(v);
         return true;
     }
