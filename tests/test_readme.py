@@ -430,9 +430,9 @@ class Readme(unittest.TestCase):
                 self.assertTrue(faults(text, {**claims, key: []}))
             self.assertTrue(faults(text, {**claims, "0 gone": [8]}))
             # A promise inside a link is one, and the title of another page is none.
-            linked = f"{text}\n[Play online with friends](playing.md)\n"
+            linked = f"[Play online with friends](playing.md)\n\n{text}"
             self.assertEqual(len(faults(linked)), int(page in every))
-            self.assertEqual(faults(f"{text}\n[How to play](playing.md#hints)\n"), [])
+            self.assertEqual(faults(f"[How to play](playing.md#hints)\n\n{text}"), [])
         page = "docs/playing.md"
         text, claims = guide(page), every[page]
         for old, new in (
