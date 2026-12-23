@@ -954,24 +954,30 @@ static bool answered(void) {
     }
     return false;
 }
-/* Whether the computer itself stood still. This thread has nothing to do with the program: it saves a few
-   bytes again and again, as a new puzzle is saved too, and keeps how long that took at worst. */
+/* How long the computer itself stood still while something was measured. This thread has nothing to do with
+   the program: it saves a few bytes and sleeps for a moment, again and again, and what counts of each round
+   is only the part between the two ends of the measurement. */
 static struct {
+    im_mutex lock;
+    uint64_t from, begun, held;
     _Atomic bool stop;
-    _Atomic uint64_t begun, worst;
     char *path;
     im_thread *thread;
 } probe;
+static uint64_t probe_round(uint64_t end) {
+    return end - (probe.begun > probe.from ? probe.begun : probe.from);
+}
 static void probing(void *unused) {
     (void)unused;
     while (!probe.stop) {
-        uint64_t from = now();
-        probe.begun = from;
-        bool written = im_write(probe.path, "probe", 5, true, "probe") == IM_OK;
-        uint64_t took = now() - from;
-        if (written && took > probe.worst)
-            probe.worst = took;
+        im_write(probe.path, "probe", 5, true, "probe");
         im_thread_sleep_ms(1);
+        im_mutex_lock(&probe.lock);
+        uint64_t end = now(), held = probe_round(end);
+        if (held > probe.held)
+            probe.held = held;
+        probe.begun = end;
+        im_mutex_unlock(&probe.lock);
     }
 }
 static bool probe_start(void) {
@@ -984,6 +990,7 @@ static bool probe_start(void) {
     im_free(folder);
     probe.stop = false;
     probe.path = path.data;
+    probe.from = probe.begun = now();
     return !path.failed && im_thread_start(&probe.thread, probing, NULL) == IM_STATUS_OK;
 }
 static bool probe_end(void) {
@@ -992,17 +999,29 @@ static bool probe_end(void) {
     im_free(probe.path);
     return ok;
 }
-/* The longest it has taken since, also while it still goes on. */
-static uint64_t probe_worst(void) {
-    uint64_t running = now() - probe.begun;
-    return running > probe.worst ? running : probe.worst;
+static void measure(void) {
+    im_mutex_lock(&probe.lock);
+    probe.from = now();
+    probe.held = 0;
+    im_mutex_unlock(&probe.lock);
 }
+/* The time since then, and the longest that the probe was held up in it, both to this moment. */
+static uint64_t measured(uint64_t *held) {
+    im_mutex_lock(&probe.lock);
+    uint64_t end = now(), last = probe_round(end);
+    *held = last > probe.held ? last : probe.held;
+    im_mutex_unlock(&probe.lock);
+    return end - probe.from;
+}
+/* A start saves the puzzle, and a busy disk alone can take longer than the 50 ms. Late is still the program's
+   fault, unless all but 25 ms of it went by while the probe was held up too. */
+static bool excused(uint64_t ms, uint64_t held) { return ms <= held + 25; }
 /* A game that has begun is asked for. From the press of Start to the painted puzzle a stock takes no time. */
 static bool levels(im_window *win, im_canvas *canvas, int way) {
     static Position before;
     Game *g = view.game;
     for (int level = 0, late = 0; level < LEVELS;) {
-        uint32_t ms = 0;
+        uint64_t ms = 0, held = 0;
         int a = 0;
         while (g->clues[a])
             a++;
@@ -1014,8 +1033,7 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
                 !question_shown(&view) || g->started)
                 return false;
             native_paint(win, canvas);
-            probe.worst = 0;
-            uint64_t from = now();
+            measure();
             if (!reply(win, way, start ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE))
                 return false;
             if (!start && (question_shown(&view) || !g->started || !same(&before, &g->board) || !on_disk()))
@@ -1025,16 +1043,24 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
             if (flow.step != FLOW_REST)
                 return false;
             native_paint(win, canvas);
-            ms = (uint32_t)(now() - from);
+            ms = measured(&held);
         }
         if (!arrives(GENERATED, level))
             return false;
-        // Each level by each way. A late one is the program's fault, and is not tried again, unless the
-        // computer stood still meanwhile: then the probe was late as well.
+        // Each level by each way. What was late with an excuse is no measurement, and is taken again.
         if (ms <= 50)
             level++, late = 0;
-        else if (probe_worst() <= 50 || ++late == 20)
+        else if (!excused(ms, held) || ++late == 10) {
+            im_text why = {0};
+            im_add(&why, "a start took ");
+            im_add_number(&why, ms, 1);
+            im_add(&why, " ms, and the computer was held up for ");
+            im_add_number(&why, held, 1);
+            im_add(&why, "\n");
+            im_print(why.data);
+            im_text_free(&why);
             return false;
+        }
     }
     // Nothing in stock: it shows that it is made, and Cancel leaves the game.
     if (!empty_stock())
@@ -1220,7 +1246,10 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
             file.current.streak.last != last)
             return false;
     }
-    if (!probe_start())
+    // A hold-up before or after the start does not count, and neither does one that is too short.
+    probe.from = 1000, probe.begun = 900;
+    if (probe_round(1040) != 40 || (probe.begun = 1010, probe_round(1040) != 30) || excused(56, 30) ||
+        !excused(55, 30) || !probe_start())
         return false;
     bool all = levels(win, canvas, way);
     if (!probe_end() || !all)
