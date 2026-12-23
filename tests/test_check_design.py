@@ -107,6 +107,39 @@ class Compare(unittest.TestCase):
         extra["items"].append({"name": "planted", "box": [0, 0, 1, 1]})
         self.assertIn("not in the design", self.check.compare_layout(want, extra))
 
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "needs Playwright")
+    def test_a_wrong_proportion_at_another_width(self):
+        # A slight one shows in the places and types, a large one in the picture too.
+        for width, slight, large in (
+            (
+                320,
+                "#board button{font-size:6.6cqw!important}",
+                "#board button{font-size:9cqw!important}",
+            ),
+            (
+                756,
+                "#pad button{height:12cqw!important}",
+                "#pad button{height:9cqw!important}",
+            ),
+        ):
+            with self.subTest(width):
+                key = "playing-dark"
+                frames, layouts = self.check.replay(["playing"], width)
+                want = layouts["playing"]
+                self.assertEqual(
+                    want["size"], list(self.check.window(width, "playing"))
+                )
+                self.assertIsNone(
+                    self.check.compare_frame(frames[key], frames[key], want)
+                )
+                self.assertIsNone(self.check.compare_layout(want, want))
+                _, moved = self.check.replay(["playing"], width, slight)
+                self.assertIsNotNone(self.check.compare_layout(want, moved["playing"]))
+                others, _ = self.check.replay(["playing"], width, large)
+                self.assertIsNotNone(
+                    self.check.compare_frame(frames[key], others[key], want)
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

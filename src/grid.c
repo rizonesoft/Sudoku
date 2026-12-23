@@ -36,13 +36,16 @@ static int snap(const View *v, im_fixed origin, int i, bool end) {
     return (int)((n * v->scale + 9LL * IM_ONE * IM_ONE / 2) / (9LL * IM_ONE * IM_ONE));
 }
 im_rect grid_focus(const View *v, int index) {
-    im_fixed x = v->grid.left, y = v->grid.top;
-    int row = index / 9, col = index % 9;
-    return (im_rect){snap(v, x, col, false), snap(v, y, row, false), snap(v, x, col + 1, true),
-                     snap(v, y, row + 1, true)};
+    // The page scrolls by whole pixels, and the edges keep their distances when it does.
+    im_fixed offset = v->own_size ? 0 : v->page.offset, x = v->grid.left, y = v->grid.top + offset;
+    int row = index / 9, col = index % 9, up = pixel(offset, v->scale);
+    return (im_rect){snap(v, x, col, false), snap(v, y, row, false) - up, snap(v, x, col + 1, true),
+                     snap(v, y, row + 1, true) - up};
 }
 int grid_hit(const View *v, int x, int y) {
     int col = -1, row = -1;
+    if (page_scrolls(v) && (dip(v, y) < page_room(v).top || dip(v, y) >= page_room(v).bottom))
+        return -1;
     for (int i = 0; i < 9; i++) {
         im_rect r = grid_focus(v, i * 10);
         if (x >= r.left && x < r.right)
@@ -146,7 +149,7 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
     const uint32_t *col = g->colours;
     im_rect r = grid_focus(v, i), b = grid_cell(v->grid, i);
     im_surface s = g->image;
-    int x = r.left - pixel(v->grid.left, v->scale), y = r.top - pixel(v->grid.top, v->scale);
+    int x = r.left - grid_focus(v, 0).left, y = r.top - grid_focus(v, 0).top;
     s.pixels += y * s.stride + x;
     s.width = r.right - r.left;
     s.height = r.bottom - r.top;
@@ -178,7 +181,8 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
             return false;
         if (c.clash) {
             int w = pixel(advance(&v->fonts.face[SEMIBOLD], '0' + c.digit, size, true), IM_ONE);
-            fill(&s, (s.width - w) / 2, s.height / 2 + pixel(DIP(12), v->scale), w, 2 * unit, ink);
+            fill(&s, (s.width - w) / 2, s.height / 2 + pixel(DIP(3) + width * 9 / 418, v->scale), w, 2 * unit,
+                 ink);
         }
     } else
         for (int d = 1; d <= 9; d++) {
@@ -220,8 +224,13 @@ bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc
         return false;
     im_rect first = grid_focus(v, 0), last = grid_focus(v, 80);
     int left = first.left, top = first.top, w = last.right - left, h = last.bottom - top;
-    if (w < 300 || h < 300 || w > 4096 || h > 4096 || left < 0 || top < 0)
+    if (w < 200 || h < 200 || w > 4096 || h > 4096 || left < 0)
         return false;
+    int from = 0, to = dest->height; // the lines between the row and the foot
+    if (page_scrolls(v)) {
+        from = pixel(page_room(v).top, v->scale);
+        to = pixel(page_room(v).bottom, v->scale);
+    }
     bool contrast = style->palette.theme == IM_CONTRAST;
     if (g->scale != v->scale || g->image.width != w || g->image.height != h) {
         grid_release(g);
@@ -265,8 +274,8 @@ bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc
             fill(&g->image, 0, before.bottom - top, w, after.top - before.bottom, style->colour[BLOCK]);
         }
     int radius = pixel(DIP(8), v->scale), edge_width = pixel(IM_ONE, v->scale);
-    for (int j = -edge_width; j < h + edge_width && top + j < dest->height; j++) {
-        if (top + j < 0)
+    for (int j = -edge_width; j < h + edge_width && top + j < to; j++) {
+        if (top + j < from)
             continue;
         int dy = j < radius ? radius - j - 1 : j >= h - radius ? j - h + radius : 0;
         int inset = 0, outer = -edge_width;
@@ -296,14 +305,14 @@ bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc
     }
     if (!v->game->paused && v->grid_keyboard && v->keyboard && v->active && !v->focus_lost) {
         im_rect r = grid_focus(v, v->game->board.selected);
-        int pad = pixel(DIP(3), v->scale);
-        if (r.left >= pad && r.top >= pad && r.right + pad <= dest->width && r.bottom + pad <= dest->height) {
-            im_surface focus = *dest;
-            focus.pixels += (r.top - pad) * dest->stride + r.left - pad;
-            focus.width = r.right - r.left + 2 * pad;
-            focus.height = r.bottom - r.top + 2 * pad;
-            ring(&focus, 0, pixel(DIP(2), v->scale), style->colour[PRIMARY]);
-        }
+        int pad = pixel(DIP(3), v->scale), wide = pixel(DIP(2), v->scale);
+        r = (im_rect){r.left - pad, r.top - pad, r.right + pad, r.bottom + pad};
+        if (r.left >= 0 && r.right <= dest->width)
+            for (int y = r.top < from ? from : r.top; y < r.bottom && y < to; y++) {
+                bool end = y < r.top + wide || y >= r.bottom - wide;
+                fill(dest, r.left, y, end ? r.right - r.left : wide, 1, style->colour[PRIMARY]);
+                fill(dest, r.right - wide, y, wide, 1, style->colour[PRIMARY]);
+            }
     }
     return true;
 }

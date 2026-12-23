@@ -78,6 +78,15 @@ static void house(im_window *win) {
     housed = win;
 }
 
+/* How high the page is in a window of its own size, whatever size the window has now. */
+static int own_height(void) {
+    static View page;
+    page = view;
+    page.own_size = true;
+    layout(&page);
+    return page.height;
+}
+
 static void paint(im_window *win, im_canvas *canvas) {
     if (!icon_ready) {
         uint32_t *pixels = window_icon();
@@ -109,15 +118,20 @@ static void paint(im_window *win, im_canvas *canvas) {
     view.now_ms = (uint32_t)time;
     im_caption_metrics native;
     int dpi = surface.scale * 96 / IM_ONE; // of this frame: the view still has that of the last one
-    // Sized by hand while it had another message, it can have come back to the page's own size.
-    if (canvas->height == (view.height * dpi + 48) / 96)
-        fitted = view.height;
     at_page_size = canvas->width == (450 * dpi + 48) / 96 && canvas->height == (fitted * dpi + 48) / 96;
+    if (!at_page_size && canvas->width == (450 * dpi + 48) / 96) {
+        // Sized by hand while it had another message, it can have come back to the page's own size.
+        int own = own_height();
+        at_page_size = canvas->height == (own * dpi + 48) / 96;
+        if (at_page_size)
+            fitted = own;
+    }
     im_window_state_kind state = im_window_get_state(win);
     if (housed && state != IM_WINDOW_MINIMIZED)
         maximised = state == IM_WINDOW_MAXIMIZED;
     if (state == IM_WINDOW_NORMAL)
         own_size = at_page_size;
+    view.own_size = at_page_size && view.height != too_tall;
     title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
     view.text_scale = system.text_scale_percent;
     im_tooltip_set_text_scale(&view.tip, im_scale_text_size(IM_ONE, system.text_scale_percent));
@@ -273,8 +287,10 @@ static void menu_action(im_window *win, Command command) {
 }
 
 static void follow(im_window *win) {
-    if (view.height == fitted)
+    if (view.height == fitted && too_tall) {
         too_tall = 0; // the next message may come on another screen
+        view.own_size = at_page_size;
+    }
     if (view.height == fitted || view.height == too_tall || !at_page_size)
         return;
     int before = fitted;
@@ -316,33 +332,40 @@ static bool take(im_window *win, const im_event *e) {
         return true;
     }
     int old_cell = view.hovered_cell;
+    im_fixed old_offset = view.page.offset;
     Command old_hover = view.hover, old_press = view.pressed;
     bool pending = view.tip.is_pending, open = view.tip.is_open;
     view.now_ms = (uint32_t)now();
     int64_t open_hover = shown_hover();
     Command command;
     flow_event(&flow, e);
+    if (e->kind == IM_DPI_CHANGED)
+        too_tall = 0;
     if (e->kind == IM_SESSION_END_QUERY)
         return false;
     if (!window_event(&view, e, &command))
         return false;
     if (e->kind == IM_POINTER_MOVE || e->kind == IM_TOUCH_MOVE)
-        return open_hover != shown_hover() || old_press != view.pressed || old_cell != view.hovered_cell ||
-               old_hover != view.hover || pending != view.tip.is_pending || open != view.tip.is_open;
+        return old_offset != view.page.offset || open_hover != shown_hover() || old_press != view.pressed ||
+               old_cell != view.hovered_cell || old_hover != view.hover || pending != view.tip.is_pending ||
+               open != view.tip.is_open;
     // Where the window stands now there may be room for the message.
     if (e->kind == IM_WINDOW_MOVED || e->kind == IM_DPI_CHANGED || e->kind == IM_DISPLAYS_CHANGED)
         too_tall = 0;
     perform(win, command);
-    follow(win);
+    if (e->kind !=
+        IM_DPI_CHANGED) // Windows is still moving it to the other scale, and the next frame follows
+        follow(win);
     return true;
 }
 
 /* What an event has changed is told before the next picture: another program can ask until then. Where the
    pointer is belongs to the picture alone, until a finger or a pen scrolls with it. */
 static bool event(im_window *win, const im_event *e) {
-    im_fixed menu = view.menus.menu.offset, dialog = view.question.dialog.offset;
+    im_fixed menu = view.menus.menu.offset, dialog = view.question.dialog.offset, page = view.page.offset;
     bool taken = take(win, e);
-    bool scrolled = menu != view.menus.menu.offset || dialog != view.question.dialog.offset;
+    bool scrolled =
+        menu != view.menus.menu.offset || dialog != view.question.dialog.offset || page != view.page.offset;
     if (scrolled || (e->kind != IM_POINTER_MOVE && e->kind != IM_TOUCH_MOVE)) {
         layout(&view);
         accessible_update(&reader);
@@ -419,6 +442,8 @@ int im_main(void) {
     im_window win = {.title = L"Sudoku",
                      .width = 450,
                      .height = view.height,
+                     .min_width = LEAST_SIZE,
+                     .min_height = LEAST_SIZE,
                      .paint = paint,
                      .event = event,
                      .on_close = request_close,

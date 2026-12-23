@@ -61,7 +61,22 @@ typedef struct {
     Face face;
     Role ink, fill;
     bool wrapped; /* text that message_draw or question_draw writes */
+    bool pinned;  /* of the row or the foot, which do not scroll */
 } Element;
+/* What moves the page, and what was last brought into view. */
+typedef struct Scroll {
+    im_fixed offset, limit;
+    int64_t rest; /* less than a pixel, or in 120ths, that the next event adds to */
+    im_scroll_inertia run;
+    im_gesture_recognizer touch;
+    bool moving, dragged, over; /* a finger or the bar has it, and Windows took the finger away */
+    im_fixed grip;
+    uint32_t contact;
+    bool known, paused, played;
+    unsigned said;
+    Command focus;
+    int square;
+} Scroll;
 typedef struct View {
     Game *game;
     Move move;
@@ -74,6 +89,8 @@ typedef struct View {
     int hovered_cell, hint_cell;
     Typeface fonts;
     int title, lock, height;
+    int lock_before, lock_held; /* what the hold of a key changed, while its contact can still take it back */
+    bool hold_locked;
     bool notes, entering, hide_timer, result;
     bool vacant;                          /* no puzzle has been read yet, so nothing is told of one */
     int level;                            /* below 0 for a puzzle of one's own */
@@ -114,6 +131,8 @@ typedef struct View {
     Command tip_owner;
     im_palette palette;
     im_fixed client_width, client_height; /* of the window as last drawn, in 16.16 DIPs */
+    bool own_size;                        /* the window has the page's own size and follows it */
+    Scroll page;
     Menus menus;
     Calendar calendar;
     Question question;
@@ -124,7 +143,7 @@ typedef struct View {
     int picked_level;
     Date day, picked_day; /* the day of the puzzle shown, if it is one of the day */
 } View;
-enum { ICON_SIZE = 64, TITLE_HEIGHT = 32 };
+enum { ICON_SIZE = 64, TITLE_HEIGHT = 32, LEAST_SIZE = 320 /* of the window, both ways */ };
 #define NO_BEST UINT64_MAX
 /* Straight ARGB pixels owned by the caller. Release with im_free. */
 uint32_t *window_icon(void);
@@ -136,6 +155,16 @@ void title_reserve(View *v, const im_caption_metrics *native);
 void layout(View *v);
 Command handle(View *v, const im_event *event);
 uint32_t next_frame(const View *v);
+im_fixed dip(const View *v, int pixels);
+im_rect page_room(const View *v); /* between the row and the foot */
+bool page_scrolls(const View *v);
+void page_limit(View *v, im_fixed limit); /* how much of the page has no room */
+bool page_follow(View *v);                /* the page has moved to what is new, and is laid out again */
+bool page_show(View *v, im_rect box);
+void page_stop(View *v);
+void page_step(View *v);
+bool page_event(View *v, const im_event *e);
+im_rect page_bar(const View *v);
 void cancel_press(View *v);
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica);
 void key_layout(View *v);
@@ -148,6 +177,9 @@ Element *node(View *v, const char *name, im_rect rect, Role ink);
 void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b);
 uint32_t hold_delay(const View *v);
 void hold_step(View *v);
+void hold_undo(View *v);
+uint32_t second_click(const View *v);
+bool page_waits(const View *v);
 bool lock_shortcut(View *v, const im_event *e);
 /* The command of a key that plays. For CELL the chosen square is `target`. */
 Command play_key(View *v, const im_event *e);
