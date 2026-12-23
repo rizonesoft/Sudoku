@@ -1574,6 +1574,30 @@ Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each an
 
 **Whose it is:** Impossible SDK owns the kit: template, family list, checks and repair, run through the pin. This section gives the kit the facts, words and pictures of Sudoku and publishes. When the pinned SDK has no kit yet, it is looked for on the SDK's work list and main and added there with `tools/contribute.py`, not written here a second time. The look of the page is the kit's, so `design/SPEC.md` does not rule it.
 
+**Corrected 2026-12-23:** After the plan review. The kit is in the SDK: `tools/program_pages.py`, `tools/program_site.py`, `tools/program_repair.py`, and the reusable workflows `program-site.yml` and `program-repair.yml`. `sdk.json` names a commit that has them before anything else is done here, and §28 brings one. Sudoku gives its facts as `page` in `app.json` and its guides as `docs/guide/`. What the kit lacks is added to the kit.
+
+**Corrected 2026-12-23:** After the plan review. A repair writes beside the old file and then puts it in its place. It commits only `README.md`, and only when the parts between the marks changed. It begins again from the new `main` when a push came between, and two repairs wait for each other. `tests/test_site.py` stops it half way, fills its disk, holds the file open and pushes a newer commit in between, and finds the old file or the right one, and never a part of one.
+
+**Corrected 2026-12-23:** After the plan review. The family list comes with the pinned commit of the SDK and is not fetched while a page is made, so a list that is wrong today cannot reach the site. The kit checks its form and its addresses and refuses a list that fails. A newer list comes with a newer pin, once the build passes with it. The test plants a list that is cut off, one with an unsafe address and one without Sudoku. The links back from the others are looked at on their live pages.
+
+**Corrected 2026-12-23:** After the plan review. Sites are published one after the other and from what `main` is at that moment. GitHub changes the site as a whole, so a publication that stops half way leaves the one before. Afterwards every live file is compared with the built one, and a difference that stays for ten minutes makes the run red. The daily run builds and publishes again whether or not a file changed, so an old or missing live file is right by the next day. An order to publish an older commit ends with the newest one.
+
+**Corrected 2026-12-23:** After the plan review. The build compares only what is in the repository: parts, pictures, links and guides. The live address and the GitHub page are compared after publishing and once a day. So a change that is not yet published never stops the build that would publish it, and the first publication needs no site before it.
+
+**Corrected 2026-12-23:** After the plan review. Each kind of drift has its answer. A generated part of the README is written again and committed. A live file is published again. The pictures, the description, the topics and the address of the GitHub page, and prose with a dead link go into one issue with the command that puts them right, since the token may not change the page and GitHub's Linux cannot run the program. The issue is brought up to date and is closed when nothing is left. A second run changes nothing.
+
+**Corrected 2026-12-23:** After the plan review. The repository's own two workflow files only call those of the kit. They give read rights as a rule, `pages` and `id-token` to the job that publishes, and `contents` and `issues` to the one that repairs, which runs on `main` alone and never for a pull request. `tests/test_site.py` reads both files and refuses any other right, any other event and any step of their own.
+
+**Corrected 2026-12-23:** After the plan review. The test gives the kit a script, a frame, a picture from another host, a `javascript:` link and a path out of the folder in a guide, in the README and in `app.json`. Each is refused or shown as text. Then it reads every built page of Sudoku and finds no address of another host in anything that a page loads.
+
+**Corrected 2026-12-23:** After the plan review. The GitHub page gets its address, description and topics with `tools/readme.py --github`, which sets them and reads them back, once the site has answered. The test changes each of the three in a copy of GitHub's answer, and each is named.
+
+**Corrected 2026-12-23:** After the plan review. The way of a reader is walked on the built site and again on the live one: from the home page to each of the four guides and back, to the build guide while nothing is released, to the source, to the other programs, and through light, dark and the system's theme, which is still chosen on the next page. The home page shows Sudoku's own name, line and pictures. Each guide has the text of its Markdown file.
+
+**Corrected 2026-12-23:** After the plan review. The kit's own check of every page runs on Sudoku's site: names, headings, texts for pictures, order and visibility of the focus, contrast in light, dark and forced colours, and 320 pixels without a sideways scroll. The walk above is done once more with scripts switched off.
+
+**Corrected 2026-12-23:** After the plan review. `tests/test_site.py` is written here. The real thing is proved besides, and its addresses go into the review file: a run that published, a planted change of a generated part that the repair committed, prose that it left alone, one issue that opened and closed, the live files byte for byte, and the links to and from the other programs.
+
 **Phase:** 2
 **Needs:** none
 **Surface:** no
