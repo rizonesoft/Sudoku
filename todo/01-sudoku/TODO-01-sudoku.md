@@ -1649,6 +1649,20 @@ Each picture and the banner have their words in `tools/readme.py`, and each page
 
 The command of `docs/building.md` runs in a clean clone in WSL, and by Python of Windows in one on a Windows drive, before the stamp, and leaves `build/linux/Sudoku.exe` and `build/windows/Sudoku.exe`, and `tests/test_readme.py` holds its commands, options, folders and the places of the program against the tools.
 
+**Corrected 2026-12-23, after the plan review:** The files that removal names are exactly those that Sudoku can write: `puzzle.sdk`, `puzzle.sdk.lock`, `puzzle.sdk.damaged`, `puzzle.sdk.damaged.1` to `puzzle.sdk.damaged.9999` with no zero in front, and `puzzle.sdk.imtx-` with 8, 16 and 8 small hexadecimal digits, a dash between them, and `.part`. The guide shows such a name and says that no other one goes. `test_removal` makes the temporary file by ending a real write, and puts `puzzle.sdk.imtx-notes.part`, `puzzle.sdk.damaged.10000`, `puzzle.sdk.damaged.01` and a name with one digit too many beside it; each stays as it is, byte for byte.
+
+**Corrected 2026-12-23, after the plan review:** There are two rules, since the two kinds of page say different things. `README.md` says what Sudoku can do for a person who looks at it, so a sentence there rests on verified sections alone, as its table does. The guides say how the program on `main` works, and are held against that program key by key, so a part of theirs can name a section whose steps are all done and whose reviews still run. Then `tools/readme.py` writes a line at the top of that guide that names each such section and says that it is still in review, and takes the line away with the stamp. A test has a section that is built and not stamped: the README may not speak of it, the guide may, and a guide without the line fails.
+
+**Corrected 2026-12-23, after the plan review:** The guide tells what happens after Start: that a puzzle is made while the window waits, that Windows may give no date, that no puzzle could be made and that a puzzle could not be saved, each with its words, that Try again and Cancel are the answers, that nothing else can be pressed meanwhile, and that the old puzzle stays until the new one is saved. `window-tests.exe --keys` lists the keys and gestures of the waiting dialog and of one with Try again too, and the tables of the guide are held against them.
+
+**Corrected 2026-12-23, after the plan review:** New puzzle after the puzzle of the day or one of your own gives an Easy one, and the guide says so. Pausing by itself needs a clock that runs: nothing happens before the first entry and after the last. `tests/flow_tests.c` has each of these states, and the guide has a sentence for each, which `docs/claims.json` ties to its section.
+
+**Corrected 2026-12-23, after the plan review:** What the browser saw is kept by page, theme and width. A picture that is missing at 320 alone, or at 1280 alone, is named with its width.
+
+**Corrected 2026-12-23, after the plan review:** A page in the browser has a limit of its own for everything that it loads and for its whole time, from the first request to the last look. Above either it is "cannot verify". The test has a page that sends without an end, one that is too large and one whose script loads for ever, for the pages and for the parts.
+
+**Corrected 2026-12-23, after the plan review:** `docs/building.md` names what the tests of the pages need, with the commands that install it: Playwright with its Chromium, Pillow and NumPy. They are run once in a new Python environment with a new folder for browsers, and `python3 -m unittest tests.test_readme` passes there.
+
 **Phase:** 2
 **Needs:** display-session
 **Surface:** no
