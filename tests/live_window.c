@@ -46,7 +46,30 @@ im_result timed_lock_write(im_file_lock *lock, const void *data, size_t length, 
 
 static int sample = -1;
 static bool alone; /* a puzzle is being made, and nobody touches the window */
-static void (*native_paint)(im_window *, im_canvas *);
+static void (*program_paint)(im_window *, im_canvas *);
+static im_canvas *asked; /* what Windows gave for this frame */
+static int asked_height; /* and the height that the window had then */
+/* A step can last for many frames, and a message that comes or goes sizes the window meanwhile. Then the
+   canvas that Windows gave is that of another size, and the program would believe that the window has it
+   still. */
+static void native_paint(im_window *win, im_canvas *canvas) {
+    static uint32_t pixels[1350 * 2400]; /* up to three times the design's size */
+    im_canvas is = *canvas;
+    int width = (int)((float)win->width * canvas->scale + 0.5f);
+    int height = (int)((float)win->height * canvas->scale + 0.5f);
+    if (canvas != asked || win->height == asked_height || width > 1350 || height > 2400) {
+        program_paint(win, canvas);
+        return;
+    }
+    is.pixels = pixels;
+    is.width = width;
+    is.height = height;
+    is.dirty = (im_dirty_rect){0, 0, width, height};
+    is.dirty_rects = &is.dirty;
+    is.dirty_count = 1;
+    is.full_redraw = true;
+    program_paint(win, &is);
+}
 static bool (*native_event)(im_window *, const im_event *);
 
 static bool snapshot(const im_window *win, im_appearance *out) {
@@ -1500,6 +1523,8 @@ static bool same_grid(const im_canvas *canvas, bool shown) {
 }
 
 static void observe(im_window *win, im_canvas *canvas) {
+    asked = canvas;
+    asked_height = win->height;
     if (sample < 0) {
         native_paint(win, canvas);
         if (alone && flow.step != FLOW_MAKING) {
@@ -1696,7 +1721,7 @@ static void observe(im_window *win, im_canvas *canvas) {
 }
 
 static bool open_probe(im_window *win, bool activate) {
-    native_paint = win->paint;
+    program_paint = win->paint;
     native_event = win->event;
     win->paint = observe;
     win->event = change;

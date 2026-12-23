@@ -2,6 +2,7 @@
 
 import ctypes
 import hashlib
+import itertools
 import os
 import random
 import re
@@ -349,7 +350,7 @@ class Transactions(unittest.TestCase):
         data[12:16] = zlib.crc32(data[:12] + data[16:]).to_bytes(4, "little")
         original = bytes(data)
         for seed in (1, 2, 4):  # a new puzzle, that of an older day and one's own
-            for fault in (3, 4, 5, 6, 9) if seed == 1 else (5,):
+            for fault in (5,) if seed == 2 else (3, 4, 5, 6, 9):
                 self.path.write_bytes(original)
                 p = self.start("replace", seed, fault)
                 self.read(p)
@@ -362,9 +363,10 @@ class Transactions(unittest.TestCase):
                 self.assertEqual((opened[0], opened[7:9]), (RESTORED, [0, 0]))
         self.path.write_bytes(original)
         self.finish(self.start("replace", 3))  # the old puzzle is not made once more
-        for stage in (1, 2, 3, 4):  # the program ends inside the save
+        # The program ends inside the save of a new puzzle, and of one's own, which has no seed.
+        for seed, stage in itertools.product((1, 4), (1, 2, 3, 4)):
             self.path.write_bytes(original)
-            p = self.start("replace-crash", 1, stage)
+            p = self.start("replace-crash", seed, stage)
             self.read(p)
             self.assertEqual(self.read(p)[17], stage)
             self.stop(p)
@@ -372,7 +374,7 @@ class Transactions(unittest.TestCase):
             opened = self.call("open")[0]
             self.assertEqual(
                 (opened[0], opened[6:9]),
-                (RESTORED, [4242, 0, 0] if stage == 4 else [1, 1, 1]),
+                (RESTORED, [4242 * (seed == 1), 0, 0] if stage == 4 else [1, 1, 1]),
             )
 
     def test_made_once(self):

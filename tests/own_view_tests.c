@@ -87,7 +87,9 @@ static int typed(void) {
     }
     return n;
 }
-static int red(int cell) {
+/* What of a square is in the colours of a clash, and with `under` only the line below its number, where no
+ * digit reaches. */
+static int marked(int cell, bool under) {
     static uint32_t frame[450 * 800];
     im_appearance system;
     Style style;
@@ -98,11 +100,15 @@ static int red(int cell) {
         return -1;
     im_rect r = grid_cell(view.grid, cell);
     int n = 0;
-    for (int y = r.top / IM_ONE; y < r.bottom / IM_ONE; y++)
+    int line = (r.top + r.bottom) / 2 / IM_ONE + 11;
+    for (int y = under ? line : r.top / IM_ONE; y < (under ? line + 4 : r.bottom / IM_ONE); y++)
         for (int x = r.left / IM_ONE; x < r.right / IM_ONE; x++)
-            n += frame[y * 450 + x] == style.colour[WARN] || frame[y * 450 + x] == style.colour[CLASH_FILL];
+            n += frame[y * 450 + x] == style.colour[WARN] ||
+                 frame[y * 450 + x] == style.colour[under ? CLASH_TEXT : CLASH_FILL];
     return n;
 }
+static int red(int cell) { return marked(cell, false); }
+static bool underlined(int cell) { return marked(cell, true) >= 24; }
 
 /* Every way to give, replace and take away a number, and what the page says meanwhile. */
 static int types(void) {
@@ -140,12 +146,13 @@ static int types(void) {
     static const int twins[] = {8, 72, 20};
     for (int i = 0; i < 3; i++) {
         CHECK(fresh() && open_entry() && key('5') && !red(0));
-        CHECK(press(0, grid_cell(view.grid, twins[i])) && key('5') && red(0) > 0 && red(twins[i]) > 0);
+        CHECK(press(0, grid_cell(view.grid, twins[i])) && key('5') && underlined(0) && underlined(twins[i]));
         view.clashes = false;
-        CHECK(!red(0) && !red(twins[i]));
+        CHECK(!red(0) && !red(twins[i]) && !marked(0, true) && !marked(twins[i], true));
         view.clashes = true;
-        CHECK(red(0) > 0 && press(0, grid_cell(view.grid, 40)) && red(twins[i]) > 0);
-        CHECK(press(0, grid_cell(view.grid, twins[i])) && key('6') && !red(0) && !red(twins[i]));
+        CHECK(underlined(0) && press(0, grid_cell(view.grid, 40)) && underlined(twins[i]));
+        CHECK(press(0, grid_cell(view.grid, twins[i])) && key('6') && !red(0) && !red(twins[i]) &&
+              !marked(0, true) && !marked(twins[i], true));
     }
     return 0;
 }
@@ -154,7 +161,8 @@ static int refuses(void) {
     static const int keys[] = {'N', 'H', 'P', 'C', 27};
     static const Command off[] = {TOOL_UNDO, TOOL_REDO, TOOL_NOTES, TOOL_CHECK, TOOL_HINT, PAUSE};
     static Game draft;
-    CHECK(fresh() && begin(ENTRY) && send(PICK_OWN) && key(9) && key(13) && entering() && key('5') && key(39));
+    CHECK(fresh() && begin(ENTRY) && send(PICK_OWN) && key(9) && key(13) && entering() && key('5') &&
+          key(39));
     memcpy(&old, &file.current, sizeof old);
     memcpy(&draft, view.game, sizeof draft);
 #define SAME                                                                                                 \
@@ -389,8 +397,8 @@ static int cancels(void) {
             CHECK(send(PICK_OWN));
             bool asked = state != UNTOUCHED && state != LOCKED && state != SOLVED;
             before.elapsed += before.started && !before.board.solved ? 700 : 0;
-            CHECK(question_shown(&view) == asked && (!asked || (key(9) && key(13))) && entering() && !view.game->used &&
-                  !view.focus);
+            CHECK(question_shown(&view) == asked && (!asked || (key(9) && key(13))) && entering() &&
+                  !view.game->used && !view.focus);
             CHECK(view.hint_cell < 0 && !view.result && !view.lock && !view.notes);
             CHECK(key('4') && put(grid));
             clock_ms += 60000;

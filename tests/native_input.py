@@ -572,12 +572,16 @@ def clipboard(program):
     finally:
         user.CloseClipboard()
     print("clipboard", seen, flush=True)
-    assert seen["a grid"][1:] == ["81", "9"], seen  # OWN_PARSED
-    assert seen["empty text"][1:] == ["0", "10"], seen  # OWN_SHORT
-    assert seen["nothing"][0] == seen["a picture"][0] != seen["a grid"][0], seen
-    assert seen["broken Unicode"][2] != "9", seen
-    assert seen["ten million letters"][2] != "9", seen
-    assert seen["held"][0] not in (seen["a grid"][0], seen["nothing"][0]), seen
+    # The SDK's own word for each, and what the program's reading of a text says: OWN_PARSED, OWN_SHORT, OWN_OVERSIZE.
+    assert seen == {
+        "a grid": ["ok", "81", "9"],
+        "empty text": ["ok", "0", "10"],
+        "nothing": ["no_data", "0", "0"],
+        "a picture": ["no_data", "0", "0"],
+        "broken Unicode": ["malformed", "0", "0"],
+        "ten million letters": ["ok", "10000000", "13"],
+        "held": ["busy", "0", "0"],
+    }, seen
 
 
 def check(program, data):
@@ -645,10 +649,20 @@ def check(program, data):
         assert desk.app.wait(10) == 0
         print("keyboard close ok", flush=True)
 
-    def own(desk):
+    def own(desk, kept):
         put(desk.user, 13, (OWN + "\0").encode("utf-16-le"))
+        # To the top of the screen: that of the runner is so low that the task bar would lie over Start.
+        desk.sure(
+            desk.user.SetWindowPos(desk.window, None, desk.place()[0], 0, 0, 0, 5)
+        )
         desk.click(*desk.screen(30, 52))  # The level menu, whose last entry it is.
         desk.key(0x26)
+        desk.key(13)
+        time.sleep(0.5)
+        # The puzzle that was played before asks first: Start is the button that Tab comes to.
+        look("own-puzzle-asks")
+        assert save.read_bytes() == kept, "the old puzzle went before the answer"
+        desk.key(9)
         desk.key(13)
         time.sleep(0.5)
         desk.key(0x11, ord("V"))
