@@ -331,9 +331,6 @@ class Unseen(Exception):
 class Watched:
     """A page in the browser, with a limit for all that it loads and for its whole time."""
 
-    # One process for all that stands in a page, so that a frame of another host counts too.
-    WHOLE = ("--disable-site-isolation-trials",)
-
     def __init__(self, browser, limit=100_000_000, patience=90, **view):
         self.page = browser.new_page(**view)
         self.limit, self.patience, self.size = limit, patience, 0
@@ -388,7 +385,7 @@ def look_at_parts(urls, github="github.com", reach=45, **limits):
 
     faults, unknown = [], []
     with sync_playwright() as play:
-        browser = play.chromium.launch(args=Watched.WHOLE)
+        browser = play.chromium.launch()
         for url in urls:
             view = {"viewport": {"width": 1280, "height": 300}}
             try:
@@ -433,6 +430,11 @@ LOOK = """article => {
 }"""
 
 
+# Each picture has loaded or failed. One below the window may not load before it is near, so the next is brought there.
+ARRIVED = """article => [...article.querySelectorAll('img')].every(i => {
+    if (!i.complete) i.scrollIntoView();
+    return i.complete;
+})"""
 WIDTHS = (320, 1280)
 
 
@@ -442,7 +444,7 @@ def look_at_pages(urls, article="article.markdown-body", **limits):
 
     faults, unknown, links, pictures, seen = [], [], set(), [], set()
     with sync_playwright() as play:
-        browser = play.chromium.launch(args=Watched.WHOLE)
+        browser = play.chromium.launch()
         for url, scheme, width in itertools.product(urls, ("light", "dark"), WIDTHS):
             where = f"{url} ({scheme}, {width})"
             view = {"color_scheme": scheme, "viewport": {"width": width, "height": 900}}
@@ -459,10 +461,7 @@ def look_at_pages(urls, article="article.markdown-body", **limits):
                     body = page.locator(article).first
                     looked.wait(body.wait_for)
                     body = looked.wait(body.element_handle)
-                    # Pictures below the window load when they are near.
-                    down = "() => { scrollTo(0, 20000); return true; }"
-                    looked.wait(page.wait_for_function, down)
-                    looked.wait(page.wait_for_load_state, "networkidle")
+                    looked.wait(page.wait_for_function, ARRIVED, arg=body)
                     # This has a limit too, where a script of the page never lets go.
                     page_has = looked.wait(page.wait_for_function, LOOK, arg=body)
                     page_has = page_has.json_value()

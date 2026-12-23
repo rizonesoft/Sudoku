@@ -898,6 +898,9 @@ SHOWN = {
     "/silent": '<img src="/good.png" alt="">',
     "/wide": '<div style="width:900px"><p>wide</p></div>',
     "/skips": "<h4>C</h4>",
+    "/talks": """<script>setInterval(() => fetch('/good.png'), 100)</script><div style="height:9000px"></div>
+<img src="/good.png?1" alt="far" width="20" loading="lazy"><div style="height:9000px"></div>
+<img src="/good.png?2" alt="farther" width="20" loading="lazy">""",
     "/large": '<img src="/large.png" alt="words" width="20">',
     "/spins": "<script>for (;;);</script>",
     "/later": "<script>addEventListener('load', () => setTimeout(() => { for (;;); }, 0));</script>",
@@ -952,7 +955,7 @@ class Site(BaseHTTPRequestHandler):
         elif self.path == "/large.png":
             body = (ROOT / "identity/icon-64.png").read_bytes() + bytes(4_000_000)
             kind = "image/png"
-        elif self.path == "/good.png":
+        elif self.path.partition("?")[0] == "/good.png":
             body, kind = (ROOT / "identity/icon-64.png").read_bytes(), "image/png"
         elif self.path == "/half.png":
             body = (ROOT / "identity/icon-64.png").read_bytes()[:300]
@@ -1245,6 +1248,12 @@ class Live(unittest.TestCase):
             {p["scheme"]: p["src"] for p in themed if p["alt"] == "two"},
             {"light": self.at + "/good.png", "dark": self.at + "/good.svg"},
         )
+        # A page that talks to its server all the time is looked at once its pictures are there, far ones too.
+        faults, unknown, _, there, _ = readme.look_at_pages(
+            [self.at + "/talks"], patience=20
+        )
+        self.assertEqual((faults, unknown), ([], []))
+        self.assertEqual({p["alt"] for p in there}, {"words", "far", "farther"})
         for path, words in (
             ("/broken", "did not load"),
             ("/silent", "has no words"),
