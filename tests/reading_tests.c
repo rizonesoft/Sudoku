@@ -132,7 +132,7 @@ static int low(void) {
         im_rect title = parts[3].box;
         for (int way = 0; way < 5 && l->limit; way++) {
             scrolled++;
-            CHECK(reaches(way));
+            CHECK(reaches(way) && (way || drawn(1))); // the picture at the end is painted once
             question_elements(&view, parts);
             CHECK(!memcmp(&parts[3].box, &title, sizeof title)); // it stays
         }
