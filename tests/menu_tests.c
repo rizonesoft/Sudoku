@@ -723,8 +723,8 @@ static bool scrolls(void) {
 
 static im_rect answer_box(im_dialog_button b) {
     im_rect r = v.question.dialog.layout.buttons[b];
-    r.top += DIP(TITLE_HEIGHT);
-    r.bottom += DIP(TITLE_HEIGHT);
+    r.top += title_height(&v);
+    r.bottom += title_height(&v);
     return r;
 }
 static bool ask(void) { // through the menu, as a person does, with the key still down
@@ -1210,12 +1210,12 @@ static bool question_fits(void) {
             return false;
         memcpy(first, frame, sizeof frame);
         im_rect yes = answer_box(IM_DIALOG_PRIMARY), no = answer_box(IM_DIALOG_CLOSE);
-        if (yes.top < DIP(TITLE_HEIGHT) || yes.bottom > DIP(320) || no.bottom > DIP(320) ||
+        if (yes.top < title_height(&v) || yes.bottom > DIP(320) || no.bottom > DIP(320) ||
             yes.right > no.left)
             return false;
         Element parts[QUESTION_NODES];
         int n = question_elements(&v, parts);
-        if (n != 7 || parts[3].box.top < DIP(TITLE_HEIGHT) || parts[4].box.bottom <= yes.top)
+        if (n != 7 || parts[3].box.top < title_height(&v) || parts[4].box.bottom <= yes.top)
             return false; // the end is not in sight at first
         for (int i = 0; i < 12; i++) {
             if (!way)
@@ -1237,7 +1237,8 @@ static bool question_fits(void) {
             return false;
         question_elements(&v, parts);
         im_rect still = answer_box(IM_DIALOG_PRIMARY);
-        if (parts[4].box.bottom > yes.top || parts[4].box.top < DIP(TITLE_HEIGHT) ||
+        // The last line of the words is in sight; the first one was before, on the way.
+        if (parts[4].box.bottom > yes.top || parts[4].box.bottom - DIP(45) < title_height(&v) ||
             memcmp(&still, &yes, sizeof yes) || !memcmp(first, frame, sizeof frame))
             return false;
         // Words that are scrolled away lie over nothing else.
@@ -1254,7 +1255,7 @@ static bool question_fits(void) {
         n = question_elements(&v, parts);
         yes = answer_box(IM_DIALOG_PRIMARY);
         if (n != 8 || parts[5].ink != WARN || parts[5].box.bottom > yes.top ||
-            parts[5].box.top < DIP(TITLE_HEIGHT) || yes.bottom > DIP(320))
+            parts[5].box.top < title_height(&v) || yes.bottom > DIP(320))
             return false;
         question_close(&v);
     }

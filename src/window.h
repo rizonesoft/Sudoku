@@ -66,13 +66,16 @@ typedef struct {
 /* What moves the page, and what was last brought into view. */
 typedef struct Scroll {
     im_fixed offset, limit;
+    im_rect room; /* between the row and the foot, or the end of the window when the foot scrolls too */
     int64_t rest; /* less than a pixel, or in 120ths, that the next event adds to */
     im_scroll_inertia run;
     im_gesture_recognizer touch;
     bool moving, dragged, over; /* a finger or the bar has it, and Windows took the finger away */
     im_fixed grip;
     uint32_t contact;
-    bool known, paused, played;
+    bool foot_stays; /* it scrolls with the page where little is left between the row and it */
+    bool known, paused, played, seen; /* `seen`: the focus or the square was in view, */
+    im_rect was;                      /* in this room */
     unsigned said;
     Command focus;
     int square;
@@ -92,7 +95,7 @@ typedef struct View {
     int lock_before, lock_held; /* what the hold of a key changed, while its contact can still take it back */
     bool hold_locked;
     bool notes, entering, hide_timer, result;
-    bool vacant;                          /* no puzzle has been read yet, so nothing is told of one */
+    bool vacant; /* no puzzle has been read yet, so nothing is told of one */
     int level;                            /* below 0 for a puzzle of one's own */
     uint64_t best_ms;                     /* of that level, NO_BEST before the first */
     char said[HINT_TEXT + 1], strong[40]; /* the message, and its strong part */
@@ -143,7 +146,13 @@ typedef struct View {
     int picked_level;
     Date day, picked_day; /* the day of the puzzle shown, if it is one of the day */
 } View;
-enum { ICON_SIZE = 64, TITLE_HEIGHT = 32, LEAST_SIZE = 320 /* of the window, both ways */ };
+enum { ICON_SIZE = 64, LEAST_SIZE = 320 /* of the window, both ways */ };
+/* The size or the line of a text in the size that Windows asks for, and the title bar with such a text. */
+im_fixed grown(const View *v, int size);
+/* One line of what stands over the hidden grid: a sentence, or the words of it that have room. Copies it to
+   `line`, and returns what follows, or NULL after the last. */
+const char *cover_line(View *v, const char *p, char *line, im_fixed *width);
+im_fixed title_height(const View *v);
 #define NO_BEST UINT64_MAX
 /* Straight ARGB pixels owned by the caller. Release with im_free. */
 uint32_t *window_icon(void);
@@ -156,10 +165,10 @@ void layout(View *v);
 Command handle(View *v, const im_event *event);
 uint32_t next_frame(const View *v);
 im_fixed dip(const View *v, int pixels);
-im_rect page_room(const View *v); /* between the row and the foot */
 bool page_scrolls(const View *v);
 void page_limit(View *v, im_fixed limit); /* how much of the page has no room */
-bool page_follow(View *v);                /* the page has moved to what is new, and is laid out again */
+bool page_follow(View *v);
+void page_seen(View *v); /* the page has moved to what is new, and is laid out again */
 bool page_show(View *v, im_rect box);
 void page_stop(View *v);
 void page_step(View *v);
@@ -168,13 +177,18 @@ im_rect page_bar(const View *v);
 void cancel_press(View *v);
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica);
 void key_layout(View *v);
+bool tools_fit(View *v, im_fixed width);
+im_fixed tools_height(const View *v, int lines);
+im_fixed digit_extra(const View *v);
 bool key_available(const View *v, Command c);
 bool key_enabled(const View *v, Command c);
 bool command_enabled(const View *v, Command c);
 Element *element(View *v, int index);
 /* One more part of the page. */
 Element *node(View *v, const char *name, im_rect rect, Role ink);
-void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b);
+void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b, im_button_state state);
+/* In a contrast theme Notes stands on the highlight while it is on. */
+bool notes_marked(const View *v, const Style *style, Command c, im_button_state state);
 uint32_t hold_delay(const View *v);
 void hold_step(View *v);
 void hold_undo(View *v);
@@ -199,6 +213,7 @@ char *clock_time(char *s, uint64_t ms);
 extern const char *const level_names[];
 /* 35 percent of a colour, for a digit with none left. */
 uint32_t faded(uint32_t argb);
+uint32_t button_ink(const Style *style, im_button_state state, uint32_t otherwise);
 void plain_button(im_surface *s, const Style *style, im_rect b, im_button_state state);
 
 void message_clear(View *v);
@@ -220,6 +235,10 @@ im_fixed scaled(im_fixed x, im_fixed scale);
 im_fixed rounded(im_fixed n);
 im_fixed text_foot(const im_font *font, im_fixed size, im_fixed top, im_fixed bottom);
 im_rect device_box(im_rect r, im_fixed scale);
+/* For text: only its height is in whole pixels, so that a letter stands where the design has it. */
+im_rect text_box(im_rect r, im_fixed scale);
+/* For a symbol: as wide as high at every scale, so that it is not stretched by a pixel. */
+im_rect symbol_box(im_rect r, im_fixed scale);
 bool element_text(const View *v, im_surface *s, const Element *e, im_fixed size, uint32_t ink);
 
 /* False when the menu cannot be opened, which leaves the page as it was. */
