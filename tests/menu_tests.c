@@ -691,7 +691,7 @@ static bool faces_shown(void) {
     Ask ask = {.title = "a", .text = "b", .yes = "Start"};
     // While a puzzle is made only Cancel is there, and a key that began before does nothing.
     Command c;
-    if (!question_show(&v, &ask) || v.question.warning || question_frame(&v))
+    if (!question_show(&v, &ask) || v.question.ask.warning || question_frame(&v))
         return false;
     window_event(&v, &(im_event){.kind = IM_KEY_DOWN, .key = ' '}, &c);
     ask = (Ask){.title = "a", .text = "b", .moving = true};
@@ -706,25 +706,38 @@ static bool faces_shown(void) {
     // Each face has all its text and its buttons in the window, at every scale and text size of Windows.
     static uint32_t pixels[1350 * 1968];
     static const Ask faces[] = {
-        {"Start a new puzzle?", "This replaces your current puzzle and its time.", NULL, "Start", false},
-        {"Start a new puzzle?", "Making the puzzle of the day…", NULL, NULL, true},
-        {"Start a new puzzle?", NULL, "Windows gave no date for this puzzle. Try again.", "Try again",
-         false}};
+        {.title = "Start a new puzzle?",
+         .text = "This replaces your current puzzle and its time.",
+         .yes = "Start"},
+        {.title = "Start a new puzzle?", .text = "Making the puzzle of the day…", .moving = true},
+        {.title = "Start a new puzzle?",
+         .warning = "Windows gave no date for this puzzle. Try again.",
+         .yes = "Try again"},
+        {.title = "Reset statistics?",
+         .text = "This clears all times and counts, also the days in a row.",
+         .yes = "Reset",
+         .careful = true},
+        {.title = "Reset statistics?",
+         .text = "This clears all times and counts, also the days in a row.",
+         .warning = "This could not be saved. Try again.",
+         .yes = "Reset",
+         .careful = true}};
+    enum { FACES = sizeof faces / sizeof faces[0] };
     static const int scales[] = {IM_ONE, IM_ONE * 3 / 2, IM_ONE * 3};
     static const unsigned sizes[] = {100, 225};
-    for (int n = 0; n < 18; n++) {
+    for (int n = 0; n < 12 * FACES; n++) {
         im_appearance system;
         Style style;
         im_appearance_defaults(&system);
-        if (n % 2)
+        if (n / FACES % 2)
             system.palette.theme = IM_CONTRAST;
         appearance(&style, &system, FOLLOW_WINDOWS);
-        int scale = scales[n / 6];
+        int scale = scales[n / FACES / 4];
         im_surface s = {
             .pixels = pixels, .width = scaled(450, scale), .height = scaled(656, scale), .scale = scale};
         s.stride = s.width;
-        v.text_scale = sizes[n % 6 / 3];
-        if (!question_show(&v, &faces[n % 3]) || !render(&v, &s, &style, true, false))
+        v.text_scale = sizes[n / FACES / 2 % 2];
+        if (!question_show(&v, &faces[n % FACES]) || !render(&v, &s, &style, true, false))
             return false;
         Element parts[QUESTION_NODES];
         int count = question_elements(&v, parts), buttons = 0;
@@ -747,7 +760,7 @@ static bool faces_shown(void) {
                 return false;
             buttons++;
         }
-        if (buttons != (faces[n % 3].yes ? 2 : 1))
+        if (buttons != (faces[n % FACES].yes ? 2 : 1))
             return false;
         question_close(&v);
     }
@@ -782,7 +795,7 @@ static bool question(void) {
     question_warn(&v, "This could not be saved. Try again.");
     if (key(9) || key(SHUT) != QUESTION_CLOSED || question_shown(&v))
         return false;
-    if (!question_show(&v, &ask_again) || v.question.warning || key(SHUT) != QUESTION_CLOSED)
+    if (!question_show(&v, &ask_again) || v.question.ask.warning || key(SHUT) != QUESTION_CLOSED)
         return false;
     // It begins on Cancel, so Enter and Space lose nothing. Tab goes round the two, both ways.
     for (int k = 0; k < 2; k++) {

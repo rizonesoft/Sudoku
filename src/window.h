@@ -57,7 +57,7 @@ typedef struct {
     Command owner;
     Face face;
     Role ink, fill;
-    bool wrapped; /* text that message_draw writes */
+    bool wrapped; /* text that message_draw or question_draw writes */
 } Element;
 typedef struct View {
     Game *game;

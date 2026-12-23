@@ -1,6 +1,7 @@
 /* A store and a making that a test holds, for the tests of src/flow.c and src/own_view.c. */
 #pragma once
 #include "flow.h"
+#include "reading.h"
 #include <impossible/text.h>
 
 #define CHECK(x)                                                                                             \
@@ -38,6 +39,12 @@ SaveResult save_replace(SaveFile *f, Origin origin, const Daily *made) {
 SaveResult save_restart(SaveFile *f) {
     if (result == SAVE_WRITTEN)
         store_restart(&f->current, 1);
+    return result;
+}
+
+SaveResult save_reset(SaveFile *f) {
+    if (result == SAVE_WRITTEN)
+        store_reset_stats(&f->current);
     return result;
 }
 
@@ -93,13 +100,13 @@ static MakeStatus day(Date selected, Date opened, uint32_t attempts, Daily *out)
         *out = (Daily){.selected = selected, .opened = opened, .puzzle = easy.slots[EASY][0]};
     return status;
 }
-static void allow(int n) {
+[[maybe_unused]] static void allow(int n) {
     im_mutex_lock(&gate);
     allowed = n;
     im_cond_broadcast(&moved);
     im_mutex_unlock(&gate);
 }
-static bool until(bool (*done)(void)) {
+[[maybe_unused]] static bool until(bool (*done)(void)) {
     for (int i = 0; i < 5000; i++) {
         if (done())
             return true;
@@ -107,13 +114,13 @@ static bool until(bool (*done)(void)) {
     }
     return false;
 }
-static bool is_held(void) {
+[[maybe_unused]] static bool is_held(void) {
     im_mutex_lock(&gate);
     bool yes = waiting && !allowed;
     im_mutex_unlock(&gate);
     return yes;
 }
-static bool is_filled(Maker *m) {
+[[maybe_unused]] static bool is_filled(Maker *m) {
     im_mutex_lock(&m->lock);
     bool full = true;
     for (int i = 0; i < LEVELS; i++)
@@ -121,14 +128,14 @@ static bool is_filled(Maker *m) {
     im_mutex_unlock(&m->lock);
     return full;
 }
-static bool is_full(void) { return is_filled(&flow.maker); }
+[[maybe_unused]] static bool is_full(void) { return is_filled(&flow.maker); }
 [[maybe_unused]] static bool is_answered(void) {
     im_mutex_lock(&flow.maker.lock);
     bool yes = flow.maker.asked == flow.maker.answered;
     im_mutex_unlock(&flow.maker.lock);
     return yes;
 }
-static bool is_shown(void) { return flow_tick(&flow) && flow.step != FLOW_MAKING; }
+[[maybe_unused]] static bool is_shown(void) { return flow_tick(&flow) && flow.step != FLOW_MAKING; }
 
 static uint64_t now(void) { return clock_ms; }
 static bool today(Date *d) {
@@ -186,7 +193,7 @@ static bool key(int k) {
         window_event(&view, &(im_event){.kind = IM_KEY_UP, .key = k}, &c);
     return !c || send(c);
 }
-static bool same_game(void) {
+[[maybe_unused]] static bool same_game(void) {
     Game *g = view.game;
     uint64_t last = g->last;
     g->last = before.last;
@@ -196,7 +203,7 @@ static bool same_game(void) {
 }
 
 enum { ENTRY, WRITTEN_NOTE, COLOURED, UNDONE, EXCLUDED, HINTED, BEGINNINGS };
-static bool begin(int kind) {
+[[maybe_unused]] static bool begin(int kind) {
     Game *g = view.game;
     int i = empty_square();
     if (kind == ENTRY || kind == UNDONE)
@@ -215,7 +222,7 @@ static bool begin(int kind) {
     g->last = clock_ms;
     return true;
 }
-static void drain(void) {
+[[maybe_unused]] static void drain(void) {
     im_mutex_lock(&flow.maker.lock);
     for (int i = 0; i < LEVELS; i++)
         flow.maker.stock.count[i] = 0;

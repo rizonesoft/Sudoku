@@ -214,6 +214,15 @@ SaveResult save_replace(SaveFile *f, Origin origin, const Daily *made) {
     next->proofs[1] = next->proofs[0]; // the file still holds the old puzzle
     return succeed(f, next, store_begin(&next->current, origin, made, &next->proofs[0]));
 }
+SaveResult save_reset(SaveFile *f) {
+    if (!f || !f->ready)
+        return SAVE_BAD_STATE;
+    SaveFile *next = successor(f);
+    if (!next)
+        return SAVE_RETRY;
+    store_reset_stats(&next->current);
+    return succeed(f, next, true);
+}
 bool save_take_notice(SaveFile *f) {
     if (!f || !f->notices)
         return false;

@@ -1,0 +1,203 @@
+/* What Statistics and How to play say, and that all of it can be reached at every size. */
+#include "flow_fixture.h"
+
+static Reading reading;
+static const char *value(int line) { return reading.lines[line].value; }
+enum { TOTAL = LEVELS + 1, CLEAN, ROW };
+
+/* The expected texts are worked out by hand. */
+static int numbers(void) {
+    static Save s;
+    Date day = {2026, 12, 17};
+    reading_help(&reading);
+    CHECK(reading.below && reading.whole);
+    reading_statistics(&reading, &s, &day);
+    CHECK(!reading.below && !reading.whole); // nothing of the other dialog stays
+    CHECK(reading.count == LEVELS + 4 && im_equal(reading.lines[0].text, "Level"));
+    CHECK(im_equal(value(0), "Best · Average"));
+    for (int i = 0; i < LEVELS; i++)
+        CHECK(im_equal(reading.lines[i + 1].text, level_names[i]) && im_equal(value(i + 1), "Not yet"));
+    CHECK(im_equal(reading.lines[TOTAL].text, "Solved") && im_equal(value(TOTAL), "0"));
+    CHECK(im_equal(reading.lines[CLEAN].text, "Solved without a hint") && im_equal(value(CLEAN), "0"));
+    CHECK(im_equal(reading.lines[ROW].text, "Puzzles of the day in a row") && im_equal(value(ROW), "0"));
+    s.stats[EASY] = (Statistics){1, 0, 252999, 252999};      // one puzzle
+    s.stats[MEDIUM] = (Statistics){3, 2, 60000, 185999};     // 61.999 seconds on average
+    s.stats[MASTER] = (Statistics){2, 2, 3599999, 11999998}; // 1:39:59
+    s.streak = (Streak){ordinal(day), 5};
+    reading_statistics(&reading, &s, &day);
+    CHECK(im_equal(value(EASY + 1), "04:12 · 04:12") && im_equal(value(MEDIUM + 1), "01:00 · 01:01"));
+    CHECK(im_equal(value(HARD + 1), "Not yet") && im_equal(value(MASTER + 1), "59:59 · 99:59"));
+    CHECK(im_equal(value(TOTAL), "6") && im_equal(value(CLEAN), "4") && im_equal(value(ROW), "5"));
+    static const struct {
+        Date day;
+        const char *row;
+    } days[] = {{{2026, 12, 18}, "5"}, {{2026, 12, 19}, "0"}, {{2026, 12, 16}, "5"}, {{2027, 1, 1}, "0"}};
+    for (int i = 0; i < 4; i++) { // the next day, a missed one, a clock set back
+        reading_statistics(&reading, &s, &days[i].day);
+        CHECK(im_equal(value(ROW), days[i].row));
+    }
+    reading_statistics(&reading, &s, NULL);
+    CHECK(im_equal(value(ROW), "5"));
+    for (int i = 0; i < LEVELS; i++) // the largest that the file can hold
+        s.stats[i] = (Statistics){UINT64_MAX, UINT64_MAX, 1, UINT64_MAX};
+    s.stats[HARD] = (Statistics){1, 1, UINT64_MAX, UINT64_MAX};
+    s.streak = (Streak){3652059, 3652059};
+    reading_statistics(&reading, &s, NULL);
+    CHECK(im_equal(value(EASY + 1), "00:00 · 00:00") && im_equal(value(ROW), "3652059"));
+    CHECK(im_equal(value(HARD + 1), "307445734561825:51 · 307445734561825:51"));
+    CHECK(im_equal(value(TOTAL), "18446744073709551615") && im_equal(value(CLEAN), value(TOTAL)));
+    return 0;
+}
+
+static uint32_t pixels[2][1350 * 2250];
+static Style style;
+static im_surface page(int i) {
+    return (im_surface){.pixels = pixels[i],
+                        .stride = scaled(450, view.scale),
+                        .width = scaled(450, view.scale),
+                        .height = scaled(view.height, view.scale),
+                        .scale = view.scale};
+}
+static bool drawn(int i) {
+    im_surface s = page(i);
+    return render(&view, &s, &style, true, false);
+}
+static bool inside(im_rect a, im_rect b) {
+    return a.left >= b.left && a.right <= b.right + IM_ONE && a.top >= b.top - IM_ONE &&
+           a.bottom <= b.bottom + IM_ONE;
+}
+static bool wheel(int steps) {
+    im_rect r = view.question.dialog.layout.content;
+    Command c;
+    return window_event(&view,
+                        &(im_event){.kind = IM_POINTER_WHEEL,
+                                    .x = scaled(r.left / IM_ONE + 5, view.scale),
+                                    .y = scaled((r.top + r.bottom) / (2 * IM_ONE) + TITLE_HEIGHT, view.scale),
+                                    .dy = 120 * steps},
+                        &c) &&
+           !c;
+}
+static bool finger(im_event_kind kind, int y) {
+    im_rect r = view.question.dialog.layout.content;
+    Command c;
+    return window_event(
+               &view,
+               &(im_event){.kind = kind,
+                           .pointer_kind = IM_POINTER_KIND_TOUCH,
+                           .pointer_id = 7,
+                           .x = scaled(r.left / IM_ONE + 5, view.scale),
+                           .y = scaled((r.top + r.bottom) / (2 * IM_ONE) + TITLE_HEIGHT + y, view.scale)},
+               &c) &&
+           !c;
+}
+/* Every word has its room, nothing lies over another, and the last line can be brought into view. */
+static int fits(void) {
+    static const int scales[] = {IM_ONE, IM_ONE * 3 / 2, IM_ONE * 3};
+    static const unsigned sizes[] = {100, 150, 225};
+    int scrolled = 0;
+    for (int n = 0; n < 36; n++) {
+        CHECK(fresh());
+        im_appearance system;
+        im_appearance_defaults(&system);
+        if (n / 18)
+            system.palette.theme = IM_CONTRAST;
+        appearance(&style, &system, n / 18 ? FOLLOW_WINDOWS : USE_LIGHT);
+        view.scale = scales[n / 6 % 3];
+        view.text_scale = sizes[n / 2 % 3];
+        view.client_height = view.height * IM_ONE;
+        memset(file.current.stats, 0, sizeof file.current.stats);
+        file.current.stats[EASY] = (Statistics){9, 9, 359999000, 9 * 359999000ull}; // almost a hundred hours
+        CHECK(send(n % 2 ? PICK_HELP : PICK_STATISTICS) && drawn(0));
+        const im_content_dialog *d = &view.question.dialog;
+        const im_dialog_layout *l = &d->layout;
+        im_fixed limit = l->limit;
+        scrolled += limit > 0;
+        CHECK(l->bounds.top >= 12 * IM_ONE && l->bounds.bottom <= (view.height - TITLE_HEIGHT - 12) * IM_ONE);
+        CHECK(l->title.bottom <= l->content.top && l->content.bottom < l->commands.top);
+        CHECK(l->content.bottom - l->content.top >= 40 * IM_ONE);
+        for (int end = 0; end < 2; end++) {
+            Element parts[QUESTION_NODES];
+            int count = question_elements(&view, parts), buttons = 0, seen = 0;
+            CHECK(count <= QUESTION_NODES);
+            im_rect room = l->content, last = {0};
+            room.top += TITLE_HEIGHT * IM_ONE - d->offset;
+            room.bottom += TITLE_HEIGHT * IM_ONE - d->offset + limit;
+            for (int i = 4; i < count; i++) {
+                const Element *e = &parts[i];
+                if (e->button) {
+                    buttons++;
+                    CHECK(e->box.bottom <= (l->bounds.bottom + TITLE_HEIGHT * IM_ONE));
+                    continue;
+                }
+                seen++;
+                CHECK(inside(e->box, room) && e->box.right > e->box.left && e->box.bottom > e->box.top);
+                if (e->face == SEMIBOLD) // a value lies beside its name or below it
+                    CHECK(e->box.left >= last.right || e->box.top >= last.bottom - IM_ONE);
+                else if (e->face == REGULAR && !n % 2)
+                    CHECK(e->box.top >= last.bottom - IM_ONE);
+                last = e->box;
+            }
+            if (end == 0 && n % 2 == 0) // a name keeps two fifths of the line, or stands alone in it
+                CHECK((parts[7].box.left < l->content.left + IM_ONE) == (n / 2 % 3 == 2));
+            CHECK(seen == (n % 2 ? 7 : 18) && buttons == (n % 2 ? 1 : 2));
+            if (end)
+                CHECK(last.bottom <=
+                      l->content.bottom + (TITLE_HEIGHT + 1) * IM_ONE); // the last line is seen
+            else if (limit) {
+                CHECK(last.bottom > l->content.bottom + TITLE_HEIGHT * IM_ONE && !d->offset);
+                CHECK(key(38) && !d->offset && key(40) && d->offset > 0 && drawn(1));
+                im_surface s = page(0);
+                im_rect title = device_box(l->title, view.scale),
+                        end_of = device_box(l->commands, view.scale);
+                int down = scaled(TITLE_HEIGHT, view.scale), changed = 0;
+                for (int y = 0; y < s.height; y++)
+                    if (memcmp(pixels[0] + y * s.stride, pixels[1] + y * s.stride, (size_t)s.width * 4)) {
+                        changed++; // only what is between the title and the buttons moves
+                        CHECK(y >= title.bottom / IM_ONE + down && y < end_of.top / IM_ONE + down);
+                    }
+                // Beside the text a thin bar says how far it is, and it has moved.
+                int x = scaled(l->content.right / IM_ONE + 13, view.scale), bar = 0;
+                for (int y = title.bottom / IM_ONE + down; y < end_of.top / IM_ONE + down; y++)
+                    bar += pixels[0][y * s.stride + x] != pixels[1][y * s.stride + x];
+                CHECK((bar > 0) == (limit > 24 * IM_ONE));
+                CHECK(changed > 0 && key(36) && !d->offset && wheel(-1) && d->offset > 0);
+                CHECK(wheel(100) && !d->offset && key(34) && d->offset > 0 && key(33) && !d->offset);
+                CHECK(finger(IM_TOUCH_DOWN, 0) && finger(IM_TOUCH_MOVE, -15) && finger(IM_TOUCH_UP, -15));
+                CHECK(d->offset > 0 && d->offset <= limit && question_shown(&view));
+                CHECK(key(35) && key(40) && d->offset == limit && wheel(-100) && d->offset == limit && drawn(1));
+            } else
+                CHECK(key(35) && !d->offset && wheel(-1) && !d->offset);
+        }
+        CHECK(key(27) && !question_shown(&view));
+    }
+    CHECK(scrolled >= 6);
+    // A text that grows and shrinks again while the dialog is open.
+    view.scale = IM_ONE;
+    view.text_scale = 225;
+    CHECK(send(PICK_HELP) && drawn(0) && key(35) && view.question.dialog.offset > 0);
+    view.text_scale = 100;
+    CHECK(drawn(0) && !view.question.dialog.offset && key(13) && !question_shown(&view));
+    return 0;
+}
+
+int im_main(void) {
+    static int (*const parts[])(void) = {numbers, fits};
+    if (!view_init(&view, &file.current.game))
+        return 1;
+    flow = (Flow){.view = &view, .file = &file, .now = now, .maker = {.fill = fill, .day = day}};
+    view.menus.today = today;
+    view.text_scale = 100;
+    view.client_width = 450 * IM_ONE;
+    for (unsigned i = 0; i < sizeof parts / sizeof parts[0]; i++) {
+        int line = parts[i]();
+        if (line) {
+            im_text t = {0};
+            im_add(&t, "tests/reading_tests.c:");
+            im_add_number(&t, line, 1);
+            im_add(&t, "\n");
+            im_print(t.data);
+            return 1;
+        }
+    }
+    return 0;
+}

@@ -259,6 +259,50 @@ int im_main(void) {
         // Another program has no proof of it, and makes it once.
         return save_open(&opened, 1) == SAVE_RESTORED && opened.current.credited && makings == 1 ? 0 : 46;
     }
+    if (im_equal(mode, "cleared")) { // what a new process reads
+        static const Statistics none[LEVELS];
+        if (memcmp(file.current.stats, none, sizeof none) || file.current.streak.count ||
+            file.current.streak.last)
+            return 40;
+        report(SAVE_RESTORED);
+        return 0;
+    }
+    if (im_equal(mode, "reset") || im_equal(mode, "reset-crash") || im_equal(mode, "reset-over")) {
+        static Save before;
+        file.current.stats[HARD] = (Statistics){2, 1, 60000, 200000};
+        file.current.streak = (Streak){ordinal((Date){2026, 12, 17}), 3};
+        SaveResult result = save_publish(&file);
+        before = file.current;
+        if (im_equal(mode, "reset-over")) { // something else happens to the file first
+            report(result);
+            if (!resume())
+                return 41;
+            result = save_reset(&file);
+        } else {
+            im_file_tx_stage boundary = (im_file_tx_stage)fault;
+            if (im_equal(mode, "reset-crash"))
+                im_file_test_set_observer(interrupt_at, &boundary);
+            else
+                im_file_test_fail_next(fault, 0);
+            result = save_reset(&file);
+            report(result);
+            if (memcmp(&before, &file.current, sizeof before))
+                return 42; // every number stands until the file has none
+            if (!resume())
+                return 43;
+            result = save_reset(&file);
+        }
+        if (result == SAVE_WRITTEN || result == SAVE_QUARANTINED) {
+            store_reset_stats(&before);
+            before.minor = file.current.minor;
+            before.extra_size = file.current.extra_size;
+            memcpy(before.extra, file.current.extra, sizeof before.extra);
+        }
+        if (memcmp(&before, &file.current, sizeof before))
+            return 44; // and nothing else changes
+        report(result);
+        return 0;
+    }
     // Another puzzle in the place of a game whose last move could not be saved: an Easy one, or that of a
     // day.
     if (im_equal(mode, "replace") || im_equal(mode, "replace-crash")) {

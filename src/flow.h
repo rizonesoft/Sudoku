@@ -11,7 +11,9 @@ typedef enum {
     FLOW_MAKING,
     FLOW_UNMADE,
     FLOW_UNSAVED,
-    FLOW_NO_DATE
+    FLOW_NO_DATE,
+    FLOW_READING,
+    FLOW_RESET
 } FlowStep;
 
 /* What replaces a puzzle and what stops its clock. Nothing of the game in progress changes before the
@@ -28,6 +30,7 @@ typedef struct {
     bool running;  // the clock went on before the question
     Command focus; // what had it before the pause
     char text[48];
+    Reading reading;
 } Flow;
 
 /* The title, level and day of the puzzle in the file. */

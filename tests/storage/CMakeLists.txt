@@ -5,7 +5,7 @@ include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 set(app "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 file(GLOB engine "${app}/engine/*.c")
 add_executable(storage-fixture fixture.c "${app}/src/store_file.c" ${engine})
-add_executable(close-fixture close.c "${app}/src/store_file.c" "${app}/src/flow.c" "${app}/src/own_view.c" "${app}/src/maker.c" "${app}/src/window.c" "${app}/src/keys.c" "${app}/src/play.c" "${app}/src/message.c" "${app}/src/menus.c" "${app}/src/calendar.c" "${app}/src/question.c"
+add_executable(close-fixture close.c "${app}/src/store_file.c" "${app}/src/flow.c" "${app}/src/reading.c" "${app}/src/own_view.c" "${app}/src/maker.c" "${app}/src/window.c" "${app}/src/keys.c" "${app}/src/play.c" "${app}/src/message.c" "${app}/src/menus.c" "${app}/src/calendar.c" "${app}/src/question.c"
     "${app}/src/grid.c" "${app}/src/typeface.c" "${app}/src/colours.c" "${app}/src/surface.c" ${engine})
 # The saving part of the storage fixture makes its puzzles through a count.
 set(counts "$<STREQUAL:$<TARGET_PROPERTY:NAME>,storage-fixture>")
