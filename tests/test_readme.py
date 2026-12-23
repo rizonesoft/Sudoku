@@ -565,6 +565,7 @@ class Readme(unittest.TestCase):
             )
             self.assertEqual(dict(said), commands, page)
             self.assertEqual(guide(page).count("app_build.py"), 2, page)
+        self.assertRegex(text, r"\ngit clone \S+/Sudoku\ncd Sudoku\n```\n\nIn Windows:")
         self.assertTrue(sdk, "the SDK is not beside this folder")
         build = (sdk / "tools/app_build.py").read_text(encoding="utf-8")
         self.assertIn('program / "build" / bootstrap.host()', build)
@@ -907,6 +908,18 @@ class Live(unittest.TestCase):
                 ),
             )
             self.assertEqual(got == ("", ""), title == good, got)
+        # A site of the family is known by its whole title: its name alone stands on its error and sign-in pages too.
+        for url, said in readme.PLACES.items():
+            if "github.com" in url:
+                continue
+            name = re.match(r"Impossible (OS fonts|\w+)", said)[0]
+            for title in (name, f"{name}: Sign in", f"{name}: Something went wrong"):
+                page = f"<title>{title}</title>".encode()
+                got = readme.look_at_link(
+                    url, lambda url, page=page: (200, "text/html", page, url)
+                )
+                if title != said:
+                    self.assertIn(repr(title), got[0], url)
         got = readme.look_at_link(
             "http://127.0.0.1:1/", places={"http://127.0.0.1:1/": "x"}
         )
