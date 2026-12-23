@@ -229,7 +229,7 @@ PART = """github => {
 }"""
 
 
-def look_at_parts(urls, github="github.com", patience=15000):
+def look_at_parts(urls, github="github.com", patience=45000):
     """Faults and what could not be seen, for the addresses that name a part of a page."""
     from playwright.sync_api import Error, TimeoutError, sync_playwright
 
@@ -243,7 +243,6 @@ def look_at_parts(urls, github="github.com", patience=15000):
                 if answer.status >= 400:
                     unknown.append(f"cannot verify {url}: {answer.status}")
                     continue
-                page.wait_for_load_state("networkidle", timeout=30000)
                 try:  # a page's own script may take its time on a busy PC
                     page.wait_for_function(PART, arg=github, timeout=patience)
                 except TimeoutError:
