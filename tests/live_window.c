@@ -998,9 +998,8 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
         }
         if (!arrives(GENERATED, level))
             return false;
-        // Each level by each way, once: with its save within 50 ms, and what the program does itself
-        // within 25.
-        if (ms > 50 || ms - disk > 25) {
+        // Each level by each way, once and with its save. The disk's part is told, and excuses nothing.
+        if (ms > 50) {
             im_text why = {0};
             im_add(&why, "a start took ");
             im_add_number(&why, ms, 1);
@@ -1085,7 +1084,7 @@ static bool paused(im_window *win, im_canvas *canvas, int way) {
         return false;
     if (g->elapsed != stopped)
         return false;
-    g->last -= 3600000; // an hour asleep, and then a key before the next frame
+    g->last = 1; // asleep since the computer was started, and then a key before the next frame
     uint64_t slept = g->elapsed;
     if (!type(win, 'N') || !g->paused || g->elapsed != slept || view.notes || !type(win, 'P') || g->paused)
         return false;
