@@ -1625,6 +1625,8 @@ Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each an
 
 ## 32. README, pictures and docs, reviewed whole
 
+> **Started:** 2026-12-23T05:53Z
+
 Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and Screensavers, give their repos the premium treatment like SDK, Fonts, Brand, and OS. Update the README, add branding, add badges, add screenshots, complete the docs, etc."
 
 **What this is:** the work of §30, which is built, on `main` and tested, with a chain of reviews that can end in a stamp. The second replan of §30 was committed at 2b19191 together with other files and its plan was reviewed one commit later, so `stamp` refuses it, and its replans are spent. Nothing is built anew. Every pass runs in full over the finished work, and what a pass finds is repaired.
