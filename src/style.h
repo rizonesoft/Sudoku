@@ -82,6 +82,7 @@ im_fixed advance(const im_font *font, uint32_t codepoint, im_fixed size, bool ta
 
 extern const uint32_t menu_shadow, dialog_shadow;
 uint32_t opaque(uint32_t argb);
+uint32_t quieter(uint32_t argb); /* four fifths as strong */
 
 /* The CSS shadow of a rounded box in device pixels: moved down by `drop` and blurred to `sigma`. */
 void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_fixed sigma, uint32_t argb);

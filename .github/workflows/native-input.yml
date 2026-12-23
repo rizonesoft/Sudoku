@@ -11,6 +11,7 @@ on:
       - "src/main.c"
       - "src/own_view.*"
       - "src/reading.*"
+      - "src/settings.*"
       - "sdk.json"
       - "tests/native_input.py"
       - ".github/workflows/native-input.yml"

@@ -120,6 +120,10 @@ static bool prepare(void) {
         file.current.streak = (Streak){design_day(&day) ? ordinal(day) : 0, 5};
         return flow_command(&flow, numbers ? PICK_STATISTICS : PICK_HELP);
     }
+    if (im_equal(scene, "settings")) {
+        file.current.prefs = (Preferences){.clashes = 1, .same = 1, .peers = 1, .remaining = 1, .timer = 1};
+        return flow_command(&flow, PICK_SETTINGS);
+    }
     bool more = im_equal(scene, "more-menu");
     return (!more && !im_equal(scene, "difficulty-menu")) ||
            menu_open(&view, more ? MORE : DIFFICULTY, false, false);
@@ -508,8 +512,8 @@ int im_main(void) {
         (im_equal(state, "playing") || im_equal(state, "clash") || im_equal(state, "colours-and-lock") ||
          im_equal(state, "all-notes") || im_equal(state, "hint") || im_equal(state, "solved") ||
          im_equal(state, "difficulty-menu") || im_equal(state, "more-menu") || im_equal(state, "paused") ||
-         im_equal(state, "own-puzzle") || im_equal(state, "statistics") || im_equal(state, "how-to-play") ||
-         im_equal(state, "new-puzzle")) &&
+         im_equal(state, "own-puzzle") || im_equal(state, "statistics") || im_equal(state, "settings") ||
+         im_equal(state, "how-to-play") || im_equal(state, "new-puzzle")) &&
         (im_equal(theme, "light") || im_equal(theme, "dark")))
         status = monitor ? monitor_capture(folder, im_equal(theme, "dark"), monitor)
                  : capture(folder, im_equal(theme, "dark"), NULL) ? 0

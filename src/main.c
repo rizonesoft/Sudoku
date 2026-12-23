@@ -180,6 +180,13 @@ static void key_action(Command command) {
     layout(&view);
 }
 
+/* The title bar's buttons and the edge that Windows draws have the theme of the page. */
+static bool frame_theme(im_window *win) {
+    static const im_window_theme_mode frame[] = {[FOLLOW_WINDOWS] = IM_WINDOW_THEME_AUTO,
+                                                 [USE_LIGHT] = IM_WINDOW_THEME_LIGHT,
+                                                 [USE_DARK] = IM_WINDOW_THEME_DARK};
+    return im_window_set_theme_mode(win, frame[file.current.prefs.theme]);
+}
 /* What the menus, the row and the questions send. */
 static void menu_action(im_window *win, Command command) {
     if (command == FILL_CELLS) {
@@ -188,7 +195,8 @@ static void menu_action(im_window *win, Command command) {
         if (view.move != UNCHANGED)
             message_clear(&view);
         message_move(&view);
-    } else if (command == MENU_FAILED || !flow_command(&flow, command))
+    } else if (command == MENU_FAILED || !flow_command(&flow, command) ||
+               (command == SETTING && view.setting == SET_THEME && !frame_theme(win)))
         display_failure(win);
     layout(&view);
 }
@@ -213,10 +221,11 @@ static void follow(im_window *win) {
 /* What the pointer is over in a menu, the calendar or a question, and how far that is scrolled. */
 static int64_t shown_hover(void) {
     const im_content_dialog *d = &view.question.dialog;
-    return question_shown(&view) ? ((int64_t)d->offset << 8) + d->hover * 2 + d->captured
-           : menu_shown(&view)   ? ((int64_t)view.menus.menu.offset << 16) + (int)view.menus.menu.hover
-           : view.calendar.open  ? view.calendar.hover
-                                 : -2;
+    return menu_shown(&view) ? ((int64_t)view.menus.menu.offset << 16) + (int)view.menus.menu.hover
+           : question_shown(&view)
+               ? ((int64_t)d->offset << 16) + d->hover * 2 + d->captured + settings_look(&view) * 16
+           : view.calendar.open ? view.calendar.hover
+                                : -2;
 }
 static bool event(im_window *win, const im_event *e) {
     if (e->kind == IM_KEY_DOWN && (e->mods & IM_MOD_ALT) && e->key == 0x73) { // Alt+F4
@@ -290,11 +299,7 @@ int im_main(void) {
         return 1;
     view.menus.today = today;
     begin();
-    view.peers = file.current.prefs.peers;
-    view.same = file.current.prefs.same;
-    view.clashes = file.current.prefs.clashes;
-    view.hide_counts = !file.current.prefs.remaining;
-    view.hide_timer = !file.current.prefs.timer;
+    settings_apply(&view, &file.current);
     if (file.dirty)
         save_publish(&file);
     im_window win = {.title = L"Sudoku",
@@ -305,10 +310,7 @@ int im_main(void) {
                      .on_close = request_close,
                      .tick = tick,
                      .backdrop = IM_BACKDROP_MICA};
-    static const im_window_theme_mode frame[] = {[FOLLOW_WINDOWS] = IM_WINDOW_THEME_AUTO,
-                                                 [USE_LIGHT] = IM_WINDOW_THEME_LIGHT,
-                                                 [USE_DARK] = IM_WINDOW_THEME_DARK};
-    bool ran = im_window_set_theme_mode(&win, frame[file.current.prefs.theme]) && im_window_open(&win, true);
+    bool ran = frame_theme(&win) && im_window_open(&win, true);
     if (ran && !host_title(&win))
         display_failure(&win);
     ran = ran && im_window_run_loop();

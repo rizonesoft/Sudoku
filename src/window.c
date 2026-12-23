@@ -734,7 +734,7 @@ static bool draw(im_surface *s, const Style *style, void *context) {
     }
     if (v->game->paused && !cover_text(v, s, style))
         return false;
-    if (!message_draw(v, s, style) || !menu_draw(v, s, style) || !question_draw(v, s, style))
+    if (!message_draw(v, s, style) || !question_draw(v, s, style) || !menu_draw(v, s, style))
         return false;
     if (v->tip.is_open) {
         im_tooltip_set_allocator(&v->tip, alloc);

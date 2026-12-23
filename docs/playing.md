@@ -1,6 +1,10 @@
 # How to play
 <!-- D01 T01 §3, §13, §14, §17 -->
 
+<!-- review -->
+In review: Settings. The program on `main` does it, and its last checks still run.
+<!-- /review -->
+
 Fill the grid so that each row, each column and each box of nine squares has the digits 1 to 9 once. Each puzzle has one solution, and you never have to guess.
 
 <picture>
@@ -63,8 +67,6 @@ Check says how many digits are wrong and where the first one is, or that everyth
 
 The level above the grid opens the first menu, and More, at the right, opens the second. Fill in all notes, Colour this square and Start this puzzle again work.
 
-Settings is in the More menu too, and leads to nothing yet.
-
 ## How do you get another puzzle?
 <!-- D01 T01 §3, §4, §17, §18 -->
 
@@ -103,6 +105,21 @@ More opens Statistics, with your best and your average time for each level, how 
 A puzzle counts once, when you finish it. The clock stands still while you read.
 
 Reset… clears all of these numbers, and asks you first. The puzzle that you are playing stays.
+
+## What can you set?
+<!-- D01 T01 §16, §17, §20, §21 -->
+
+More opens Settings. A change shows at once and is kept with the puzzle.
+
+| Setting | What it does |
+| ------- | ------------ |
+| App theme | Follows Windows, or is always light or always dark |
+| Mark clashes | Underlines two alike in a row, column or box |
+| Check as I go | Says at once when a digit is wrong, so you need no Check |
+| Highlight the same digit | Shows every digit like the chosen one, and its notes |
+| Highlight row, column and box | Shows what the chosen square has to agree with |
+| Count digits left | Shows the small number under each digit key |
+| Show the timer | Shows the time; hidden, it still counts for the statistics |
 
 ## What does Pause do?
 <!-- D01 T01 §16, §18 -->

@@ -42,6 +42,13 @@ SaveResult save_restart(SaveFile *f) {
     return result;
 }
 
+static Save kept; /* what the file has */
+SaveResult save_publish(SaveFile *f) {
+    f->dirty = result != SAVE_WRITTEN;
+    if (!f->dirty)
+        kept = f->current;
+    return result;
+}
 SaveResult save_reset(SaveFile *f) {
     if (result == SAVE_WRITTEN)
         store_reset_stats(&f->current);
