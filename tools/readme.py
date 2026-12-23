@@ -10,7 +10,6 @@
 """
 
 import argparse
-import html
 import http.client
 import io
 import json
@@ -21,6 +20,7 @@ import threading
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urldefrag
 from xml.etree import ElementTree
@@ -165,9 +165,57 @@ def is_picture(kind, body):
 ERROR = re.compile(r"\b(not found|error|unavailable|40\d|50\d)\b", re.IGNORECASE)
 
 
+class Title(HTMLParser):
+    """The title that a browser shows: the first of the page itself, and none of a comment, a script, a drawing or a template."""
+
+    APART = (
+        "svg",
+        "math",
+        "template",
+        "noscript",
+        "textarea",
+        "iframe",
+        "noembed",
+        "noframes",
+        "xmp",
+    )
+
+    def __init__(self):
+        super().__init__()
+        self.apart, self.parts, self.done = [], None, False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.APART:
+            self.apart.append(tag)
+        elif tag == "title" and not self.apart and self.parts is None:
+            self.parts = []
+
+    def handle_endtag(self, tag):
+        if tag == "title" and not self.apart and self.parts is not None:
+            self.done = True
+        elif tag in self.apart:
+            while self.apart.pop() != tag:
+                pass
+
+    def handle_data(self, data):
+        if self.parts is not None and not self.done:
+            self.parts.append(data)
+
+
 def title_of(body):
-    found = re.search(rb"<title[^>]*>(.*?)</title>", body, re.DOTALL | re.IGNORECASE)
-    return html.unescape(found[1].decode("utf-8", "replace")).strip() if found else ""
+    page = Title()
+    page.feed(body.decode("utf-8", "replace"))
+    page.close()
+    return " ".join("".join(page.parts or []).split()) if page.done else ""
+
+
+def badge_says(body):
+    """The title of the drawing itself."""
+    try:
+        found = ElementTree.fromstring(body).find("{http://www.w3.org/2000/svg}title")
+    except ElementTree.ParseError:
+        return ""
+    return (found.text or "").strip() if found is not None else ""
 
 
 def look_at_link(url, get=fetch, places=PLACES):
@@ -202,7 +250,7 @@ def look_at_picture(shown, commit, get=fetch, held=None):
     if not is_picture(kind, body):
         return f"{url} is no picture", ""
     if words in BADGES:
-        said = title_of(body)
+        said = badge_says(body)
         wrong = not said.startswith(BADGES[words])
         return f"the badge {words!r} says {said!r}" if wrong else "", ""
     name = re.search(r"/((?:docs/pictures|identity)/([\w-]+)-(light|dark)\.png)", url)

@@ -920,6 +920,22 @@ class Live(unittest.TestCase):
                     url, lambda url, page=page: (200, "text/html", page, url)
                 )
                 self.assertEqual(got == ("", ""), title == said, (url, title))
+        # The title is the one that a browser shows, wherever else the right words stand.
+        signs, right = "<title>Sign in</title>", "<title>Good\n place &amp; all</title>"
+        for page, title in (
+            (f"<html><head>{right}</head><body>{signs}", "Good place & all"),
+            (f"<svg>{signs}</svg>{right}", "Good place & all"),
+            (f"<!-- {right} -->{signs}", "Sign in"),
+            (f"<script>'{right}'</script>{signs}", "Sign in"),
+            (f"<style>{right}</style>{signs}", "Sign in"),
+            (f"<template>{right}</template>{signs}", "Sign in"),
+            (f"<svg><g>{right}</g></svg>{signs}", "Sign in"),
+            (f'<meta content="{right}">{signs}', "Sign in"),
+            (f"{signs}{right}", "Sign in"),
+            ("<title></title>" + right, ""),
+            ("<p>none", ""),
+        ):
+            self.assertEqual(readme.title_of(page.encode()), title, page)
         got = readme.look_at_link(
             "http://127.0.0.1:1/", places={"http://127.0.0.1:1/": "x"}
         )
