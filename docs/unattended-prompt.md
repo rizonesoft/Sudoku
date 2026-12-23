@@ -12,6 +12,7 @@ You are running with nobody at the keyboard. Work the implementation plan to com
 - Run `git pull --rebase origin main` before every push: Impossible OS and other runs push here too. GitHub is the only second copy, so a finished section is pushed.
 - Push promptly, whenever it is safe: the work is committed, its targeted tests pass and nothing is half done (operator, 2026-12-23). Push at each stamp, and in between as soon as the oldest commit that GitHub lacks is 4 hours old or there are 15 of them (the watcher's numbers, which raise an alert there). A refused push is the next thing to repair, before new work.
 - Run every whole build, full test suite, site build, browser test run and proof through `bosun run -- <command>`, one at a time and with at most 2 parallel workers: queue the next only when the last has ended, so that the repositories on this PC take turns (operator's global rule; asked for again 2026-12-23). A targeted test runs as it is.
+- Start a read-only check that takes more than about 5 seconds with `bosun away -- <command>`, and add `--with ../SDK` where it reads the SDK: `todo-graph.py validate`, linters, `design/check_design.py`, Python and website test modules. It goes to another machine and leaves this PC free. Call it from the checkout or worktree that holds your change. Only a pass there counts; anything else runs here by itself. Never use it for a command that writes, publishes, measures speed, or needs Windows or the screen (proposed by the watcher, 2026-12-23).
 
 ## On call
 
