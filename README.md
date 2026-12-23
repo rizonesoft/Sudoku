@@ -22,7 +22,7 @@
 Sudoku for Windows with hints that explain themselves. It is one small program with no installer, no account and no network, and later it will run on [Impossible OS](https://github.com/rizonesoft/impossible-os) too.
 
 > [!NOTE]
-> **Status: being built, no release yet.** You can build it and play as many new puzzles as you like, at five levels. You can also type in one from a newspaper. Support for screen readers and small windows comes next. The table below says what works.
+> **Status: being built, no release yet.** You can build it and play as many new puzzles as you like, at five levels. You can also type in one from a newspaper. Small windows and contrast themes come next. The table below says what works.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/playing-dark.png">
@@ -51,7 +51,7 @@ Sudoku for Windows with hints that explain themselves. It is one small program w
 | A puzzle of your own, from a newspaper | Works <!-- D01 T01 §5, §19 --> |
 | Statistics, and help in the window | Works <!-- D01 T01 §8, §20 --> |
 | Settings | Works <!-- D01 T01 §21 --> |
-| Screen readers | Not yet <!-- D01 T01 §23 --> |
+| Screen readers | Works <!-- D01 T01 §23 --> |
 | Small windows, contrast themes and larger text | Not yet <!-- D01 T01 §24, §25 --> |
 | A release to download | Not yet <!-- D01 T01 §26 --> |
 
@@ -70,9 +70,9 @@ Choose a square and press a digit. The arrow keys, a mouse, a finger and a pen a
 On your own PC, in one small file that Sudoku writes after each move. Nothing is sent anywhere. [Your files](docs/files.md) says where it is and how to remove it.
 
 ## Can everyone use it?
-<!-- D01 T01 §15 -->
+<!-- D01 T01 §15, §23 -->
 
-Every part of the page can be reached by keyboard alone. Screen readers are not supported yet. [Accessibility](docs/accessibility.md) lists what works and what does not.
+Every part of the page can be reached by keyboard alone. Screen readers such as Narrator read it and can play it. [Accessibility](docs/accessibility.md) lists what works and what does not.
 
 ## How do you build it?
 

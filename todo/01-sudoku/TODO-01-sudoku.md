@@ -54,7 +54,7 @@ title: "TODO-01 -- Sudoku"
 | 20 | §20 | Statistics and help | §8, §17, §19 | [x] |
 | 21 | §21 | Settings | §8, §19, §20 | [x] |
 | 22 | §22 | The puzzle that waits | §8, §18 | [x] |
-| 23 | §23 | Screen reader | §19, §20, §21, §22 | [ ] |
+| 23 | §23 | Screen reader | §19, §20, §21, §22 | [x] |
 | 24 | §24 | Small windows and maximise | §23 | [ ] |
 | 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [ ] |
 | 26 | §26 | Endurance, notices and the archive | §23, §25, §29, §32 | [ ] |
@@ -1177,9 +1177,12 @@ Everything that can be done by eye can be done by ear.
 - [x] Say a result, an error, a save that failed and the end of a game once, when it happens. Done when: the notifications recorded in `accessible-tests` equal the written script with its order and count for entries, notes, clashes, Check twice, hints, lock, Notes, pause, result, opening, making, a failed making, a damaged, held and newer file, and none comes for the clock and the counts. Cheaper substitute: silence.
 - [x] Keep the focus where it was after a menu, a dialog, a pause and a change of theme, scale and size. Done when: after each step of the walk the focused element is the one the page has, a key pressed next acts on it, and 100 walks end on the square they began on. Cheaper substitute: the first control.
 - [x] Hold when a client asks at the wrong moment. Done when: an element kept from a closed menu, a replaced puzzle, a pause and a closed window is refused in reading and acting before and after the next drawing, 20 starts and endings with a client that reads all the time neither hang nor crash, and with memory failing at each step in turn the tree is whole or gone and comes back. Cheaper substitute: the quiet case.
-- [ ] Commit: `window: screen reader`
+- [x] Commit: `window: screen reader`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-23 | §23 | 61d8472b394ee191942d4fb2545f864df70a646d
+> **Review:** `docs/reviews/d01-t01-s23.json`
 
 ## 24. Small windows and maximise
 
