@@ -72,7 +72,7 @@ blocking = ["P1", "P2"]
 #   (except untrusted external input the project accepts, which stays in every model); remove or set false to opt out.
 finding_classes = true
 recurrence_cap = 3
-replan_cap = 3
+replan_cap = 2
 threat_model = true
 
 [schedule.plan]
