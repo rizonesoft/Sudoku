@@ -399,8 +399,8 @@ static bool gestures(im_surface *dest, const Style *style) {
                     : i == OUTSIDE || i == MADE_BESIDE || i == FAILED_BESIDE
                         ? (im_rect){DIP(2), DIP(20), DIP(6), DIP(24)}
                         : l->content;
-                b.top += DIP(TITLE_HEIGHT);
-                b.bottom += DIP(TITLE_HEIGHT);
+                b.top += title_height(&v);
+                b.bottom += title_height(&v);
             }
             if (i == TWICE) {
                 contact(kind, b, true, false);

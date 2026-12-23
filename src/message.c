@@ -126,7 +126,8 @@ bool message_shown(const View *v) { return v->said[0] && !v->game->paused; }
    surface it draws. Returns the number of lines, or 0 when a letter could not be drawn. */
 static int flow(View *v, im_surface *s, uint32_t ink) {
     const im_font *font[] = {&v->fonts.face[REGULAR], &v->fonts.face[SEMIBOLD]};
-    im_fixed scale = s ? s->scale : IM_ONE, size = body.size * scale, line = body.line_height * scale;
+    im_fixed scale = s ? s->scale : IM_ONE, size = scaled(grown(v, body.size), scale),
+             line = scaled(grown(v, body.line_height), scale);
     im_fixed left = scaled(v->notice.left + DIP(14), scale), top = scaled(v->notice.top + DIP(12), scale);
     im_fixed room = scaled(v->notice.right - v->notice.left - DIP(28), scale), x = 0;
     size_t digit = v->strong[0] && !v->result ? im_length(v->said) - 2 : (size_t)-1;
@@ -176,19 +177,23 @@ bool message_draw(View *v, im_surface *s, const Style *style) {
     return !message_shown(v) || flow(v, s, style->colour[PRIMARY]) > 0;
 }
 
+static im_fixed button_height(const View *v) {
+    im_fixed line = grown(v, body.line_height);
+    return line > DIP(32) ? line : DIP(32);
+}
 static im_fixed button_width(View *v, const char *name, bool action) {
     return text_width(v, name, action ? SEMIBOLD : REGULAR, body.size) + DIP(24);
 }
 static im_fixed button(View *v, const char *name, Command c, im_fixed right, im_fixed y, bool action) {
     Face face = action ? SEMIBOLD : REGULAR;
-    im_fixed w = button_width(v, name, action);
-    Element *e = node(v, name, (im_rect){right - w, y, right, y + DIP(32)}, action ? ACTION_TEXT : PRIMARY);
+    im_fixed w = button_width(v, name, action), h = button_height(v);
+    Element *e = node(v, name, (im_rect){right - w, y, right, y + h}, action ? ACTION_TEXT : PRIMARY);
     e->button = c;
     e->radius = 4;
     e->size = body.size;
     e->face = face;
     e->fill = action ? ACTION_TOP : CONTROL;
-    e->caption = (im_rect){e->box.left + DIP(12), y, right, y + DIP(32)};
+    e->caption = (im_rect){e->box.left + DIP(12), y, right, y + h};
     if (v->pressed == c && (v->key || v->hover == c))
         e->ink = SECONDARY;
     return e->box.left - DIP(8);
@@ -200,8 +205,8 @@ im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right) {
         return 0;
     top += DIP(12);
     v->notice = (im_rect){left, top, right, top};
-    im_fixed text = flow(v, NULL, 0) * DIP(body.line_height);
-    v->notice.bottom = top + text + DIP(12 + 8 + 32 + 12);
+    im_fixed text = flow(v, NULL, 0) * grown(v, body.line_height), high = button_height(v);
+    v->notice.bottom = top + text + DIP(12 + 8 + 12) + high;
     int card = v->count;
     Element *e = node(v, "msg", v->notice, PRIMARY);
     e->fill = CARD;
@@ -213,9 +218,10 @@ im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right) {
     if (v->result) {
         im_fixed w = 0;
         for (const char *p = v->strong; *p; p++)
-            w += text_step(&v->fonts.face[SEMIBOLD], p, DIP(body.size), false);
-        e = node(v, v->strong, (im_rect){left + DIP(14), top + DIP(12), left + DIP(14) + w, top + DIP(31)},
-                 PRIMARY);
+            w += text_step(&v->fonts.face[SEMIBOLD], p, grown(v, body.size), false);
+        e = node(v, v->strong,
+                (im_rect){left + DIP(14), top + DIP(12), left + DIP(14) + w, top + DIP(12) + grown(v, 19)},
+                PRIMARY);
         e->size = body.size;
         e->face = SEMIBOLD;
         e->wrapped = true;
@@ -228,9 +234,9 @@ im_fixed message_layout(View *v, im_fixed top, im_fixed left, im_fixed right) {
     if (go != SAY_NEXT || message_has(v, SAY_NEXT)) {
         // Without room for both side by side the first has a line of its own under the other.
         bool two = button_width(v, yes, true) + DIP(8) + button_width(v, no, false) > x - left - DIP(14);
-        im_fixed next = button(v, yes, go, x, y + (two ? DIP(40) : 0), true);
+        im_fixed next = button(v, yes, go, x, y + (two ? high + DIP(8) : 0), true);
         if (two)
-            v->notice.bottom += DIP(40);
+            v->notice.bottom += high + DIP(8);
         else
             x = next;
     }

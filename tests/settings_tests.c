@@ -2,7 +2,7 @@
    the dialog holds them at every size. */
 #include "flow_fixture.h"
 
-static uint32_t pixels[2][1350 * 2250];
+static uint32_t pixels[2][1350 * 3600];
 static Style style;
 static im_appearance windows; /* what Windows says */
 typedef struct {
@@ -40,7 +40,7 @@ static const im_dialog_layout *laid(void) { return &view.question.dialog.layout;
 static Point middle(int i) {
     im_rect r = view.cards.control[i];
     im_fixed y = laid()->content.top - view.question.dialog.offset + (r.top + r.bottom) / 2;
-    return (Point){laid()->content.left + (r.left + r.right) / 2, y + TITLE_HEIGHT * IM_ONE};
+    return (Point){laid()->content.left + (r.left + r.right) / 2, y + title_height(&view)};
 }
 static uint32_t pen; /* how it is held */
 static Command pointer(im_event_kind kind, int device, Point at) {
@@ -362,7 +362,7 @@ static int presses(void) {
             other = middle(one);
             im_rect close = laid()->buttons[IM_DIALOG_CLOSE];
             Point below = {(close.left + close.right) / 2,
-                           (close.top + close.bottom) / 2 + TITLE_HEIGHT * IM_ONE};
+                           (close.top + close.bottom) / 2 + title_height(&view)};
             CHECK(!pointer(down(device), device, at) && !press(second, other) && !press(second, below));
             CHECK(question_shown(&view) && stand() == was);
             CHECK(!pointer(up(device), device, off) && stand() == was);
@@ -533,7 +533,7 @@ static int larger(void) {
         CHECK(opened() && d->layout.limit > 0);
         for (int n = 0; n < 20 && d->offset < d->layout.limit; n++) {
             Point from = {laid()->content.left + 5 * IM_ONE, // beside the words
-                          (laid()->content.top + laid()->commands.top) / 2 + TITLE_HEIGHT * IM_ONE};
+                          (laid()->content.top + laid()->commands.top) / 2 + title_height(&view)};
             CHECK(!pointer(down(device), device, from));
             from.y -= 60 * IM_ONE;
             CHECK(!pointer(move(device), device, from) && !pointer(up(device), device, from) && drawn(0));
@@ -544,7 +544,7 @@ static int larger(void) {
     }
     CHECK(shown(false) && opened() && !strike(9, IM_MOD_SHIFT) && view.cards.at == SET_TIMER && drawn(0));
     view.text_scale = 225;
-    CHECK(drawn(0) && d->layout.limit > 0);
+    CHECK(drawn(0) && drawn(0) && d->layout.limit > 0); // the window has grown with the text
     im_rect b = view.cards.control[SET_TIMER];
     CHECK(b.top - d->offset >= 0);
     CHECK(b.bottom - d->offset <= laid()->commands.top - laid()->content.top);
@@ -626,6 +626,29 @@ static int fits(void) {
     }
     return 0;
 }
+/* Windows' animations go off while the knob is on its way: it is there in the next frame. And on again. */
+static int stopped(void) {
+    static uint32_t rest[450 * 800];
+    CHECK(shown(false));
+    view.reduced = false;
+    CHECK(opened());
+    Point at = middle(SET_CHECK);
+    for (int round = 0; round < 2; round++) {
+        CHECK(press(TOUCH, at) == SETTING && send(SETTING));
+        view.now_ms += 40;
+        CHECK(question_frame(&view) && drawn(0));
+        view.reduced = true;
+        CHECK(!question_frame(&view) && drawn(1));
+        memcpy(rest, pixels[1], sizeof rest);
+        view.now_ms += 1000;
+        CHECK(!question_frame(&view) && drawn(1) && !memcmp(rest, pixels[1], sizeof rest));
+        CHECK(memcmp(rest, pixels[0], sizeof rest)); // it was on its way before
+        view.reduced = false;
+        CHECK(!question_frame(&view));
+    }
+    CHECK(key(27));
+    return 0;
+}
 /* The knob moves for a moment, or with reduced motion not at all, and stands at its side after it. */
 static int movement(void) {
     static uint32_t rest[450 * 800];
@@ -661,7 +684,7 @@ static int movement(void) {
 
 int im_main(void) {
     static int (*const parts[])(void) = {effects,  notes, checks,   round_of_keys, presses, themes, follows,
-                                         failures, fits,  movement, both,          pens,    larger};
+                                         failures, fits,  movement, both,          pens,    larger, stopped};
     if (!view_init(&view, &file.current.game))
         return 1;
     flow = (Flow){.view = &view, .file = &file, .now = now, .maker = {.fill = fill, .day = day}};

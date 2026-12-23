@@ -130,7 +130,7 @@ static int read_elements(const View *v, Element *out) {
     const Question *q = &v->question;
     const Reading *r = q->ask.reading;
     im_rect b = q->dialog.layout.content;
-    im_fixed down = DIP(TITLE_HEIGHT) + b.top - q->dialog.offset, width = b.right - b.left;
+    im_fixed down = title_height(v) + b.top - q->dialog.offset, width = b.right - b.left;
     int n = 0;
     Element *whole = NULL;
     for (int i = 0; i < r->count; i++) {
@@ -184,7 +184,7 @@ static bool lines_draw(View *v, im_surface *s, const Style *style) {
     const Question *q = &v->question;
     const Reading *r = q->ask.reading;
     const im_dialog_layout *l = &q->dialog.layout;
-    im_fixed top = DIP(TITLE_HEIGHT) + l->content.top - q->dialog.offset, x = l->content.left;
+    im_fixed top = title_height(v) + l->content.top - q->dialog.offset, x = l->content.left;
     im_fixed width = l->content.right - x;
     bool ok = true;
     for (int i = 0; i < r->count && ok; i++) {
@@ -193,7 +193,7 @@ static bool lines_draw(View *v, im_surface *s, const Style *style) {
         char text[128];
         size_t strong = join(text, n);
         im_fixed room = name_width(v, r, i, width, &below), y = top + n->top;
-        im_rect b = device_box((im_rect){x, y, x + room, y + n->height}, s->scale);
+        im_rect b = text_box((im_rect){x, y, x + room, y + n->height}, s->scale);
         ok = dialog_text(v, s, text, strong, REGULAR, &body, b, style->colour[PRIMARY]) >= 0;
         if (n->rule) {
             im_rect rule = device_box((im_rect){x, y - DIP(15), x + width, y - DIP(14)}, s->scale);
@@ -216,8 +216,8 @@ static bool content_draw(View *v, im_surface *s, const Style *style) {
     const Question *q = &v->question;
     const im_dialog_layout *l = &q->dialog.layout;
     im_fixed x = l->content.right, high = l->commands.top - l->content.top;
-    im_rect view = {l->bounds.left, DIP(TITLE_HEIGHT) + l->content.top, l->bounds.right,
-                    DIP(TITLE_HEIGHT) + l->commands.top};
+    im_rect view = {l->bounds.left, title_height(v) + l->content.top, l->bounds.right,
+                    title_height(v) + l->commands.top};
     if (!im_layer_push_clip_rect(s->layers, device_box(view, s->scale)))
         return false;
     bool ok = q->ask.reading ? lines_draw(v, s, style) : settings_draw(v, s, style);
@@ -239,7 +239,7 @@ bool question_place(View *v) {
     if (!q->open)
         return true;
     im_dialog_layout *l = &q->dialog.layout;
-    im_fixed width = DIP(WIDE), room = v->client_width - DIP(24), high = v->client_height - DIP(TITLE_HEIGHT);
+    im_fixed width = DIP(WIDE), room = v->client_width - DIP(24), high = v->client_height - title_height(v);
     if (width > room)
         width = room;
     im_rect now_for = {v->scale, (im_fixed)v->text_scale, v->client_width, high};
@@ -422,7 +422,7 @@ bool question_event(View *v, const im_event *e, Command *out) {
         return false;
     if (in.kind == IM_INPUT_KEY_DOWN)
         q->keyboard = true;
-    in.dev_y -= scaled(DIP(TITLE_HEIGHT), v->scale);
+    in.dev_y -= scaled(title_height(v), v->scale);
     if (in.kind == IM_INPUT_POINTER_DOWN) {
         if (!q->touched && (e->is_double_click || again(v, &in))) // the first click was for what opened it
             return true;
@@ -459,7 +459,7 @@ int question_elements(const View *v, Element *out) {
     if (!q->open)
         return 0;
     const im_dialog_layout *l = &q->dialog.layout;
-    im_fixed down = DIP(TITLE_HEIGHT);
+    im_fixed down = title_height(v);
 #define AT(r)                                                                                                \
     {                                                                                                        \
         (r).left, (r).top + down, (r).right, (r).bottom + down                                               \
@@ -571,7 +571,7 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
                              style->colour[e->fill]);
             continue;
         }
-        drawn = text_lines(v, s, e->name, words == 3 ? &dialog_heading : &body, device_box(e->box, s->scale),
+        drawn = text_lines(v, s, e->name, words == 3 ? &dialog_heading : &body, text_box(e->box, s->scale),
                            style->colour[e->ink]) >= 0;
     }
     im_layer_pop_clip(s->layers);
@@ -599,7 +599,8 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
         const im_content_dialog *d = &q->dialog;
         bool held = (d->captured && d->pressed == which && d->hover == which) ||
                     (d->space_pressed && d->focus == which);
-        message_button(s, style, e, b, held ? IM_PRESSED : d->hover == which ? IM_HOVER : IM_REST);
+        im_button_state state = held ? IM_PRESSED : d->hover == which ? IM_HOVER : IM_REST;
+        message_button(s, style, e, b, state);
         im_fixed w = 0;
         for (const char *p = e->name; *p; p += utf8_length(p))
             w += text_step(&v->fonts.face[e->face], p, grown(v, e->size), false);
@@ -608,7 +609,7 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
         // Its line has the height of a line of text and is in the middle of the button.
         word.box.top = (e->box.top + e->box.bottom - grown(v, body.line_height)) / 2;
         word.box.bottom = word.box.top + grown(v, body.line_height);
-        if (!element_text(v, s, &word, grown(v, e->size), style->colour[e->ink]))
+        if (!element_text(v, s, &word, grown(v, e->size), button_ink(style, state, style->colour[e->ink])))
             return false;
         if (q->keyboard && v->active && d->focus == which) {
             im_node focus = {.kind = IM_ELEM_BUTTON,
