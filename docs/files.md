@@ -1,4 +1,5 @@
 # Your files
+<!-- D01 T01 §8 -->
 
 Sudoku keeps one file on your PC and sends nothing anywhere. It has no account, and it calls no part of Windows that uses the network.
 

@@ -1,4 +1,5 @@
 # Accessibility
+<!-- D01 T01 §14, §15 -->
 
 You can play with the keyboard alone, by mouse, by touch or by pen. Screen readers are not supported yet.
 

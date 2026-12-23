@@ -19,10 +19,12 @@ typedef enum {
     QUESTION,
     WAITING,
     FAILED,
+    RESTART,
     PLACES
 } Place;
-static const char *const names[] = {"page", "button",    "held",     "locked",   "paused",  "alt",
-                                    "menu", "more menu", "calendar", "question", "waiting", "failed"};
+static const char *const names[] = {"page",    "button", "held",      "locked",   "paused",
+                                    "alt",     "menu",   "more menu", "calendar", "question",
+                                    "waiting", "failed", "restart"};
 static View v, was;
 static Game game, start;
 
@@ -120,6 +122,15 @@ static bool stand(Place at, im_surface *dest, const Style *style) {
         ok = question_show(&v, &(Ask){.title = "Start a new puzzle?",
                                       .warning = "This could not be saved. Try again.",
                                       .yes = "Try again"});
+    else if (at == RESTART) { // agreed to by keyboard, and it could not be saved
+        ok = question_show(&v, &(Ask){.title = "Start this puzzle again?",
+                                      .text = "This clears your entries, notes and time.",
+                                      .yes = "Start"});
+        send((im_event){.kind = IM_KEY_DOWN, .key = 9});
+        ok = ok && send((im_event){.kind = IM_KEY_DOWN, .key = 13}) == QUESTION_YES;
+        send((im_event){.kind = IM_KEY_UP, .key = 13});
+        question_warn(&v, "This could not be saved. Try again.");
+    }
     if (ok && at == MORE_MENU)
         menu_focus(&v, 2); // the third, so that the first, the last and both beside it are others
     if (ok && (at == MENU || at == CALENDAR)) {

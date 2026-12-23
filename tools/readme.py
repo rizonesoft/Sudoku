@@ -32,8 +32,10 @@ PAGES = (
     "README.md",
     *(f"docs/{n}.md" for n in ("playing", "files", "accessibility", "building")),
 )
-HERE = "https://github.com/rizonesoft/Sudoku"
+OWN = "rizonesoft/Sudoku"  # and no other, whatever copy of it this runs in
+HERE = f"https://github.com/{OWN}"
 UNKNOWN = 3
+WORKERS = 2  # each may have a browser, and other projects work on this PC too
 # What each picture shows, for a reader who does not see it: every page that has the picture says this of it.
 WORDS = {
     "playing": "A puzzle being played: the grid with one square chosen, its row, column and box tinted, "
@@ -60,13 +62,15 @@ PLACES = {
     "https://brand.impossibleos.co/": "Impossible Brand: the art of Impossible OS",
     "https://fonts.impossibleos.co/": "Impossible OS fonts",
 }
-# What each badge has to say, by its words on the page.
+# All that each badge may say, by its words on the page. The first tells how the last run went.
 BADGES = {
-    "Commit checks": "pre-commit commits - ",
-    "License: GPL-3.0": "license: GPL-3.0",
-    "Windows 11 x64": "Windows 11: x64",
-    "Built on Impossible SDK": "built on: Impossible SDK",
-    "For Impossible OS": "for: Impossible OS",
+    "Commit checks": tuple(
+        f"pre-commit commits - {state}" for state in ("passing", "failing", "no status")
+    ),
+    "License: GPL-3.0": ("license: GPL-3.0",),
+    "Windows 11 x64": ("Windows 11: x64",),
+    "Built on Impossible SDK": ("built on: Impossible SDK",),
+    "For Impossible OS": ("for: Impossible OS",),
 }
 
 # What a player gets, and the sections that deliver it. The first is the one that puts it into the window.
@@ -181,6 +185,8 @@ def fetch(url, limit=20_000_000, patience=60):
                 kind, body = answer.headers.get_content_type(), answer.read(limit + 1)
                 if len(body) > limit:
                     got[:3] = None, f"more than {limit} bytes", b""
+                elif answer.length:  # it said how much would come
+                    got[:3] = None, f"{answer.length} bytes missing", b""
                 else:
                     got[:] = answer.status, kind, body, answer.url
         except urllib.error.HTTPError as error:
@@ -244,20 +250,26 @@ def title_of(body):
 
 
 def badge_says(body):
-    """The title of the drawing itself."""
+    """The title of the drawing itself, and the words that it shows, where it has any as text."""
+    svg = "{http://www.w3.org/2000/svg}"
     try:
-        found = ElementTree.fromstring(body).find("{http://www.w3.org/2000/svg}title")
+        root = ElementTree.fromstring(body)
     except ElementTree.ParseError:
-        return ""
-    return (found.text or "").strip() if found is not None else ""
+        return "", set()
+    shows = {" ".join("".join(e.itertext()).split()) for e in root.iter(f"{svg}text")}
+    return (root.findtext(f"{svg}title") or "").strip(), shows - {""}
+
+
+def meant(url):
+    """The title of a page of this project: its file and its commit."""
+    file = re.fullmatch(re.escape(HERE) + r"/blob/([0-9a-f]{40})/([\w./-]+)", url)
+    return file and f"Sudoku/{file[2]} at {file[1]} · rizonesoft/Sudoku · GitHub"
 
 
 def look_at_link(url, get=fetch, places=PLACES, read=title_of):
     """(fault, unknown) for one address, which has to be the place that is meant and lead nowhere else."""
     url = urldefrag(url)[0]
-    want = places.get(url)
-    if file := re.fullmatch(re.escape(HERE) + r"/blob/([0-9a-f]{40})/([\w./-]+)", url):
-        want = f"Sudoku/{file[2]} at {file[1]} · rizonesoft/Sudoku · GitHub"
+    want = places.get(url) or meant(url)
     if not want:
         return f"nobody has said what {url} is", ""
     status, kind, body, at = get(url)
@@ -291,9 +303,9 @@ def look_at_picture(shown, commit, get=fetch, held=None):
     if not is_picture(kind, body):
         return f"{url} is no picture", ""
     if words in BADGES:
-        said = badge_says(body)
-        wrong = not said.startswith(BADGES[words])
-        return f"the badge {words!r} says {said!r}" if wrong else "", ""
+        said, shows = badge_says(body)
+        wrong = said not in BADGES[words] or not shows <= set(re.split(": | - ", said))
+        return f"the badge {words!r} says {said!r} {sorted(shows)}" if wrong else "", ""
     name = re.search(r"/((?:docs/pictures|identity)/([\w-]+)-(light|dark)\.png)", url)
     if not name or name[3] != scheme:
         return f"{url} is shown in the {scheme} theme", ""
@@ -334,7 +346,7 @@ class Watched:
     def __init__(self, browser, limit=100_000_000, patience=90, **view):
         self.page = browser.new_page(**view)
         self.limit, self.patience, self.size = limit, patience, 0
-        self.end = time.monotonic() + patience
+        self.end, self.request = time.monotonic() + patience, None
         network = self.page.context.new_cdp_session(self.page)
         network.on("Network.dataReceived", self.count)
         network.send("Network.enable")
@@ -351,6 +363,8 @@ class Watched:
     def left(self):
         """What is left of its time, in ms, while it has not used up its limits."""
         left = self.end - time.monotonic()
+        if self.request and self.request.failure:
+            raise Unseen(f"not a whole answer: {self.request.failure}")
         if self.size > self.limit:
             raise Unseen(f"more than {self.limit} bytes")
         if left <= 0:
@@ -374,9 +388,15 @@ class Watched:
 
     def go(self, url):
         answer = self.page.goto(url, wait_until="commit", timeout=self.left())
+        self.request = answer.request
         if answer.status < 400:
             self.wait(self.page.wait_for_load_state, "load")
         return answer.status
+
+    def title(self):
+        # Asked for in a way that ends, where a script of the page never lets go.
+        said = self.wait(self.page.wait_for_function, "() => ({said: document.title})")
+        return said.json_value()["said"]
 
 
 def look_at_parts(urls, github="github.com", reach=45, **limits):
@@ -438,7 +458,7 @@ ARRIVED = """article => [...article.querySelectorAll('img')].every(i => {
 WIDTHS = (320, 1280)
 
 
-def look_at_pages(urls, article="article.markdown-body", **limits):
+def look_at_pages(urls, article="article.markdown-body", title=meant, **limits):
     """Faults, what could not be seen, links, pictures, and (page, theme, width) of what was seen."""
     from playwright.sync_api import Error, sync_playwright
 
@@ -457,6 +477,12 @@ def look_at_pages(urls, article="article.markdown-body", **limits):
                         continue
                     if status >= 400:
                         faults.append(f"{where}: answers {status}")
+                        continue
+                    if page.url != url:
+                        faults.append(f"{where} leads to {page.url}")
+                        continue
+                    if (said := looked.title()) != title(url):
+                        faults.append(f"{where} is {said!r}")
                         continue
                     body = page.locator(article).first
                     looked.wait(body.wait_for)
@@ -505,7 +531,7 @@ def live(commit=None):
     commit = commit or gitted("rev-parse", "HEAD")
     pages = {f"{HERE}/blob/{commit}/{p}": p for p in PAGES}
     faults, unknown, links, pictures, seen = [], [], set(), [], set()
-    with ThreadPoolExecutor(3) as pool:  # a browser for each page
+    with ThreadPoolExecutor(WORKERS) as pool:
         for got in pool.map(look_at_pages, [[url] for url in pages]):
             faults, unknown = faults + got[0], unknown + got[1]
             links, pictures, seen = links | got[2], pictures + got[3], seen | got[4]
@@ -513,9 +539,8 @@ def live(commit=None):
         faults += missing_scenes(
             url, file_at(commit, page).decode("utf-8"), pictures, seen
         )
-    with ThreadPoolExecutor(
-        6
-    ) as pool:  # each address once, however many parts or pages name it
+    # Each address once, however many parts or pages name it.
+    with ThreadPoolExecutor(WORKERS) as pool:
         views = {(p["src"], p["alt"], p["scheme"]): p for p in pictures}.values()
         looked = [
             *pool.map(look_at_link, sorted({urldefrag(url)[0] for url in links})),
@@ -524,8 +549,9 @@ def live(commit=None):
     faults += [fault for fault, _ in looked if fault]
     unknown += [unsure for _, unsure in looked if unsure]
     parts = sorted(u for u in links if urldefrag(u)[1])
-    with ThreadPoolExecutor(3) as pool:
-        for missing, unsure in pool.map(look_at_parts, (parts[n::3] for n in range(3))):
+    shares = [parts[n::WORKERS] for n in range(WORKERS)]
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for missing, unsure in pool.map(look_at_parts, shares):
             faults, unknown = faults + missing, unknown + unsure
     print(
         "\n".join(faults + unknown)
@@ -566,7 +592,7 @@ def github(run=gh):
 
     def read():
         answer = ask(
-            "repo", "view", "--json", "description,homepageUrl,repositoryTopics"
+            "repo", "view", OWN, "--json", "description,homepageUrl,repositoryTopics"
         )
         if answer.returncode:
             return None, f"cannot verify the GitHub page: {answer.stderr.strip()}"
@@ -592,7 +618,7 @@ def github(run=gh):
             words += ["--add-topic", topic]
         for topic in sorted(set(found["topics"]) - set(ABOUT["topics"])):
             words += ["--remove-topic", topic]
-        edit = ask("repo", "edit", *words)
+        edit = ask("repo", "edit", OWN, *words)
         if edit.returncode:
             faults.append(f"GitHub refused the change: {edit.stderr.strip()}")
         found, unsure = read()

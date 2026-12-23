@@ -7,6 +7,7 @@
 </picture>
 
 # Sudoku
+<!-- D01 T01 §7, §8, §13, §16 -->
 
 [![Commit checks](https://github.com/rizonesoft/Sudoku/actions/workflows/pre-commit-commits.yml/badge.svg?branch=main)](https://github.com/rizonesoft/Sudoku/actions/workflows/pre-commit-commits.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-1B6FE0)](LICENSE)
@@ -59,14 +60,17 @@ Sudoku for Windows with hints that explain themselves. It is one small program w
 "Works" means that it is on `main` and its section of the [roadmap](todo/implementation-plan.md) has been reviewed and verified. The table is written from the roadmap, never by hand.
 
 ## How do you play?
+<!-- D01 T01 §14, §15, §16 -->
 
 Choose a square and press a digit. The arrow keys, a mouse, a finger and a pen all do. [How to play](docs/playing.md) has every key, how a hint works and what Check tells you.
 
 ## Where is my puzzle kept?
+<!-- D01 T01 §8 -->
 
 On your own PC, in one small file that Sudoku writes after each move. Nothing is sent anywhere. [Your files](docs/files.md) says where it is and how to remove it.
 
 ## Can everyone use it?
+<!-- D01 T01 §15 -->
 
 Every part of the page can be reached by keyboard alone. Screen readers are not supported yet. [Accessibility](docs/accessibility.md) lists what works and what does not.
 

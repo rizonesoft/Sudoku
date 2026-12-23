@@ -70,4 +70,4 @@ python3 -m unittest tests.test_readme
 - `python3 tools/pictures.py` draws the pictures with the program. With `--check` it fails when one is no longer what the program shows.
 - `python3 tools/readme.py` writes the table of features from the roadmap.
 - `python3 tools/readme.py --live` looks at the published pages in a browser and opens every link.
-- `python3 -m unittest tests.test_readme` holds the guides against the program, key by key. Each line of a guide has an entry in `docs/claims.json` with the sections of the roadmap that deliver it, so a new sentence fails until somebody has said what it rests on.
+- `python3 -m unittest tests.test_readme` holds the guides against the program, key by key. Each line of the README and of the three guides for players has an entry in `docs/claims.json` with the sections of the roadmap that deliver it, and they have to be those that its heading names. A new sentence fails until somebody has said what it rests on. This page has no entries: it says how to build, and its commands are run.

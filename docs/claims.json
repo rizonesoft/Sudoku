@@ -1,17 +1,17 @@
 {
   "README.md": {
     "abe301db2cf9 <img alt=\"Impossible Sudoku: Sudoku with a gener": [7, 13, 16],
-    "2fc1cd380053 Sudoku for Windows with hints that explain thems": [7, 16],
-    "639db6bada63 > **Status: being built, no release yet.** You c": [8, -18, -26],
-    "3a31f96b7363 <img alt=\"A puzzle being played: the grid with o": [13],
-    "ac4c270197f1 <img alt=\"The second step of a hint: a square wi": [16],
+    "2fc1cd380053 Sudoku for Windows with hints that explain thems": [7, 8, 13, 16],
+    "639db6bada63 > **Status: being built, no release yet.** You c": [7, 8, 13, 16, -18, -26],
+    "3a31f96b7363 <img alt=\"A puzzle being played: the grid with o": [7, 8, 13, 16],
+    "ac4c270197f1 <img alt=\"The second step of a hint: a square wi": [7, 8, 13, 16],
     "fa9554fdfb4c Choose a square and press a digit. The arrow key": [14, 15, 16],
     "91766c9a52ff On your own PC, in one small file that Sudoku wr": [8],
     "1ee088207526 Every part of the page can be reached by keyboar": [15, -23]
   },
   "docs/playing.md": {
-    "1966f526b00a Fill the grid so that each row, each column and ": [13, 3],
-    "c51f68e7d584 <img alt=\"A puzzle being played: the grid with o": [13, 14, 17],
+    "1966f526b00a Fill the grid so that each row, each column and ": [3, 13, 14, 17],
+    "c51f68e7d584 <img alt=\"A puzzle being played: the grid with o": [3, 13, 14, 17],
     "864256be1706 Choose a square, then press a digit. The small n": [14, 15],
     "274b41e9ef04 A digit can also be locked, so that you choose t": [14, 15],
     "410caf7608e5 <img alt=\"A locked 3 with a blue ring, and squar": [14, 15],
@@ -44,12 +44,12 @@
     "4cdf3c740341 Whatever happens, your old puzzle stays until th": [3, 4, 17, 18],
     "f37504b6d445 Pause stops the clock and hides the grid, so nob": [16, 18],
     "dca4993e153d Sudoku also pauses when you minimise the window,": [16, 18],
-    "8f7b6cda1692 Shift changes nothing for a key unless a table n": [15, 16, 17],
-    "8f6d4ab94ad4 The arrows go round the edges of the grid. The d": [15, 16, 17],
-    "05d72cb7e4d8 Shift with the same digit unlocks it too.": [15, 16, 17],
-    "a2e21356109b Right on the puzzle of the day opens its calenda": [15, 16, 17],
-    "99ecf80ce09b The button is Cancel at first, and Try again aft": [17, 18],
-    "88482578294d Alt+F4 closes Sudoku from anywhere. The puzzle i": [15, 16, 17],
+    "8f7b6cda1692 Shift changes nothing for a key unless a table n": [15, 16, 17, 18],
+    "8f6d4ab94ad4 The arrows go round the edges of the grid. The d": [15, 16, 17, 18],
+    "05d72cb7e4d8 Shift with the same digit unlocks it too.": [15, 16, 17, 18],
+    "a2e21356109b Right on the puzzle of the day opens its calenda": [15, 16, 17, 18],
+    "1824c43a8e42 The button is Cancel at first, and Try again aft": [15, 16, 17, 18],
+    "24c5baaf7c9b Alt+F4 closes Sudoku from anywhere, and the puzz": [15, 16, 17, 18],
     "e2dfe58cfba9 The mouse wheel turns the months of the calendar": [15, 17]
   },
   "docs/files.md": {

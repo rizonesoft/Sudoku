@@ -9,6 +9,7 @@ Sudoku.exe and shows a named state that tests/capture.c holds, and nothing of th
 """
 
 import argparse
+import contextlib
 import ctypes
 import json
 import os
@@ -30,6 +31,7 @@ PICTURES = ROOT / "docs/pictures"
 # Each scene and the section whose work it shows.
 SCENES = {"playing": 15, "colours-and-lock": 15, "hint": 16}
 THEMES = ("light", "dark")
+WORK = ".pictures-at-work"
 
 
 def chunks(path):
@@ -95,13 +97,13 @@ def make(kept, scenes, drawing=draw):
     """Draw all pictures beside `kept`. Whatever fails before the end leaves `kept` as it was.
 
     A folder that cannot be removed is no failure: a later run removes it."""
-    kept.parent.mkdir(parents=True, exist_ok=True)
-    for old in kept.parent.glob(
-        ".pictures-*"
-    ):  # of a run that was ended, not one at work
+    # Whatever is in this folder is of this tool, and nothing else beside the pictures is.
+    work = kept.parent / WORK
+    work.mkdir(parents=True, exist_ok=True)
+    for old in work.iterdir():  # of a run that was ended, not one at work
         if time.time() - old.stat().st_mtime > 3600:
             shutil.rmtree(old, ignore_errors=True)
-    made = Path(tempfile.mkdtemp(prefix=".pictures-", dir=kept.parent))
+    made = Path(tempfile.mkdtemp(dir=work))
     try:
         names = drawing(made, scenes)
         if wrong := compare(made, made, names):
@@ -110,6 +112,10 @@ def make(kept, scenes, drawing=draw):
         publish(made, kept)
     finally:
         shutil.rmtree(made, ignore_errors=True)
+        with contextlib.suppress(
+            OSError
+        ):  # another run is at work, or something is held
+            work.rmdir()
 
 
 def main():

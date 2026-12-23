@@ -107,7 +107,8 @@ WORDS = {
         "start of words": "To the start of the words", "end of words": "To the end of the words",
     },
 }  # fmt: skip
-WORDS["waiting"] = WORDS["failed"] = WORDS["question"]  # other faces of the same dialog
+for face in ("waiting", "failed", "restart"):  # of the same dialog
+    WORDS[face] = WORDS["question"]
 GESTURES = {
     "square": ("A square", "Chooses it", "choose"),
     "square locked": ("A square while a digit is locked", "Places that digit", "place"),
@@ -138,6 +139,10 @@ GESTURES = {
 FIRST = {
     "question": ("cancel", "The button is Cancel at first"),
     "failed": ("start", "and Try again after something failed"),
+    "restart": (
+        "start",
+        "Where the same puzzle could not be started again, it is Start, as before.",
+    ),
     "waiting": ("cancel", "While a puzzle is made, Cancel is the only one"),
 }
 # What only one device does, told in the sentences under the table.
@@ -212,7 +217,7 @@ def key_faults(text, listing):
     if (
         "question" in tables
     ):  # and one for each face of the question, with the sentences under it
-        tables["failed"] = tables["question"]
+        tables["failed"] = tables["restart"] = tables["question"]
         one = "Cancel is the only one, so Tab and the arrows to the side do nothing."
         tables["waiting"] = {
             key: does
@@ -336,8 +341,19 @@ def claims_nothing(page, heading, line):
 
 def claim_faults(page, text, claims, verified):
     """Lines that nobody has tied to a section, or to a wrong or an open one, and headings that name others."""
-    faults, under, found = [], {}, set()
+    faults, found = [], set()
+    named = {
+        heading: {int(n) for n in re.findall(r"\d+", comment)}
+        for heading, comment in re.findall(
+            r"^(#+ .*)\n<!-- D01 T01 (§\d+(?:, §\d+)*) -->$", text, re.MULTILINE
+        )
+    }
+    over = (
+        ""  # a smaller heading without sections of its own has those of the one over it
+    )
     for heading, line in lines_of(text):
+        if not (heading.startswith("### ") and heading not in named):
+            over = heading
         key, said = key_of(line), without_links(line)
         sections = claims.get(key, [])
         if not claims_nothing(page, heading, line):
@@ -347,32 +363,23 @@ def claim_faults(page, text, claims, verified):
         for n in sections:
             if (abs(n) in verified) != (n > 0):
                 faults.append(f"§{abs(n)} is {'open' if n > 0 else 'done'}: {key}")
-        named = {abs(n) for n in sections} if key in found else verified
+        # Two places have to agree, so that neither can name a wrong one alone. The banner stands over all headings.
+        rests = {n for n in sections if n > 0}
+        if rests != named.get(over, set()) and sections and over:
+            faults.append(f"{over or page} names other sections: {key}")
+        told = {abs(n) for n in sections} if key in found else verified
         for words, by in DELIVERS.items():
             if (
-                by & named
+                by & told
                 or (key in KEPT and by & {18, 20, 21})
                 or line == "# How to play"
             ):
                 continue
             if re.search(words, said):
                 faults.append(f"rests on §{', §'.join(map(str, sorted(by)))}: {key}")
-        under.setdefault(heading, set()).update(n for n in sections if n > 0)
     faults += [f"not on the page: {line}" for line in claims if line not in found]
-    named = {}
-    for heading, comment in re.findall(
-        r"^(#+ .*)\n<!-- D01 T01 (§\d+(?:, §\d+)*) -->$", text, re.MULTILINE
-    ):
-        named[heading] = {int(n) for n in re.findall(r"\d+", comment)}
-        faults += [f"{heading} names §{n}, open" for n in named[heading] - verified]
-    if page != "README.md":  # the README names its sections in the table
-        over = ""
-        for heading, sections in under.items():
-            over = (
-                over if heading.startswith("### ") and heading not in named else heading
-            )
-            if over.startswith("##") and not sections <= named.get(over, set()):
-                faults.append(f"{heading} does not name all of its sections")
+    for heading, sections in named.items():
+        faults += [f"{heading} names §{n}, open" for n in sections - verified]
     return faults
 
 
@@ -461,11 +468,10 @@ class Readme(unittest.TestCase):
         claims = {key_of(said): [18]}
         self.assertEqual(claim_faults("README.md", said, claims, {8, 18}), [])
         self.assertTrue(claim_faults("README.md", said, claims, done))
-        for faults in (
-            claim_faults("README.md", said, {key_of(said): [-18]}, {8, 18}),
-            claim_faults("README.md", said, {key_of(said): [8]}, done),
-        ):
-            self.assertTrue(faults)
+        for entry, finished in (([-18], {8, 18}), ([8], done)):
+            self.assertTrue(
+                claim_faults("README.md", said, {key_of(said): entry}, finished)
+            )
 
     def test_claims(self):
         """Nothing is said without a section, with a wrong one or of one that is open."""
@@ -515,6 +521,13 @@ class Readme(unittest.TestCase):
             self.assertEqual(faults(f"[How to play](playing.md#hints)\n\n{text}"), [])
         page = "docs/playing.md"
         text, claims, verified = guide(page), every[page], finished[page]
+        # What the generator alone delivers is no dialog: a finished section that is a wrong one is seen too.
+        for key, entry in claims.items():
+            for wrong in ([3], entry[:-1] or [3], [*entry, 11]):
+                self.assertTrue(
+                    claim_faults(page, text, {**claims, key: wrong}, verified),
+                    (key, wrong),
+                )
         for old, new in (
             ("<!-- D01 T01 §6, §14, §16 -->\n", ""),
             ("<!-- D01 T01 §6, §14, §16 -->", "<!-- D01 T01 §6, §14 -->"),
@@ -554,6 +567,7 @@ class Readme(unittest.TestCase):
             ("Shift with the same digit unlocks it too.", ""),
             ("The button is Cancel at first", "The button is Start at first"),
             ("and Try again after something failed", "always"),
+            ("it is Start, as before", "it is Try again"),
             ("so Tab and the arrows to the side do nothing.", ""),
         ):
             self.assertIn(old, text)
@@ -563,6 +577,7 @@ class Readme(unittest.TestCase):
             ("question\t13\tcancel", "question\t13\tstart"),  # Enter begins on Cancel
             ("question\t32\tcancel", "question\t32\tstart"),
             ("failed\t13\tstart", "failed\t13\tcancel"),
+            ("restart\t13\tstart", "restart\t13\tcancel"),
             ("waiting\t13\tcancel", "waiting\t13\tnext"),
             ("waiting\t27\tcancel\n", ""),
             ("failed\t9\tother button\n", ""),
@@ -835,23 +850,31 @@ class Pictures(unittest.TestCase):
             self.assertEqual(colours(), {"a.png": blue, "b.png": blue})
             with mock.patch.object(shutil, "rmtree", held):
                 pictures.make(kept, ["a", "b"], drawing(red))
-                (stays,) = kept.parent.glob(".pictures-*")
+                (stays,) = (kept.parent / pictures.WORK).iterdir()
                 os.utime(stays, (0, 0))
                 pictures.make(kept, ["a", "b"], drawing(red))  # it is held still
-            for old in kept.parent.glob(".pictures-*"):
+            for old in (kept.parent / pictures.WORK).iterdir():
                 self.assertEqual(len(list(old.iterdir())), 2)  # each set is whole
                 if old != stays:
                     remove(old)
             pictures.make(kept, ["a", "b"], drawing(red))
             self.assertEqual(colours(), whole)
-            left = kept.parent / ".pictures-ended"  # by a run that was killed
-            left.mkdir()
+            left = kept.parent / pictures.WORK / "ended"  # by a run that was killed
+            left.mkdir(parents=True)
             (left / "a.png").write_bytes(b"half")
             os.utime(left, (0, 0))
-            other = kept.parent / ".pictures-another"  # of a run that is at work now
+            other = left.parent / "another"  # of a run that is at work now
             other.mkdir()
+            theirs = kept.parent / ".pictures-backup"  # of a person, and old
+            theirs.mkdir()
+            (theirs / "a.png").write_bytes(b"mine")
+            os.utime(theirs, (0, 0))
             pictures.make(kept, ["a", "c"], drawing(blue))
+            self.assertEqual((theirs / "a.png").read_bytes(), b"mine")
+            self.assertEqual([*left.parent.iterdir()], [other])
+            shutil.rmtree(theirs)
             other.rmdir()
+            left.parent.rmdir()
             self.assertEqual(colours(), {"a.png": blue, "c.png": blue})
 
     def test_comparing(self):
@@ -925,6 +948,15 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Location", "/error" if self.path == "/moved" else "/")
             self.end_headers()
             return
+        elif self.path == "/cut":
+            body = (PAGE % "").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body) + 5000))
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = True
+            return
         elif self.path == "/drips":  # for a while, and never what it promised
             self.send_response(200)
             self.send_header("Content-Length", "1000")
@@ -986,6 +1018,10 @@ class Live(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
+
+    @staticmethod
+    def pages(urls, **more):
+        return readme.look_at_pages(urls, title=lambda url: "Good place", **more)
 
     def test_links(self):
         from playwright.sync_api import Error
@@ -1097,6 +1133,39 @@ class Live(unittest.TestCase):
             (None, "no answer in 1 s", b"", self.at + "/drips"),
         )
         self.assertLess(time.monotonic() - began, 2.5)
+        # One that ends before all came that it promised, with the right title in what did come.
+        self.assertEqual(readme.fetch(self.at + "/cut")[0::2], (None, b""))
+        for look in (self.pages, readme.look_at_parts):
+            faults, unknown, *_ = look([self.at + "/cut"])
+            self.assertEqual((faults, bool(unknown)), ([], True))
+
+    def test_workers(self):
+        """Two browsers at most, since other projects have their builds and tests on the same PC."""
+        lock, now, most = threading.Lock(), set(), []
+
+        def busy(*_, **__):
+            with lock:
+                now.add(threading.get_ident())
+                most.append(len(now))
+            time.sleep(0.05)
+            with lock:
+                now.discard(threading.get_ident())
+
+        links = {f"https://a/{n}#b" for n in range(9)}
+
+        def pages(urls):
+            busy()
+            return [], [], links, [], set()
+
+        with (
+            mock.patch.object(readme, "look_at_pages", pages),
+            mock.patch.object(readme, "file_at", lambda c, n: b""),
+            mock.patch.object(readme, "look_at_link", lambda u: busy() or ("", "")),
+            mock.patch.object(readme, "look_at_parts", lambda u: busy() or ([], [])),
+            mock.patch("builtins.print"),
+        ):
+            self.assertEqual(readme.live("c" * 40), 0)
+        self.assertEqual(max(most), 2)
 
     def test_picture_faults(self):
         """The reader gets this commit's picture of the theme, with its own words, or it is told."""
@@ -1151,14 +1220,27 @@ class Live(unittest.TestCase):
         )
         self.assertEqual(said.stdout.strip(), "('', '')")
 
-        def badge(said):
-            svg = f'<svg xmlns="http://www.w3.org/2000/svg"><title>{said}</title></svg>'
-            shown = {"src": "https://b/x", "alt": "License: GPL-3.0", "scheme": "dark"}
+        def badge(said, words="License: GPL-3.0", shows=()):
+            texts = "".join(f"<text>{t}</text>" for t in shows)
+            svg = f'<svg xmlns="http://www.w3.org/2000/svg"><title>{said}</title>{texts}</svg>'
+            shown = {"src": "https://b/x", "alt": words, "scheme": "dark"}
             answer = (200, "image/svg+xml", svg.encode(), "")
             return readme.look_at_picture(shown, "c" * 40, lambda url: answer)
 
         self.assertEqual(badge("license: GPL-3.0"), ("", ""))
         self.assertIn("says '404: badge not found'", badge("404: badge not found")[0])
+        # The whole of what it says and shows counts, and not how it begins.
+        x64 = "Windows 11 x64", ("Windows 11", "x64")
+        self.assertEqual(badge("Windows 11: x64", *x64), ("", ""))
+        self.assertTrue(badge("Windows 11: x64 unavailable", *x64)[0])
+        self.assertTrue(badge("Windows 11: x64", x64[0], ("unavailable",))[0])
+        for state, good in (("passing", True), ("failing", True), ("gone", False)):
+            got = badge(
+                f"pre-commit commits - {state}",
+                "Commit checks",
+                ("pre-commit commits", state),
+            )
+            self.assertEqual(got == ("", ""), good, state)
         for page in readme.PAGES:
             for words in re.findall(r"\[!\[([^\]]*)\]", guide(page)):
                 self.assertIn(words, readme.BADGES)
@@ -1236,22 +1318,20 @@ class Live(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "WSL has the browser, and needs it")
     def test_pages(self):
-        good = readme.look_at_pages([self.at + "/"])
+        good = self.pages([self.at + "/"])
         shown = {"src": self.at + "/good.png", "alt": "words", "page": self.at + "/"}
         views = list(itertools.product(("light", "dark"), readme.WIDTHS))
         both = [shown | {"scheme": scheme, "width": width} for scheme, width in views]
         seen = {(self.at + "/", *view) for view in views}
         self.assertEqual(good, ([], [], {self.at + "/"}, both, seen))
         # The picture that the browser takes, and not the one that the page falls back to.
-        themed = readme.look_at_pages([self.at + "/themed"])[3]
+        themed = self.pages([self.at + "/themed"])[3]
         self.assertEqual(
             {p["scheme"]: p["src"] for p in themed if p["alt"] == "two"},
             {"light": self.at + "/good.png", "dark": self.at + "/good.svg"},
         )
         # A page that talks to its server all the time is looked at once its pictures are there, far ones too.
-        faults, unknown, _, there, _ = readme.look_at_pages(
-            [self.at + "/talks"], patience=20
-        )
+        faults, unknown, _, there, _ = self.pages([self.at + "/talks"], patience=20)
         self.assertEqual((faults, unknown), ([], []))
         self.assertEqual({p["alt"] for p in there}, {"words", "far", "farther"})
         for path, words in (
@@ -1260,11 +1340,17 @@ class Live(unittest.TestCase):
             ("/wide", "wider"),
             ("/skips", "skips a step"),
             ("/none", "answers 404"),
+            ("/error", "is 'Page not found: Good place'"),  # answers 200
+            ("/moved", "leads to"),
+            ("/home", "leads to"),  # to a page that is right, and another one
         ):
-            faults, unknown, *_ = readme.look_at_pages([self.at + path])
+            faults, unknown, *_ = self.pages([self.at + path])
             self.assertTrue(faults and all(words in f for f in faults), (path, faults))
             self.assertEqual(unknown, [])
-        faults, unknown, *_ = readme.look_at_pages([self.at + "/busy"])
+        # A page that nobody has named is not taken for one of this project.
+        faults = readme.look_at_pages([self.at + "/"])[0]
+        self.assertEqual(["is 'Good place'" in f for f in faults], [True] * 4)
+        faults, unknown, *_ = self.pages([self.at + "/busy"])
         self.assertEqual((faults, len(unknown)), ([], 4))
 
     @unittest.skipUnless(sys.platform == "linux", "WSL has the browser, and needs it")
@@ -1274,7 +1360,7 @@ class Live(unittest.TestCase):
         SHOWN["/framed"] = f'<iframe src="{far}/pours"></iframe>'
         self.addCleanup(SHOWN.pop, "/framed")
         looks = (
-            readme.look_at_pages,
+            self.pages,
             lambda urls, **more: readme.look_at_parts(
                 [f"{u}#part" for u in urls], **more
             ),
@@ -1308,7 +1394,8 @@ class Live(unittest.TestCase):
         def github(page, takes=100, refuses=False, silent=()):
             asked = []
 
-            def run(_, verb, *words):
+            def run(_, verb, where, *words):
+                self.assertEqual(where, "rizonesoft/Sudoku")
                 asked.append(verb)
                 if len(asked) in silent and verb == "view":
                     raise subprocess.TimeoutExpired("gh", 60)

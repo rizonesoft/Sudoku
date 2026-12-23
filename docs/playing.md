@@ -1,4 +1,5 @@
 # How to play
+<!-- D01 T01 §3, §13, §14, §17 -->
 
 <!-- review -->
 In review: New puzzle and pause. The program on `main` does it, and its last checks still run.
@@ -208,9 +209,9 @@ Right on the puzzle of the day opens its calendar instead.
 | Home | To the start of the words |
 | End | To the end of the words |
 
-The button is Cancel at first, and Try again after something failed. While a puzzle is made, Cancel is the only one, so Tab and the arrows to the side do nothing.
+The button is Cancel at first, and Try again after something failed. Where the same puzzle could not be started again, it is Start, as before. While a puzzle is made, Cancel is the only one, so Tab and the arrows to the side do nothing.
 
-Alt+F4 closes Sudoku from anywhere. The puzzle is kept.
+Alt+F4 closes Sudoku from anywhere, and the puzzle is kept. If it cannot be saved, because another program holds the file for example, the window stays open, and you can try again.
 
 ## What do mouse, touch and pen do?
 <!-- D01 T01 §15, §17 -->
