@@ -301,6 +301,14 @@ int im_main(void) {
         }
         return 0;
     }
+    if (im_equal(mode, "first")) { // a new player whose first save does not succeed
+        im_file_test_fail_next(fault, 0);
+        report(save_publish(&file));
+        if (!resume())
+            return 9;
+        report(save_publish(&file));
+        return 0;
+    }
     if (im_equal(mode, "keep")) {
         int wrong = keep((int)seed);
         if (wrong)
@@ -311,6 +319,13 @@ int im_main(void) {
     }
     if (im_equal(mode, "found"))
         return found((int)seed);
+    if (im_equal(mode, "grade")) { // the level that the file names, worked out from its clues alone
+        int level;
+        return grade(file.current.game.clues, DEFAULT_WORK, &level) == MAKE_OK &&
+                       level == (int)file.current.level && level == EASY
+                   ? 0
+                   : 75;
+    }
     if (im_equal(mode, "same"))
         return as_in("kept") ? 0 : 70;
     if (im_equal(mode, "snapshot")) {

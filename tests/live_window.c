@@ -86,7 +86,7 @@ static bool snapshot(const im_window *win, im_appearance *out) {
 
 static bool change(im_window *win, const im_event *e) {
     // Whatever is held: Windows reads that from the real keyboard.
-    if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 13) {
+    if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 15) {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
@@ -1910,6 +1910,20 @@ static void observe(im_window *win, im_canvas *canvas) {
              type(win, '5') && view.game->clues[0] == 5;
         im_print(ok ? "typing\n" : "typing failed\n");
         sample = -1;
+        return;
+    }
+    if (step == 23 || step == 24) { // Cancel or Close to "Close without saving?", one device after the other
+        static int turn;
+        int way = turn++ % 4;
+        native_paint(win, canvas);
+        bool asks = question_shown(&view) && flow.step == FLOW_LEAVING && file.dirty && !flow.over;
+        sample = -1;
+        if (step == 23)
+            asks = asks && reply(win, way, IM_DIALOG_CLOSE) && !question_shown(&view) && !flow.over &&
+                   flow.step == FLOW_REST && file.dirty && !file.sealed;
+        else
+            asks = asks && reply(win, way, IM_DIALOG_PRIMARY) && flow.over && file.sealed;
+        im_print(asks ? "answered\n" : "answer failed\n");
         return;
     }
     if (step == 21) { // the menus, one device at a time

@@ -803,6 +803,14 @@ class Transactions(unittest.TestCase):
             self.assertEqual(self.finish(p)[0][0], WRITTEN)
             self.assertEqual(self.call("open")[0][9], 2)
             self.path.unlink()
+            # Nobody has done anything yet, and that is what the file says when it can be written.
+            p = self.start("first", 2, fault)
+            self.assertEqual(self.read(p)[0], NEW)
+            self.assertEqual(self.read(p)[:4], [RETRY, 4, 1, 1])
+            self.assertFalse(self.path.exists())
+            self.assertEqual(self.finish(p)[0][0], WRITTEN)
+            self.fresh()
+            self.path.unlink()
 
     def test_folder_failure(self):
         self.path.parent.write_bytes(b"occupied")
@@ -919,23 +927,29 @@ class Transactions(unittest.TestCase):
     def elapsed(self):
         return int.from_bytes(self.path.read_bytes()[221:229], "little")
 
+    def fresh(self):
+        """The file of a new player: Easy as the grade says too, with nothing done, chosen or counted."""
+        data = self.path.read_bytes()
+        self.assertEqual(data[16:19], bytes(3))  # made here, Easy, not counted
+        self.assertEqual(data[39:45], bytes([0, 1, 1, 1, 1, 1]))
+        self.assertEqual(data[23:39], bytes(16))  # no day and no days in a row
+        self.assertEqual(data[61:231], bytes(170))  # no statistics, time, hint
+        clues, board = data[231:312], data[318:804]
+        self.assertEqual(data[312:316], bytes(4))  # no steps
+        self.assertEqual(board[::6], clues)
+        for i in range(81):  # no colour, note or excluded note
+            self.assertEqual(board[1 + 6 * i : 6 + 6 * i], bytes(5))
+        self.call("grade")
+        self.assertEqual(self.path.read_bytes(), data)
+        return clues
+
     def test_first_play(self):
         """A new player: an Easy puzzle of its own, with nothing done and nothing counted."""
         seen = []
         for _ in range(2):
             self.path.unlink(missing_ok=True)
             ui, windows, app = self.open_window(APP)
-            data = self.path.read_bytes()
-            self.assertEqual(data[16:19], bytes(3))  # made here, Easy, not counted
-            self.assertEqual(data[39:45], bytes([0, 1, 1, 1, 1, 1]))
-            self.assertEqual(data[23:39], bytes(16))  # no day and no days in a row
-            self.assertEqual(data[61:231], bytes(170))  # no statistics, time, hint
-            clues, board = data[231:312], data[318:804]
-            self.assertEqual(data[312:316], bytes(4))  # no steps
-            self.assertEqual(board[::6], clues)
-            for i in range(81):  # no colour, note or excluded note
-                self.assertEqual(board[1 + 6 * i : 6 + 6 * i], bytes(5))
-            seen.append(clues)
+            seen.append(self.fresh())
             self.close(ui, windows[0])
             self.assertEqual(app.wait(15), 0)
             time.sleep(0.05)
@@ -1015,22 +1029,29 @@ class Transactions(unittest.TestCase):
         original = self.path.read_bytes()
         guard = next(self.path.parent.glob("*.lock"), Path(str(self.path) + ".lock"))
         took = []
-        for last in (False, False, True):  # the computer may be busy with others once
+        while (
+            len(took) < 3
+        ):  # the computer may be busy with others: then all of it is done once more
+            self.path.write_bytes(original)
             release = self.hold(guard)
             began = time.monotonic()
             ui, windows, app = self.open_window(APP, painted=True)
             took.append(time.monotonic() - began)
-            if last:
-                time.sleep(max(0, began + 3 - time.monotonic()))
+            time.sleep(max(0, began + 3 - time.monotonic()))
             release()
             end = time.monotonic() + 10
-            while last and self.path.read_bytes() == original:
+            while self.path.read_bytes() == original:
                 self.assertLess(time.monotonic(), end, "the puzzle did not come")
                 self.key(ui, windows[0], ord("5"))
                 time.sleep(0.1)
             self.close(ui, windows[0])
             self.assertEqual(app.wait(15), 0)
-        self.assertLess(min(took), 0.6, took)
+            self.assertEqual(self.call("open")[0][8], 1)
+            if took[-1] < 0.6:
+                return
+        self.fail(
+            f"the first frame of a start that is held for three seconds took {took} seconds"
+        )
 
     def test_damaged_before_a_new_start(self):
         """Its copy is kept, and the puzzle that nothing was written of is still to be saved."""
@@ -1101,6 +1122,31 @@ class Transactions(unittest.TestCase):
         self.key(ui, windows[0], 13)
         self.assertEqual(app.wait(15), 1)
         self.assertEqual(self.path.read_bytes(), original)
+        # Each device answers in the real window. Whoever cancels goes on, and the last one ends the program.
+        for last in range(4):  # mouse, touch, pen and keyboard
+            with self.subTest(last=last):
+                ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
+                self.path.chmod(0o444)
+                ui.SendMessageTimeoutW(
+                    windows[0], 0x100, ord("0") + 14, 0, 2, 15000, None
+                )
+                self.assertEqual(
+                    self.line(app), b"running\n"
+                )  # with a note that is not saved
+                for turn in range(4 + last + 1):
+                    self.close(ui, windows[0])
+                    self.assertIsNone(app.poll())
+                    end = turn == 4 + last
+                    if end:
+                        self.path.chmod(
+                            0o666
+                        )  # there is room again, and that changes nothing
+                    ui.SendMessageTimeoutW(
+                        windows[0], 0x100, ord("G") + end, 0, 2, 15000, None
+                    )
+                    self.assertEqual(self.line(app), b"answered\n")
+                self.assertEqual(app.wait(15), 1)
+                self.assertEqual(self.path.read_bytes(), original)
         # A save that works again closes without a question.
         ui, windows, app = self.open_window(APP)
         self.path.chmod(0o444)
@@ -1281,10 +1327,8 @@ class Transactions(unittest.TestCase):
             self.assertTrue(painted and time.monotonic() < end)
             time.sleep(0.002)
         self.assertEqual(len(windows), 1)
-        if painted:
+        if painted:  # the frame that waits is drawn when this comes back; the moving bar asks for the next at once
             self.assertTrue(ui.UpdateWindow(w.HWND(windows[0])))
-            self.assertFalse(ui.GetUpdateRect(w.HWND(windows[0]), None, False))
-
         return ui, windows, app
 
     def test_live_paints(self):
