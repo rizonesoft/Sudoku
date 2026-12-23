@@ -1376,6 +1376,22 @@ What a person downloads, proved over time.
 
 **Corrected 2026-12-23:** Which file a running program holds is nothing that Windows tells another program. So `tools/drive.py` gives each program its own new folder as `LOCALAPPDATA` and `USERPROFILE`, waits until the kept file or its lock is in that folder, and sends no input before. A file that does not come there in time stops the program and fails the run. The wait for a kept puzzle in `src/main.c`, 300 ms today, becomes 150 ms.
 
+**Corrected 2026-12-23:** After the plan review of the replan. The order, with two commits. First everything that goes into the archive is finished and committed: version, icon, `CHANGELOG.md`, notices, tools and the text of `README.txt`. That commit is the source. Then `tools/package.py` makes the archive from it, `tools/soak.py`, `tools/measure.py` and `tests/clean_windows.py` run on the program that they take out of that archive, and each writes its numbers with the SHA-256 of the program that it ran. `tools/package.py --record` joins them to `docs/releases/<version>.md`, refuses numbers of any other program, and that page alone is the second commit. `--check` runs after it.
+
+**Corrected 2026-12-23:** After the plan review of the replan. Archive and checksum change together. Both are written into a new folder beside `build/release/`, read again, and that folder takes the place of the old one in one step, as `tools/pictures.py` does it for the pictures. A full disk, a file that another program holds and an end at each step leave the old pair or the new pair, never one of each, and the next run succeeds. A record that names another digest than the pair in `build/release/` fails `--check` by name.
+
+**Corrected 2026-12-23:** After the plan review of the replan. Whose puzzle a program uses is seen by its lock. A scenario has one new folder, and all its starts share it. Before each start nobody holds `puzzle.sdk.lock` in it, or the tool stops. After the start the lock can no longer be opened, and after the end it can again, so it is this process that uses this folder. Only then is input sent. After a restart the clues, the changed square and the numbers that are left are those from before the close. The person's own file has the same bytes and time at the end.
+
+**Corrected 2026-12-23:** After the plan review of the replan. The published source is built. `tools/package.py --check` fetches the source of both commits without credentials, from the two addresses in `SOURCE.txt`, compares the commit that each names, runs the one documented command on what it fetched, and compares the SHA-256 of that program with the one in the archive. A wrong commit of either and a source with a changed byte each fail.
+
+**Corrected 2026-12-23:** After the plan review of the replan. The wait of 150 ms for a kept puzzle belongs to §29, which measures the start before this section begins. Nothing in `src/` changes here.
+
+**Corrected 2026-12-23:** After the plan review of the replan. One contract for the controls, in place of the two-minute one above. `tools/soak.py --control` runs three minutes each, with one seed: `Sudoku.exe`, and copies of `planted.exe`, which `CMakeLists.txt` builds in §29 from `tests/planted.c` and which reads its fault from the name of its file. The base is the value after 45 seconds. Each run has at least 1,000 frames and 100 saves. `Sudoku.exe` passes, `planted-memory.exe` fails by private bytes alone, `planted-handle.exe` by kernel handles alone, and `planted-seldom.exe`, of which one frame in eight is 60 ms late, by its frame time alone.
+
+**Corrected 2026-12-23:** After the plan review of the replan. Frames that are late now and then. Beside the lowest tenth, the 95th percentile of the 200 repaints of each look is held to 50 ms, as §29 does it for inputs: up to three rounds, and a computer on which a ready thread waits longer than 10 ms at the median gives "not measured" and exit code 2, which is no pass.
+
+**Corrected 2026-12-23:** After the plan review of the replan. A finished archive is no download yet. The row "A release to download" in the README names §26 and §27, so it says "Not yet" until the operator has published it, and the README links to no file before that. `README.txt` tells how to compare the digest with the page of the repository that the operator's release names. It is made from the source commit and holds nothing that a later stamp changes.
+
 **Phase:** 3
 **Needs:** display-session
 **Surface:** no
@@ -1502,6 +1518,8 @@ Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests
 **Corrected 2026-12-23:** After the plan review. The leaking programs are made here and §26 uses them: `tests/leak.c` is the same program that loses 4 KB, one event handle, one drawing object or one window object with each frame, by the name that it is built with. The actions are the SDK's: 100, then 900 at a time, each a hover, a press and a key, with a rest before each look. Growth of 256 KB, four handles or a single object that goes on is a fault.
 
 **Corrected 2026-12-23:** After the plan review. `tests/part_tests.c` counts for a hover, a press, a digit, a menu that opens and a tick of the clock the pixels, the frames and the allocations, each from a page that has come to rest, and compares them with a number for each. One frame, one allocation or a tenth of the pixels more fails for each of them alone. Delays are planted in one kind of input at a time. The ten idle seconds begin once the stock of puzzles is full and no frame is asked for, with the clock hidden.
+
+**Corrected 2026-12-23:** From the plan review of §26. The wait for a kept puzzle in `src/main.c`, 300 ms since §22, becomes 150 ms here, because the start is measured here first: the window has painted and answers within 300 ms with the slowest kept puzzle too. The tests of §22 for a puzzle that is slow to read, and for a close while it is read, pass with it and leave the file as it was.
 
 **Phase:** 3
 **Needs:** display-session
