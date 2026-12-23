@@ -37,6 +37,9 @@ class Window(unittest.TestCase):
     def test_statistics_and_help(self):
         run_windows([BUILD / "reading-tests.exe"], check=True)
 
+    def test_settings(self):
+        run_windows([BUILD / "settings-tests.exe"], check=True)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
     def test_components(self):
         for name in (

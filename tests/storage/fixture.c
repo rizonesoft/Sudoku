@@ -1,4 +1,5 @@
 #include "store_file.h"
+#include "settings.h"
 #include "../capture_output.h"
 #include <impossible/thread.h>
 #include <impossible/file_test.h>
@@ -258,6 +259,92 @@ int im_main(void) {
             return 45;
         // Another program has no proof of it, and makes it once.
         return save_open(&opened, 1) == SAVE_RESTORED && opened.current.credited && makings == 1 ? 0 : 46;
+    }
+    if (im_equal(mode, "settings-are")) { // what a new process reads: a bit for each switch, and the theme
+        int value = 0;
+        for (int i = 0; i < SETTINGS; i++)
+            value |= (int)setting_get(&file.current, i) << (i ? i + 1 : 0);
+        return 1000 + value;
+    }
+    if (im_equal(mode, "settings")) { // `seed` counts the settings from one
+        static Save before;
+        for (unsigned turn = 0; turn < 2; turn++) {
+            int which = (int)((seed - 1 + turn) % SETTINGS);
+            before = file.current;
+            unsigned value = which ? !setting_get(&before, which) : 2;
+            setting_put(&file.current, which, value);
+            if (!turn)
+                im_file_test_fail_next(fault, 0);
+            report(save_publish(&file));
+            if (setting_get(&file.current, which) != value || file.dirty != !turn)
+                return 41;
+            setting_put(&before, which, value);
+            if (memcmp(&before, &file.current, sizeof before))
+                return 42; // nothing else changes with it
+            if (!turn && !resume())
+                return 43;
+        }
+        return 0;
+    }
+    // `seed` counts the settings from one. The program ends inside the save, or the file is another one by
+    // then.
+    if (im_equal(mode, "setting-crash") || im_equal(mode, "setting-over")) {
+        int which = (int)seed - 1;
+        im_file_tx_stage boundary = (im_file_tx_stage)fault;
+        if (im_equal(mode, "setting-crash"))
+            im_file_test_set_observer(interrupt_at, &boundary);
+        else {
+            report(SAVE_RESTORED);
+            if (!resume())
+                return 45;
+        }
+        unsigned value = which ? !setting_get(&file.current, which) : 2;
+        setting_put(&file.current, which, value);
+        SaveResult result = save_publish(&file);
+        if (setting_get(&file.current, which) != value)
+            return 46;
+        report(result);
+        return 0;
+    }
+    if (im_equal(mode, "timed")) { // two processes play one game without the timer on the page
+        Game *g = &file.current.game;
+        Save *s = &file.current;
+        if (seed == 1) {
+            setting_put(s, SET_TIMER, 0);
+            if (save_publish(&file) != SAVE_WRITTEN)
+                return 47;
+        }
+        if (s->prefs.timer)
+            return 48;
+        uint64_t from = seed == 1 ? 1000 : 900000, clock = from;
+        int left = 20;
+        Statistics had = s->stats[s->level];
+        g->last = clock;
+        g->started = seed == 2; // as the window goes on with a game that had begun
+        for (int i = 0; i < 81; i++)
+            if (!g->board.grid[i] && (seed == 2 || left-- > 0)) {
+                Move got = save_edit_at(&file, (unsigned)i, PLACE, g->answer[i], clock, (Date){0});
+                if ((got != CHANGED && got != FINISHED) || file.dirty)
+                    return 49;
+                if (!g->board.solved)
+                    clock += 1000;
+            }
+        game_tick(g, clock);
+        if (seed == 1 && save_publish(&file) != SAVE_WRITTEN)
+            return 50;
+        if (seed == 2) {
+            const Statistics *won = &s->stats[s->level];
+            if (!g->board.solved || won->solved != had.solved + 1 ||
+                won->total_ms != had.total_ms + g->elapsed ||
+                won->best_ms != (had.solved && had.best_ms < g->elapsed ? had.best_ms : g->elapsed))
+                return 51;
+            setting_put(s, SET_TIMER, 1); // shown again it is the time of the whole game
+            if (save_publish(&file) != SAVE_WRITTEN)
+                return 52;
+        }
+        observed = (im_file_tx_stage)(g->elapsed / 1000);
+        report(SAVE_WRITTEN);
+        return 0;
     }
     if (im_equal(mode, "cleared")) { // what a new process reads
         static const Statistics none[LEVELS];

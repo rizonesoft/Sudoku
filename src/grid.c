@@ -67,7 +67,7 @@ static Square describe(const View *v, int i) {
                 .ink = fixed ? PRIMARY : CYAN,
                 .hint = v->hint_cell == i,
                 .hover = v->hovered_cell == i && v->hint_cell != i};
-    c.bold = c.notes & ((1u << cur) | (1u << v->lock));
+    c.bold = c.notes & ((v->same ? 1u << cur : 0) | (1u << v->lock));
     if (v->peers && peer(i, sel))
         c.fill = PEER;
     if (v->same && digit && digit == cur)

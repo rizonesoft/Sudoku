@@ -207,6 +207,15 @@ bool flow_command(Flow *f, Command c) {
         return statistics(f);
     case PICK_HELP:
         return help(f);
+    case PICK_SETTINGS:
+        settings_open(v, s);
+        return show(f, FLOW_SETTINGS, (Ask){.title = "Settings", .settings = true, .no = "Close"});
+    case SETTING:
+        setting_put(&f->file->current, v->setting, v->setting_to);
+        settings_apply(v, s);
+        v->cards.theme = s->prefs.theme;
+        save_publish(f->file); // what cannot be saved now stays pending, as a move does
+        return true;
     case START_AGAIN:
         return show(f, FLOW_AGAIN,
                     (Ask){.title = "Start this puzzle again?",

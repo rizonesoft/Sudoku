@@ -25,6 +25,7 @@ static const enum im_brush_id resources[] = {
 
 const uint32_t menu_shadow = 0x4d000000, dialog_shadow = 0x55000000;
 uint32_t opaque(uint32_t argb) { return argb | 0xff000000; }
+uint32_t quieter(uint32_t argb) { return (argb & 0x00ffffff) | ((argb >> 24) * 4 / 5) << 24; }
 
 static enum im_color_slot contrast(Role role) {
     switch (role) {

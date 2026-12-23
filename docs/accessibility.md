@@ -1,6 +1,10 @@
 # Accessibility
 <!-- D01 T01 §14, §15 -->
 
+<!-- review -->
+In review: Settings. The program on `main` does it, and its last checks still run.
+<!-- /review -->
+
 You can play with the keyboard alone, by mouse, by touch or by pen. Screen readers are not supported yet.
 
 ## What works?
@@ -16,9 +20,9 @@ Tab reaches every button in order, and a ring shows where you are. [How to play]
 Nothing is told by colour alone. A digit of yours that stands twice is underlined, and each colour of a square has its own sign in the corner.
 
 ### Light and dark
-<!-- D01 T01 §11 -->
+<!-- D01 T01 §11, §21 -->
 
-Sudoku follows the light or dark theme of Windows.
+Sudoku follows the light or dark theme of Windows. App theme in Settings keeps it light or dark instead.
 
 ### Larger words in menus and questions
 <!-- D01 T01 §17 -->

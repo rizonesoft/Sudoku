@@ -586,6 +586,11 @@ static bool notes_after(const Position *a, const Position *b, int cell, int digi
 }
 
 static SaveFile restored;
+static bool save_same(int i) {
+    memset(&restored, 0, sizeof restored);
+    return save_open(&restored, 0) == SAVE_RESTORED && !file.dirty &&
+           setting_get(&restored.current, i) == setting_get(&file.current, i);
+}
 static bool on_disk(void) {
     memset(&restored, 0, sizeof restored);
     return save_open(&restored, 0) == SAVE_RESTORED && !file.dirty &&
@@ -1076,6 +1081,87 @@ static im_clipboard_error copied(char *text, size_t *length) {
     *length = 81;
     return IM_CLIPBOARD_OK;
 }
+static uint32_t edge(im_window *win, im_canvas *canvas) {
+    native_paint(win, canvas);
+    uint32_t sum = 0; // of what is seen of the page to both sides of the dialog
+    int side = scaled(43, view.scale), wide = canvas->width;
+    for (int y = scaled(TITLE_HEIGHT, view.scale); y < canvas->height; y++)
+        for (int x = 0; x < wide; x++)
+            if (x < side || x >= wide - side)
+                sum = sum * 31 + canvas->pixels[y * canvas->width + x];
+    return sum;
+}
+static bool control(im_window *win, int way, int i) {
+    im_rect r = view.cards.control[i];
+    im_fixed x = view.question.dialog.layout.content.left;
+    im_fixed y =
+        view.question.dialog.layout.content.top + TITLE_HEIGHT * IM_ONE - view.question.dialog.offset;
+    return press(win, (im_pointer_kind)way, (im_rect){r.left + x, r.top + y, r.right + x, r.bottom + y},
+                 view.scale);
+}
+/* Settings from More: each one both ways, seen at once behind the dialog and in the file before it is closed.
+ */
+static bool settings(im_window *win, im_canvas *canvas, int way) {
+    static Game before;
+    Game *g = view.game;
+    const Save *s = &file.current;
+    bool entering = view.entering, running = g->started;
+    if (!pick(win, way, MORE, PICK_SETTINGS, 0, false) || flow.step != FLOW_SETTINGS || g->started)
+        return false;
+    before = *g;
+    for (int i = SET_CLASHES; i < SETTINGS; i++) {
+        native_paint(win, canvas);
+        if (way == 3)
+            for (int k = 0; view.question.dialog.focus != IM_DIALOG_CONTENT || view.cards.at != i; k++)
+                if (k == 9 || !type(win, 9))
+                    return false;
+        for (int turn = 0; turn < 2; turn++) {
+            unsigned was = setting_get(s, i);
+            uint32_t seen = edge(win, canvas);
+            if (!(way == 3 ? type(win, 32) : control(win, way, i)) || setting_get(s, i) == was ||
+                !question_shown(&view) || !save_same(i))
+                return false;
+            bool shows = i == SET_PEERS || (i == SET_LEFT && !entering); // the rest lies under the dialog
+            if (shows && edge(win, canvas) == seen)
+                return false;
+            if (i == SET_CHECK && !entering)
+                before.auto_check = !was;
+        }
+    }
+    static const im_window_theme_mode frame[] = {IM_WINDOW_THEME_AUTO, IM_WINDOW_THEME_LIGHT,
+                                                 IM_WINDOW_THEME_DARK};
+    if (way == 3 && !type(win, 9)) // to Close, from which the round begins again
+        return false;
+    for (int next = 1; next <= 3; next++) {
+        native_paint(win, canvas);
+        if (way == 3 && next == 1 && !type(win, 9))
+            return false;
+        if (!(way == 3 ? type(win, 40) : control(win, way, SET_THEME)) || !menu_shown(&view))
+            return false;
+        native_paint(win, canvas);
+        const Menus *m = &view.menus;
+        if (way == 3) {
+            while (m->menu.focus != (size_t)(next % 3))
+                if (!type(win, 40))
+                    return false;
+            if (!type(win, 13))
+                return false;
+        } else {
+            im_rect r = m->rows[next % 3].label;
+            im_fixed x = m->box.left, y = m->box.top;
+            if (!press(win, (im_pointer_kind)way, (im_rect){r.left + x, r.top + y, r.right + x, r.bottom + y},
+                       view.scale))
+                return false;
+        }
+        if (s->prefs.theme != next % 3 || win->theme_mode != frame[next % 3] || menu_shown(&view) ||
+            !question_shown(&view) || !save_same(SET_THEME))
+            return false;
+    }
+    native_paint(win, canvas);
+    before.last = g->last; // each look at the clock moves it
+    return !memcmp(&before, g, sizeof before) && reply(win, way, IM_DIALOG_CLOSE) && !question_shown(&view) &&
+           view.entering == entering && g->started == running && !failed;
+}
 /* Type a puzzle of one's own over the one that waits, go back to that, and then start it. */
 static bool own_puzzles(im_window *win, im_canvas *canvas, int way) {
     Game *saved = view.game;
@@ -1092,7 +1178,7 @@ static bool own_puzzles(im_window *win, im_canvas *canvas, int way) {
         Game *g = view.game;
         if (!view.entering || g == saved || !told(win, canvas, way, start ? PICK_HELP : PICK_STATISTICS))
             return false;
-        if (view.height != 752)
+        if (view.height != 752 || (start && !settings(win, canvas, way)))
             return false;
         for (int digit = 1; digit < 10; digit++) {
             if (!choose(win, way, digit * 7) ||
@@ -1392,19 +1478,15 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
     view.notes = false;
     if (!cleared(win, canvas, way) || !promised(win, canvas, way))
         return false;
-    static const Command others[] = {PICK_OWN, PICK_SETTINGS};
-    for (int i = 0; i < 2; i++) {
-        if (!pick(win, way, i ? MORE : DIFFICULTY, others[i], 0, false) || view.feedback != others[i])
-            return false;
-        native_paint(win, canvas);
-        if (!i && (!question_shown(&view) || !reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) ||
-                   view.entering))
-            return false;
-    }
+    if (!settings(win, canvas, way) || !pick(win, way, DIFFICULTY, PICK_OWN, 0, false))
+        return false;
+    native_paint(win, canvas);
+    if (!question_shown(&view) || !reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || view.entering)
+        return false;
     if (!bring_back() || game_init(g, clues) != SOLVE_UNIQUE)
         return false;
     layout(&view);
-    if (g->cursor || menu_shown(&view) || view.focus != (way < 3 ? MORE : NONE) ||
+    if (g->cursor || menu_shown(&view) || view.focus != (way < 3 ? DIFFICULTY : NONE) ||
         view.keyboard != (way == 3))
         return false;
     int a = 0;

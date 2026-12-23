@@ -147,7 +147,9 @@ The grid is empty, all squares take clues, tools are off and the clock stands at
 - Statistics: best and average of each level, then solved, solved without a hint and days in a row. Times are cut to whole seconds, as on the clock. "Not yet" stands where there is nothing. Filling in all notes is not a hint.
 - Reset… asks "Reset statistics?" with "This clears all times and counts, also the days in a row.", Reset and Cancel. Enter is Cancel, and a second click on the place of Reset… right after the first does nothing. A save that fails keeps every number and says "This could not be saved. Try again.".
 - Statistics and How to play stop the clock while they are open and change nothing behind them. A dialog that is higher than the window keeps its title and buttons, and its text scrolls between them with a thin bar at the right. A value that has too little room stands under its name.
-- Settings: theme, Mark clashes, Check as I go, Highlight the same digit, Highlight row, column and box, Count digits left, Show the timer. Each acts at once.
+- Settings: theme, Mark clashes, Check as I go, Highlight the same digit, Highlight row, column and box, Count digits left, Show the timer. Each acts at once, on the page behind the dialog too, and is kept at once. None is a move: undo, the clock and the statistics do not know of it. What cannot be saved now is saved with the next change or at the end.
+- The button of the theme opens a menu with Use system setting, Light and Dark, the kept one marked. In a Windows contrast theme the choice waits until that theme ends. Tab goes through the seven, Space turns a switch and does the same as Enter and Down on the button. A finger has 40 px of height for each. A card with too little room has its switch under its words, and the cards scroll as the text of Statistics does.
+- Highlight the same digit includes its notes; the notes of a locked digit stay strong. Check as I go speaks of the next wrong digit, not of those that stand.
 
 ## Keyboard, touch and screen reader
 

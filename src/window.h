@@ -2,6 +2,7 @@
 #include "hint.h"
 #include "grid.h"
 #include "menus.h"
+#include "settings.h"
 #include <button.h>
 #include <controls/title_bar.h>
 #include <controls/tooltip.h>
@@ -44,7 +45,9 @@ typedef enum {
     QUESTION_YES,
     QUESTION_CLOSED,
     RESUME,
-    OWN_PASTE
+    OWN_PASTE,
+    THEME_BUTTON,
+    SETTING /* turn `setting` of the view to `setting_to` */
 } Command;
 typedef struct {
     const char *name;
@@ -112,6 +115,9 @@ typedef struct View {
     Menus menus;
     Calendar calendar;
     Question question;
+    Cards cards;
+    int setting;
+    unsigned setting_to;
     int picked_level;
     Date day, picked_day; /* the day of the puzzle shown, if it is one of the day */
 } View;
@@ -209,3 +215,21 @@ bool question_shown(const View *v);
 bool question_event(View *v, const im_event *e, Command *out);
 int question_elements(const View *v, Element *out);
 bool question_draw(View *v, im_surface *s, const Style *style);
+/* Lay out or, with a surface, draw wrapped text that can begin with `strong` bytes of Bold. The box is in
+   device pixels, and so is the height that is returned, or -1. */
+im_fixed dialog_text(const View *v, im_surface *s, const char *text, size_t strong, Face face,
+                     const TextStyle *style, im_rect b, uint32_t ink);
+
+/* What the program keeps goes to the page, at the start and after each change. */
+void settings_apply(View *v, const Save *save);
+extern const char *const theme_names[];
+/* The cards of the open dialog: place them, name their parts, draw them and give them each event first. */
+void settings_open(View *v, const Save *save);
+im_fixed settings_place(View *v, im_fixed width);
+im_rect settings_button(const View *v);
+int settings_elements(const View *v, Element *out);
+bool settings_draw(View *v, im_surface *s, const Style *style);
+uint32_t settings_frame(const View *v);
+int settings_look(const View *v); /* another number when a pointer has changed how they look */
+bool settings_event(View *v, const im_input_event *in, Command *out);
+void settings_cancel(View *v);

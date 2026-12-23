@@ -340,6 +340,127 @@ class Transactions(unittest.TestCase):
         opened = self.call("open")[0]
         self.assertEqual((opened[0], opened[6:10]), (RESTORED, [3, 0, 0, 3]))
 
+    def settings(self):
+        p = self.start("settings-are")
+        self.read(p)
+        p.stdin.close()
+        return p.wait(timeout=15) - 1000
+
+    def test_settings(self):
+        """Each of the seven is read by a new process, also when the first save of two fails."""
+        self.finish(self.start("play"))
+        original, bits = self.path.read_bytes(), lambda i: 1 << (i + 1) if i else 2
+        first = self.settings()
+        self.assertEqual(first, 0b11110100)  # as a new file has them: only Check as I go is off
+        for which in range(7):
+            for fault in (3, 5, 9):  # flush, replace, a full disk
+                self.path.write_bytes(original)
+                p = self.start("settings", which + 1, fault)
+                self.read(p)
+                self.assertEqual(self.read(p)[0], RETRY, (which, fault))
+                self.assertEqual(self.path.read_bytes(), original)
+                self.assertEqual(self.finish(p)[0][0], WRITTEN)
+                self.assertEqual(self.settings(), first ^ bits(which) ^ bits((which + 1) % 7))
+
+    def test_setting_over(self):
+        """A setting that is saved while the program ends, or into a file that is another one by then."""
+        self.finish(self.start("play"))
+        original, bits = self.path.read_bytes(), lambda i: 1 << (i + 1) if i else 2
+        first = self.settings()
+        for which in range(7):
+            for stage in (1, 2, 3, 4):
+                self.path.write_bytes(original)
+                p = self.start("setting-crash", which + 1, stage)
+                self.read(p)
+                self.assertEqual(self.read(p)[17], stage)
+                self.stop(p)
+                self.assertEqual(self.path.read_bytes() == original, stage < 4)
+                self.assertEqual(
+                    self.settings(), first ^ (bits(which) if stage == 4 else 0)
+                )
+            newer, damaged = bytearray(original), bytearray(original)
+            newer[4] = 2
+            damaged[40] ^= 1
+            for other, result in (
+                (bytes(newer), FUTURE),
+                (bytes(damaged), QUARANTINED),
+                (original[:100], QUARANTINED),
+                (None, WRITTEN),
+            ):
+                self.path.write_bytes(original)
+                p = self.start("setting-over", which + 1)
+                self.read(p), self.read(p)
+                backups = set(self.path.parent.glob("*.damaged*"))
+                if other is None:
+                    self.path.unlink()
+                else:
+                    self.path.write_bytes(other)
+                self.assertEqual(self.finish(p)[0][0], result, which)
+                if result == FUTURE:  # what a newer Sudoku wrote stays as it is
+                    self.assertEqual(self.path.read_bytes(), other)
+                    continue
+                self.assertEqual(self.settings(), first ^ bits(which))
+                new = set(self.path.parent.glob("*.damaged*")) - backups
+                self.assertEqual(
+                    [f.read_bytes() for f in new], [other] if result == QUARANTINED else []
+                )
+
+    def test_frame_theme(self):
+        """What Windows draws of the window has the theme that is chosen in Settings, at once and after a restart."""
+        import winreg
+        from ctypes import wintypes as w
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as key:
+            try:
+                windows_dark = not winreg.QueryValueEx(key, "AppsUseLightTheme")[0]
+            except FileNotFoundError:
+                windows_dark = False
+        dwm = ctypes.WinDLL("dwmapi")
+
+        def dark(window):
+            value = w.BOOL()
+            got = dwm.DwmGetWindowAttribute(w.HWND(window), 20, ctypes.byref(value), 4)
+            self.assertEqual(got, 0)
+            return bool(value.value)
+
+        def send(window, *keys):
+            for key in keys:
+                first = 0x104 if key == 0x12 else 0x100
+                for message in (first, first + 1):
+                    self.assertTrue(
+                        ui.SendMessageTimeoutW(window, message, key, 0, 2, 15000, None)
+                    )
+
+        shown = [windows_dark, False, True]  # system, light, dark
+        self.finish(self.start("play"))
+        theme = 0
+        for chosen in (2, 1, 0, 1, 2):
+            ui, windows, app = self.open_window(APP)
+            self.assertEqual(dark(windows[0]), shown[theme])
+            # Alt, the More menu, its last entry, and in Settings the button of the theme.
+            send(windows[0], 0x12, 0x27, 0x28, 0x23, 0x0D, 0x09, 0x28)
+            send(windows[0], 0x24, *[0x28] * chosen, 0x0D)
+            self.assertEqual(dark(windows[0]), shown[chosen], (theme, chosen))
+            self.assertEqual(self.settings() & 3, chosen)
+            theme = chosen
+            send(windows[0], 0x1B)
+            self.assertTrue(
+                ui.SendMessageTimeoutW(windows[0], 0x10, 0, 0, 2, 15000, None)
+            )
+            self.assertEqual(app.wait(timeout=15), 0)
+
+    def test_hidden_time(self):
+        """The time that nobody sees goes on over a restart, and it is what the statistics get."""
+        self.finish(self.start("save"))
+        half = self.finish(self.start("timed", 1))
+        self.assertEqual(half[-1][17], 20)
+        clues = self.finish(self.start("timed", 2))
+        self.assertGreater(clues[-1][17], half[-1][17])
+        self.assertEqual(self.settings() >> 7 & 1, 1)  # and it is shown again
+
     def test_reset(self):
         self.finish(self.start("play"))
         original = self.path.read_bytes()

@@ -27,8 +27,8 @@ static im_dialog_response answer(im_content_dialog *d, im_dialog_event event, im
 }
 
 /* Lay out or, with a surface, draw wrapped text. The height is in device pixels, or -1. */
-static im_fixed paragraph(const View *v, im_surface *s, const char *text, size_t strong, Face face,
-                          const TextStyle *style, im_rect b, uint32_t ink) {
+im_fixed dialog_text(const View *v, im_surface *s, const char *text, size_t strong, Face face,
+                     const TextStyle *style, im_rect b, uint32_t ink) {
     size_t n = im_length(text);
     im_para_run runs[2] = {{.byte_end = (uint32_t)n,
                             .font = &v->fonts.face[face],
@@ -57,7 +57,7 @@ static im_fixed paragraph(const View *v, im_surface *s, const char *text, size_t
 }
 im_fixed text_lines(const View *v, im_surface *s, const char *text, const TextStyle *style, im_rect b,
                     uint32_t ink) {
-    return paragraph(v, s, text, 0, style->face, style, b, ink);
+    return dialog_text(v, s, text, 0, style->face, style, b, ink);
 }
 
 static im_fixed line_width(const View *v, const char *text, Face face) {
@@ -113,7 +113,7 @@ static im_fixed read_place(View *v, Reading *r, im_fixed width) {
         char text[128];
         size_t strong = join(text, l);
         im_rect room = {0, 0, scaled(name_width(v, r, i, width, &below), v->scale), 0};
-        im_fixed h = paragraph(v, NULL, text, strong, REGULAR, &body, room, 0);
+        im_fixed h = dialog_text(v, NULL, text, strong, REGULAR, &body, room, 0);
         if (h < 0)
             return -1;
         l->top = y += DIP(l->above);
@@ -180,16 +180,12 @@ static bool value_draw(const View *v, im_surface *s, const Style *style, const c
     Element e = {.name = text, .box = b, .size = body.size, .face = SEMIBOLD, .ink = PRIMARY};
     return element_text(v, s, &e, grown(v, body.size), style->colour[PRIMARY]);
 }
-static bool read_draw(View *v, im_surface *s, const Style *style) {
+static bool lines_draw(View *v, im_surface *s, const Style *style) {
     const Question *q = &v->question;
     const Reading *r = q->ask.reading;
     const im_dialog_layout *l = &q->dialog.layout;
     im_fixed top = DIP(TITLE_HEIGHT) + l->content.top - q->dialog.offset, x = l->content.left;
-    im_fixed width = l->content.right - x, high = l->commands.top - l->content.top;
-    im_rect view = {l->bounds.left, DIP(TITLE_HEIGHT) + l->content.top, l->bounds.right,
-                    DIP(TITLE_HEIGHT) + l->commands.top};
-    if (!im_layer_push_clip_rect(s->layers, device_box(view, s->scale)))
-        return false;
+    im_fixed width = l->content.right - x;
     bool ok = true;
     for (int i = 0; i < r->count && ok; i++) {
         const ReadLine *n = &r->lines[i];
@@ -198,7 +194,7 @@ static bool read_draw(View *v, im_surface *s, const Style *style) {
         size_t strong = join(text, n);
         im_fixed room = name_width(v, r, i, width, &below), y = top + n->top;
         im_rect b = device_box((im_rect){x, y, x + room, y + n->height}, s->scale);
-        ok = paragraph(v, s, text, strong, REGULAR, &body, b, style->colour[PRIMARY]) >= 0;
+        ok = dialog_text(v, s, text, strong, REGULAR, &body, b, style->colour[PRIMARY]) >= 0;
         if (n->rule) {
             im_rect rule = device_box((im_rect){x, y - DIP(15), x + width, y - DIP(14)}, s->scale);
             im_fill_argb(s, rule, (im_radii){0}, style->colour[DIVIDER]);
@@ -213,17 +209,30 @@ static bool read_draw(View *v, im_surface *s, const Style *style) {
             ok = value_draw(v, s, style, second + im_length(" · "), NULL,
                             (im_rect){x, y + grown(v, body.line_height), x + width, 0});
     }
+    return ok;
+}
+/* What is under the title, scrolled between it and the buttons. */
+static bool content_draw(View *v, im_surface *s, const Style *style) {
+    const Question *q = &v->question;
+    const im_dialog_layout *l = &q->dialog.layout;
+    im_fixed x = l->content.right, high = l->commands.top - l->content.top;
+    im_rect view = {l->bounds.left, DIP(TITLE_HEIGHT) + l->content.top, l->bounds.right,
+                    DIP(TITLE_HEIGHT) + l->commands.top};
+    if (!im_layer_push_clip_rect(s->layers, device_box(view, s->scale)))
+        return false;
+    bool ok = q->ask.reading ? lines_draw(v, s, style) : settings_draw(v, s, style);
     im_layer_pop_clip(s->layers);
     if (l->limit > DIP(PAD)) { // more than the empty space at the end is hidden: how far it is scrolled
         im_fixed thumb = (im_fixed)((int64_t)high * high / (high + l->limit));
         im_fixed at = view.top + (im_fixed)((int64_t)(high - thumb) * q->dialog.offset / l->limit);
-        im_rect bar =
-            device_box((im_rect){x + width + DIP(12), at, x + width + DIP(15), at + thumb}, s->scale);
+        im_rect bar = device_box((im_rect){x + DIP(12), at, x + DIP(15), at + thumb}, s->scale);
         im_fixed round = 3 * s->scale / 2;
         im_fill_argb(s, bar, (im_radii){round, round, round, round}, style->colour[SECONDARY]);
     }
     return ok;
 }
+/* What is told under the title in lines of its own, which scroll while the title stays. */
+static bool lines(const Question *q) { return q->ask.reading || q->ask.settings; }
 static bool place(View *v) {
     Question *q = &v->question;
     im_dialog_layout *l = &q->dialog.layout;
@@ -240,7 +249,9 @@ static bool place(View *v) {
         heights[i] = (im_fixed)((int64_t)h * IM_ONE / v->scale);
     }
     // Of what is read only the lines scroll, and of a question all that is said, over the buttons that stay.
-    im_fixed told = q->ask.reading ? read_place(v, q->ask.reading, width - DIP(2 * PAD)) : 0;
+    im_fixed told = q->ask.reading    ? read_place(v, q->ask.reading, width - DIP(2 * PAD))
+                    : q->ask.settings ? settings_place(v, width - DIP(2 * PAD))
+                                      : 0;
     if (told < 0)
         return false;
     im_fixed button = grown(v, body.line_height) + DIP(12);
@@ -273,7 +284,7 @@ static bool place(View *v) {
     }
     l->title = q->texts[0];
     // The SDK scrolls where the wheel and a finger are in it.
-    l->content = q->ask.reading ? (im_rect){l->title.left, at, l->title.right, y + top - DIP(PAD)}
+    l->content = lines(q) ? (im_rect){l->title.left, at, l->title.right, y + top - DIP(PAD)}
                                 : (im_rect){x, y, x + width, y + top};
     l->limit = over;
     if (q->dialog.offset > over)
@@ -289,7 +300,7 @@ static bool place(View *v) {
 }
 
 /* No button of these stands out, and the focus begins on the one that changes nothing. */
-static bool plain(const Question *q) { return q->ask.careful || q->ask.reading; }
+static bool plain(const Question *q) { return q->ask.careful || q->ask.reading || q->ask.settings; }
 
 bool question_show(View *v, const Ask *ask) {
     Question *q = &v->question;
@@ -311,6 +322,7 @@ bool question_show(View *v, const Ask *ask) {
                                  .accessible_name = q->ask.title,
                                  .buttons = {{.label = q->ask.yes}, {0}, {.label = q->ask.no}},
                                  .reduced_motion = true,
+                                 .content_focusable = q->ask.settings,
                                  // Nothing is lost by a key that was meant for something else. What was
                                  // agreed to and failed may be tried again at once.
                                  .default_button = q->ask.yes && q->ask.warning && !plain(q)
@@ -320,6 +332,7 @@ bool question_show(View *v, const Ask *ask) {
                                  .ctx = q};
     if (im_content_dialog_show(&q->dialog, &q->window, &options) != IM_DIALOG_OK)
         return false;
+    q->dialog.focus = q->dialog.focus == IM_DIALOG_CONTENT ? IM_DIALOG_CLOSE : q->dialog.focus;
     q->open = true;
     return true;
 }
@@ -329,7 +342,10 @@ void question_warn(View *v, const char *warning) {
 }
 /* The bar has to move, and with reduced motion the program still looks for what is made. */
 uint32_t question_frame(const View *v) {
-    return !v->question.open || !v->question.ask.moving ? 0 : v->reduced ? 100 : 16;
+    const Question *q = &v->question;
+    if (!q->open)
+        return 0;
+    return q->ask.settings ? settings_frame(v) : !q->ask.moving ? 0 : v->reduced ? 100 : 16;
 }
 /* The focus was never taken from where it was. Its ring is there for the keyboard only. */
 static void closed(View *v) {
@@ -355,6 +371,10 @@ bool question_event(View *v, const im_event *e, Command *out) {
     *out = NONE;
     if (!q->open)
         return false;
+    if (q->ask.settings &&
+        (e->kind == IM_DPI_CHANGED || e->kind == IM_WINDOW_MINIMIZED_CHANGED ||
+         e->kind == IM_SESSION_LOCK_CHANGED || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active)))
+        settings_cancel(v);
     im_input_event in;
     if (!im_win_event_to_menu_input(e, &in))
         return e->kind == IM_POINTER_DOWN || e->kind == IM_POINTER_UP;
@@ -370,11 +390,12 @@ bool question_event(View *v, const im_event *e, Command *out) {
         q->keyboard = false;
     }
     in.dev_y -= scaled(DIP(TITLE_HEIGHT), v->scale);
-    if (in.kind == IM_INPUT_KEY_DOWN && in.key >= 0x23 && in.key <= 0x28)
+    bool taken = q->ask.settings && settings_event(v, &in, out);
+    if (!taken && in.kind == IM_INPUT_KEY_DOWN && in.key >= 0x23 && in.key <= 0x28)
         scroll(q, in.key);
     // A key that is held since before the question, or since a start that failed, answers nothing.
     if (!(in.kind == IM_INPUT_KEY_DOWN && (in.key == 13 || in.key == 32) && e->key_repeat))
-        im_content_dialog_input(&q->dialog, &in, false);
+        im_content_dialog_input(&q->dialog, &in, taken);
     if (in.kind == IM_INPUT_POINTER_DOWN && q->ask.careful && q->dialog.pressed == IM_DIALOG_PRIMARY &&
         v->now_ms - q->since < DOUBLE_MS)
         q->dialog.captured = false; // the second click of what opened it
@@ -404,7 +425,7 @@ int question_elements(const View *v, Element *out) {
     int n = 0;
     im_rect texts[3];
     for (int i = 0; i < 3; i++) {
-        im_fixed gone = q->ask.reading ? 0 : q->dialog.offset;
+        im_fixed gone = lines(q) ? 0 : q->dialog.offset;
         texts[i] = q->texts[i];
         texts[i].top -= gone;
         texts[i].bottom -= gone;
@@ -451,6 +472,8 @@ int question_elements(const View *v, Element *out) {
     }
     if (q->ask.reading)
         n += read_elements(v, out + n);
+    if (q->ask.settings)
+        n += settings_elements(v, out + n);
     if (q->ask.yes)
         out[n++] = (Element){.name = q->ask.yes,
                              .box = AT(l->buttons[IM_DIALOG_PRIMARY]),
@@ -512,10 +535,10 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
     im_layer_pop_clip(s->layers);
     if (!drawn)
         return false;
-    if (q->ask.reading && !read_draw(v, s, style))
+    if (lines(q) && !content_draw(v, s, style))
         return false;
     const im_dialog_layout *l = &q->dialog.layout;
-    if (l->limit && !q->ask.reading) { // how far the words are scrolled
+    if (l->limit && !lines(q)) { // how far the words are scrolled
         im_fixed high = l->content.bottom - l->content.top - DIP(16);
         im_fixed thumb = (im_fixed)((int64_t)high * high / (high + l->limit));
         im_fixed at =
@@ -529,7 +552,7 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
         const Element *e = &parts[i];
         im_rect b = device_box(e->box, s->scale);
         if (e->wrapped)
-            continue; // read_draw has them
+            continue; // content_draw has them
         im_dialog_button which = e->button == SAY_NEXT ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE;
         const im_content_dialog *d = &q->dialog;
         bool held = (d->captured && d->pressed == which && d->hover == which) ||

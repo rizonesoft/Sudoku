@@ -54,6 +54,7 @@ typedef struct {
     const char *title, *text, *warning, *yes;
     const char *no;   /* "Cancel" when it is left out */
     Reading *reading; /* told under the title, and it scrolls when it is long */
+    bool settings;    /* the seven cards in its place */
     bool moving;
     bool careful; /* nothing brings back what `yes` takes away: Enter means no */
 } Ask;
@@ -66,7 +67,7 @@ typedef struct Question {
     bool open, answered, arranged, keyboard;
     bool touched; /* a press began on it */
 } Question;
-enum { QUESTION_NODES = 32 };
+enum { QUESTION_NODES = 40 };
 Date civil(uint32_t ordinal_day);
 Date calendar_day(const Calendar *c, int square);
 void calendar_name(Date d, char out[32]);

@@ -87,6 +87,17 @@ static void more_entries(View *v) {
     entry(m, "Settings", NULL, IM_ICON_SETTINGS, PICK_SETTINGS, false);
 }
 
+static void theme_entries(View *v) {
+    Menus *m = &v->menus;
+    for (int i = 0; i < 3; i++) {
+        bool on = v->cards.theme == (unsigned)i;
+        m->levels[i] = i;
+        entry(m, theme_names[i], NULL, on ? IM_ICON_CHECKMARK : IM_ICON_NONE, SETTING, false);
+        m->items[i].kind = IM_MENU_RADIO;
+        m->items[i].checked = on;
+    }
+}
+
 static bool act(im_menu *menu, im_menu_action action, size_t index, void *ctx) {
     (void)menu;
     Menus *m = ctx;
@@ -157,7 +168,9 @@ static bool place(View *v, bool touch) {
     for (int i = 0; i < v->count; i++)
         if (v->nodes[i].button == (Command)m->owner)
             at = v->nodes[i].box;
-    im_fixed left = m->owner == MORE ? at.right - w : at.left, top = at.bottom + DIP(4);
+    if (m->owner == THEME_BUTTON)
+        at = settings_button(v);
+    im_fixed left = m->owner == DIFFICULTY ? at.left : at.right - w, top = at.bottom + DIP(4);
     if (left > v->client_width - w - DIP(EDGE))
         left = v->client_width - w - DIP(EDGE);
     if (left < DIP(EDGE))
@@ -191,7 +204,7 @@ bool menu_open(View *v, Command owner, bool touch, bool keyboard) {
     menu_close(v);
     cancel_press(v);
     m->menu.count = 0;
-    owner == MORE ? more_entries(v) : level_entries(v);
+    owner == MORE ? more_entries(v) : owner == THEME_BUTTON ? theme_entries(v) : level_entries(v);
     size_t count = m->menu.count;
     im_menu_options options = {.alloc = v->allocator,
                                .font = &v->fonts.face[REGULAR],
@@ -211,9 +224,10 @@ bool menu_open(View *v, Command owner, bool touch, bool keyboard) {
     m->dismissed = false;
     m->menu.keyboard = keyboard;
     v->keyboard = keyboard;
-    if (!m->bar) // Alt has kept what had the focus before it
-        m->back = owner;
-    v->focus = owner;
+    if (!m->bar) // Alt has kept what had the focus before it, and a dialog leaves it alone
+        m->back = owner == THEME_BUTTON ? v->focus : owner;
+    if (owner != THEME_BUTTON)
+        v->focus = owner;
     v->hover = NONE;
     v->hovered_cell = -1;
     return true;
@@ -244,7 +258,11 @@ static Command choose(View *v, bool date) {
     }
     if (date)
         return calendar_open(v) ? NONE : MENU_FAILED;
-    v->picked_level = m->levels[i];
+    if (c == SETTING) {
+        v->setting = SET_THEME;
+        v->setting_to = (unsigned)m->levels[i];
+    } else
+        v->picked_level = m->levels[i];
     menu_leave(v, m->menu.keyboard);
     return c;
 }
@@ -256,6 +274,8 @@ static Command keys(View *v, const im_input_event *in) {
             m->chosen = (int)m->menu.focus;
             return choose(v, true);
         }
+        if (m->owner == THEME_BUTTON)
+            return NONE;
         return menu_open(v, m->owner == MORE ? DIFFICULTY : MORE, false, true) ? NONE : MENU_FAILED;
     }
     if (in->kind == IM_INPUT_KEY_DOWN && !in->key_repeat)
@@ -354,7 +374,7 @@ bool menu_event(View *v, const im_event *e, Command *out) {
             return true;
     }
     if (!menu_shown(v) && !v->calendar.open)
-        return bar(v, e, out);
+        return !question_shown(v) && bar(v, e, out);
     m->alone = false;
     if (e->kind == IM_WINDOW_FOCUS_LOST || (e->kind == IM_WINDOW_ACTIVE_CHANGED && !e->active) ||
         e->kind == IM_WINDOW_MINIMIZED_CHANGED || e->kind == IM_SESSION_LOCK_CHANGED ||
@@ -530,6 +550,9 @@ bool menu_draw(View *v, im_surface *s, const Style *style) {
 }
 
 bool window_event(View *v, const im_event *e, Command *out) {
+    // The menu of the theme lies over the dialog, and has the rest of the press that closed it.
+    if (question_shown(v) && (menu_shown(v) || v->menus.swallow) && menu_event(v, e, out))
+        return true;
     if (question_event(v, e, out) || (!question_shown(v) && !v->game->paused && menu_event(v, e, out)))
         return true;
     bool key = e->kind == IM_KEY_DOWN || e->kind == IM_KEY_UP;

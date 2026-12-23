@@ -11,6 +11,7 @@ Add --states "standard" "history pane" for some states alone. While a program is
 title bar and --within "<element>" compares the inside of one element alone; a finished program passes without them. Needs Python Playwright with Chromium, Pillow and NumPy.
 design/SPEC.md, "Acceptance", says what is compared and where LIMITS come from.
 """
+
 import argparse
 import io
 import json
@@ -44,10 +45,17 @@ def slug(state):
 def replay(only=()):
     """({state-theme: RGB array}, {state: layout}) of the approved page."""
     from playwright.sync_api import sync_playwright
+
     frames, layouts = {}, {}
     with sync_playwright() as play:
-        browser = play.chromium.launch(args=["--disable-lcd-text", "--font-render-hinting=none"])
-        page = browser.new_page(viewport={"width": 1000, "height": 1000}, device_scale_factor=1, reduced_motion="reduce")
+        browser = play.chromium.launch(
+            args=["--disable-lcd-text", "--font-render-hinting=none"]
+        )
+        page = browser.new_page(
+            viewport={"width": 1000, "height": 1000},
+            device_scale_factor=1,
+            reduced_motion="reduce",
+        )
         faults = []
         page.on("pageerror", lambda error: faults.append(str(error)))
         page.goto(PAGE.as_uri())
@@ -56,15 +64,26 @@ def replay(only=()):
                 continue
             seen = []
             for theme in THEMES:
-                width, height = page.evaluate("([s, t]) => capture(s, t)", [state, theme.title()])
+                width, height = page.evaluate(
+                    "([s, t]) => capture(s, t)", [state, theme.title()]
+                )
                 size = round(width), round(height)
-                shot = page.screenshot(clip={"x": 0, "y": 0, "width": size[0], "height": size[1]})
-                frames[f"{slug(state)}-{theme}"] = np.asarray(Image.open(io.BytesIO(shot)).convert("RGB"))
+                shot = page.screenshot(
+                    clip={"x": 0, "y": 0, "width": size[0], "height": size[1]}
+                )
+                frames[f"{slug(state)}-{theme}"] = np.asarray(
+                    Image.open(io.BytesIO(shot)).convert("RGB")
+                )
                 seen.append(page.evaluate("layout()"))
             dark, light = seen
             if [i["box"] for i in dark] != [i["box"] for i in light]:
-                raise SystemExit(f"check_design: {state}: the two themes have different layouts")
-            items = [{**d, "ink": [d["ink"], l["ink"]], "fill": [d["fill"], l["fill"]]} for d, l in zip(dark, light)]
+                raise SystemExit(
+                    f"check_design: {state}: the two themes have different layouts"
+                )
+            items = [
+                {**d, "ink": [d["ink"], l["ink"]], "fill": [d["fill"], l["fill"]]}
+                for d, l in zip(dark, light)
+            ]
             layouts[slug(state)] = {"size": list(size), "items": items}
             if faults:
                 raise SystemExit(f"check_design: {state}: {faults[0]}")
@@ -77,23 +96,46 @@ def away_from_ink(layout, shape, system=SYSTEM):
     free = np.ones(shape[:2], bool)
     for item in layout["items"]:
         x, y, w, h = item["box"]
-        left, top, right, bottom = int(x) - 2, int(y) - 2, int(x + w) + 3, int(y + h) + 3
+        left, top, right, bottom = (
+            int(x) - 2,
+            int(y) - 2,
+            int(x + w) + 3,
+            int(y + h) + 3,
+        )
         if item.get("text") or item["name"] == "symbol":
-            free[max(0, top):bottom, max(0, left):right] = False
+            free[max(0, top) : bottom, max(0, left) : right] = False
         else:
-            for rows, cols in ((slice(max(0, top), top + 6), slice(max(0, left), right)),
-                               (slice(max(0, bottom - 6), bottom), slice(max(0, left), right)),
-                               (slice(max(0, top), bottom), slice(max(0, left), left + 6)),
-                               (slice(max(0, top), bottom), slice(max(0, right - 6), right))):
+            for rows, cols in (
+                (slice(max(0, top), top + 6), slice(max(0, left), right)),
+                (slice(max(0, bottom - 6), bottom), slice(max(0, left), right)),
+                (slice(max(0, top), bottom), slice(max(0, left), left + 6)),
+                (slice(max(0, top), bottom), slice(max(0, right - 6), right)),
+            ):
                 free[rows, cols] = False
-    free[:system[1], shape[1] - system[0]:] = False
+            if (w, h, item.get("radius")) == (
+                40,
+                20,
+                10,
+            ):  # a switch: the layout has no element for its round knob
+                rows, cols = np.ogrid[: shape[0], : shape[1]]
+                for middle in (x + 10, x + 30):
+                    away = np.hypot(cols + 0.5 - middle, rows + 0.5 - (y + h / 2))
+                    free[(away > 3.5) & (away < 8.5)] = False
+    free[: system[1], shape[1] - system[0] :] = False
     return free
 
 
 def soften(frame):
     """Each pixel the mean of its 3 x 3, so that a letter placed a part of a pixel away still counts as there."""
     padded = np.pad(frame.astype(float), ((1, 1), (1, 1), (0, 0)), "edge")
-    return sum(padded[y:y + frame.shape[0], x:x + frame.shape[1]] for y in range(3) for x in range(3)) / 9
+    return (
+        sum(
+            padded[y : y + frame.shape[0], x : x + frame.shape[1]]
+            for y in range(3)
+            for x in range(3)
+        )
+        / 9
+    )
 
 
 def inks(frame, layout):
@@ -102,22 +144,45 @@ def inks(frame, layout):
         if item.get("covered") or not (item.get("text") or item["name"] == "symbol"):
             continue
         x, y, w, h = item["box"]
-        left, top, right, bottom = max(0, int(x)), max(0, int(y)), int(x + w + 0.99), int(y + h + 0.99)
-        if any(item.get("fill") or ()) and min(w, h) >= 24:  # on its own fill: the middle, without its edges
+        left, top, right, bottom = (
+            max(0, int(x)),
+            max(0, int(y)),
+            int(x + w + 0.99),
+            int(y + h + 0.99),
+        )
+        if (
+            any(item.get("fill") or ()) and min(w, h) >= 24
+        ):  # on its own fill: the middle, without its edges
             inset = max(4, int(item.get("radius", 0) * 0.3) + 1)
-            left, top, right, bottom = left + inset, top + inset, right - inset, bottom - inset
+            left, top, right, bottom = (
+                left + inset,
+                top + inset,
+                right - inset,
+                bottom - inset,
+            )
             around = frame[top:bottom, left:right].reshape(-1, 3)
         else:
-            rows, cols = slice(max(0, top - 2), bottom + 2), slice(max(0, left - 2), right + 2)
+            rows, cols = (
+                slice(max(0, top - 2), bottom + 2),
+                slice(max(0, left - 2), right + 2),
+            )
             edge = np.ones(frame[rows, cols].shape[:2], bool)
             edge[2:-2, 2:-2] = False
             around = frame[rows, cols][edge]
             if len(item.get("text", "")) == 1 and w >= item["type"][0]:
                 around = frame[top:bottom, left:right].reshape(-1, 3)
-        if len(item.get("text", "")) == 1:  # one sign in the middle of its box: lines may run along the edge
+        if (
+            len(item.get("text", "")) == 1
+        ):  # one sign in the middle of its box: lines may run along the edge
             wide, high = item["type"][0] * 0.65, item["type"][0] * 0.8
-            left, right = max(left, int(x + (w - wide) / 2)), min(right, int(x + (w + wide) / 2 + 0.99))
-            top, bottom = max(top, int(y + (h - high) / 2)), min(bottom, int(y + (h + high) / 2 + 0.99))
+            left, right = (
+                max(left, int(x + (w - wide) / 2)),
+                min(right, int(x + (w + wide) / 2 + 0.99)),
+            )
+            top, bottom = (
+                max(top, int(y + (h - high) / 2)),
+                min(bottom, int(y + (h + high) / 2 + 0.99)),
+            )
         place = slice(top, bottom), slice(left, right)
         if not frame[place].size or not around.size:
             continue
@@ -128,21 +193,35 @@ def inks(frame, layout):
 def differs(one, other, layout):
     """[name, share of the ink of `one` that `other` does not have] for each text and symbol that can be seen."""
     for name, place, _, ink in inks(one, layout):
-        strong = np.sort(ink, axis=None)[-max(1, ink.size // 100):].mean()
+        strong = np.sort(ink, axis=None)[-max(1, ink.size // 100) :].mean()
         if strong >= 12:
             at = ink > strong / 2
-            yield name, float(np.abs(one[place] - other[place]).max(axis=2)[at].mean() / ink[at].mean())
+            yield (
+                name,
+                float(
+                    np.abs(one[place] - other[place]).max(axis=2)[at].mean()
+                    / ink[at].mean()
+                ),
+            )
 
 
 def undrawn(want, got, layout):
     """(name, share) of the text or symbol whose ink differs most between the frames."""
     want, got = soften(want), soften(got)
-    return max([*differs(want, got, layout), *differs(got, want, layout)], key=lambda one: one[1], default=("", 0.0))
+    return max(
+        [*differs(want, got, layout), *differs(got, want, layout)],
+        key=lambda one: one[1],
+        default=("", 0.0),
+    )
 
 
 def has_box(item):
     box = item.get("box")
-    return isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) and np.isfinite(v) for v in box)
+    return (
+        isinstance(box, list)
+        and len(box) == 4
+        and all(isinstance(v, (int, float)) and np.isfinite(v) for v in box)
+    )
 
 
 def part(frame, layout, below_title, within, reference=None):
@@ -150,29 +229,63 @@ def part(frame, layout, below_title, within, reference=None):
     items, title = layout["items"], TITLE if below_title else 0
     left, top, right, bottom = 0, title, layout["size"][0], layout["size"][1]
     if within:
-        found = [item for item in (reference or layout)["items"] if item["name"] == within]
+        found = [
+            item for item in (reference or layout)["items"] if item["name"] == within
+        ]
         if len(found) != 1:
-            raise SystemExit(f"check_design: {len(found)} elements are named {within!r}")
+            raise SystemExit(
+                f"check_design: {len(found)} elements are named {within!r}"
+            )
         x, y, w, h = found[0]["box"]
         left, top, right, bottom = round(x), round(y), round(x + w), round(y + h)
-    inside = [{**item, "box": [item["box"][0] - left, item["box"][1] - top, *item["box"][2:]]} if has_box(item) else item for item in items
-              if not has_box(item) or item["box"][0] >= left - 0.5 and item["box"][1] >= top - 0.5
-              and item["box"][0] + item["box"][2] <= right + 0.5 and item["box"][1] + item["box"][3] <= bottom + 0.5]
-    return frame[top:bottom, left:right], {"size": [right - left, bottom - top], "items": inside}
+    inside = [
+        {**item, "box": [item["box"][0] - left, item["box"][1] - top, *item["box"][2:]]}
+        if has_box(item)
+        else item
+        for item in items
+        if not has_box(item)
+        or item["box"][0] >= left - 0.5
+        and item["box"][1] >= top - 0.5
+        and item["box"][0] + item["box"][2] <= right + 0.5
+        and item["box"][1] + item["box"][3] <= bottom + 0.5
+    ]
+    return frame[top:bottom, left:right], {
+        "size": [right - left, bottom - top],
+        "items": inside,
+    }
 
 
 def compare_frame(want, got, layout, system=SYSTEM):
     if want.shape != got.shape:
         return f"is {got.shape[1]}x{got.shape[0]}, not {want.shape[1]}x{want.shape[0]}"
     off = np.abs(want.astype(int) - got.astype(int)).max(axis=2)
-    off[:system[1], off.shape[1] - system[0]:] = 0
+    off[: system[1], off.shape[1] - system[0] :] = 0
     free = away_from_ink(layout, want.shape, system)
-    seen = [("% of fill", float((off[free] > 2).mean() * 100) if free.any() else 0.0, LIMITS["fill"])]
-    seen += zip(("% over 16", "% over 48", "% over 96", "mean"),
-                (*(float((off > level).mean() * 100) for level in (16, 48, 96)), float(off.mean())), LIMITS["whole"])
+    seen = [
+        (
+            "% of fill",
+            float((off[free] > 2).mean() * 100) if free.any() else 0.0,
+            LIMITS["fill"],
+        )
+    ]
+    seen += zip(
+        ("% over 16", "% over 48", "% over 96", "mean"),
+        (
+            *(float((off > level).mean() * 100) for level in (16, 48, 96)),
+            float(off.mean()),
+        ),
+        LIMITS["whole"],
+    )
     name, share = undrawn(want, got, layout)
     seen.append((f"missing or other ink in {name!r}:", share, LIMITS["drawn"]))
-    return ", ".join(f"{what} {value:.3f} over {limit}" for what, value, limit in seen if value > limit) or None
+    return (
+        ", ".join(
+            f"{what} {value:.3f} over {limit}"
+            for what, value, limit in seen
+            if value > limit
+        )
+        or None
+    )
 
 
 def compare_layout(want, got):
@@ -186,24 +299,40 @@ def compare_layout(want, got):
             return f"{item.get('name')!r} has no box of four numbers"
     left = list(got["items"])
     for item in want["items"]:
-        same = [other for other in left if other["name"] == item["name"] and other.get("text") == item.get("text")]
+        same = [
+            other
+            for other in left
+            if other["name"] == item["name"] and other.get("text") == item.get("text")
+        ]
         if not same:
             return f"{item['name']!r} is missing"
-        near = min(same, key=lambda other: max(abs(a - b) for a, b in zip(item["box"], other["box"])))
+        near = min(
+            same,
+            key=lambda other: max(
+                abs(a - b) for a, b in zip(item["box"], other["box"])
+            ),
+        )
         if max(abs(a - b) for a, b in zip(item["box"], near["box"])) > 0.5:
             return f"{item['name']!r} is at {near['box']}, not {item['box']}"
         for what in ("type", "radius", "ink", "fill"):
             if near.get(what) != item.get(what):
                 return f"{item['name']!r} has {what} {near.get(what)}, not {item.get(what)}"
         left.remove(near)
-    return f"{left[0]['name']!r} {left[0].get('text') or ''} is not in the design" if left else None
+    return (
+        f"{left[0]['name']!r} {left[0].get('text') or ''} is not in the design"
+        if left
+        else None
+    )
 
 
 def controls(frames, layouts):
     """A comparison that accepts these proves nothing."""
     for key, frame in frames.items():
         layout = layouts[key.rsplit("-", 1)[0]]
-        for what, changed in (("moved by one pixel", np.roll(frame, 1, axis=1)), ("three steps lighter", np.minimum(frame, 252) + 3)):
+        for what, changed in (
+            ("moved by one pixel", np.roll(frame, 1, axis=1)),
+            ("three steps lighter", np.minimum(frame, 252) + 3),
+        ):
             if not compare_frame(frame, changed.astype(np.uint8), layout):
                 yield f"{key}: the comparison accepts it {what}"
         erased = frame.copy()
@@ -215,8 +344,18 @@ def controls(frames, layouts):
     for state, layout in layouts.items():
         moved = json.loads(json.dumps(layout))
         moved["items"][-1]["box"][0] += 1
-        if not compare_layout(layout, moved) or not compare_layout(layout, {**layout, "items": layout["items"][1:]}) \
-                or not compare_layout(layout, {**layout, "items": layout["items"] + [{"name": "planted", "box": [0, 0, 1, 1]}]}):
+        if (
+            not compare_layout(layout, moved)
+            or not compare_layout(layout, {**layout, "items": layout["items"][1:]})
+            or not compare_layout(
+                layout,
+                {
+                    **layout,
+                    "items": layout["items"]
+                    + [{"name": "planted", "box": [0, 0, 1, 1]}],
+                },
+            )
+        ):
             yield f"{state}: the comparison accepts a moved, missing or extra element"
 
 
@@ -225,18 +364,34 @@ def symbols(sdk, commit=""):
     text = PAGE.read_text(encoding="utf-8")
     page = json.loads(re.search(r"SYMBOLS=(\{.*?\})\n", text)[1])
     for name, drawn in page.items():
-        style, stem = ("filled", "Flag.20") if name == "FlagFilled" else ("regular", name if name.startswith("Chrome") else name + ".20")
+        style, stem = (
+            ("filled", "Flag.20")
+            if name == "FlagFilled"
+            else ("regular", name if name.startswith("Chrome") else name + ".20")
+        )
         path = f"icons/{style}/{stem}.svg"
         if commit:
-            shown = subprocess.run(["git", "-C", str(sdk), "show", f"{commit}:{path}"], capture_output=True, text=True, timeout=20).stdout
+            shown = subprocess.run(
+                ["git", "-C", str(sdk), "show", f"{commit}:{path}"],
+                capture_output=True,
+                check=False,
+                text=True,
+                timeout=20,
+            ).stdout
         else:
-            shown = (sdk / path).read_text(encoding="utf-8") if (sdk / path).is_file() else ""
+            shown = (
+                (sdk / path).read_text(encoding="utf-8")
+                if (sdk / path).is_file()
+                else ""
+            )
         if shown.strip() != drawn:
             yield f"{name}: differs from Impossible SDK at {commit[:7] or sdk}"
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--states", nargs="+", default=[])
@@ -247,7 +402,9 @@ def main():
     parser.add_argument("--sdk", type=Path, default=HERE.parents[1] / "SDK")
     args = parser.parse_args()
     if args.symbols:
-        pin = json.loads((HERE.parent / "sdk.json").read_text(encoding="utf-8"))["commit"]
+        pin = json.loads((HERE.parent / "sdk.json").read_text(encoding="utf-8"))[
+            "commit"
+        ]
         faults = list(symbols(args.sdk, pin if args.pinned else SDK_COMMIT))
         print("\n".join(faults) or "every symbol is the SDK's")
         return bool(faults)
@@ -259,19 +416,46 @@ def main():
             old.unlink()
         for key, frame in frames.items():
             Image.fromarray(frame).save(FRAMES / f"{key}.png", optimize=True)
-        LAYOUT.write_text("{\n" + ",\n".join(f"{json.dumps(state)}: {{\"size\": {json.dumps(one['size'])}, \"items\": [\n" + ",\n".join(
-            "  " + json.dumps(item, ensure_ascii=False) for item in one["items"]) + "\n]}" for state, one in layouts.items()) + "\n}\n", encoding="utf-8")
+        LAYOUT.write_text(
+            "{\n"
+            + ",\n".join(
+                f'{json.dumps(state)}: {{"size": {json.dumps(one["size"])}, "items": [\n'
+                + ",\n".join(
+                    "  " + json.dumps(item, ensure_ascii=False) for item in one["items"]
+                )
+                + "\n]}"
+                for state, one in layouts.items()
+            )
+            + "\n}\n",
+            encoding="utf-8",
+        )
     want = json.loads(LAYOUT.read_text(encoding="utf-8"))
     unknown = only - set(want)
     if unknown:
-        raise SystemExit(f"check_design: no state {', '.join(sorted(unknown))}; there are {', '.join(want)}")
-    keys = [f"{state}-{theme}" for state in want if not only or state in only for theme in THEMES]
-    references = {key: np.asarray(Image.open(FRAMES / f"{key}.png").convert("RGB")) for key in keys}
+        raise SystemExit(
+            f"check_design: no state {', '.join(sorted(unknown))}; there are {', '.join(want)}"
+        )
+    keys = [
+        f"{state}-{theme}"
+        for state in want
+        if not only or state in only
+        for theme in THEMES
+    ]
+    references = {
+        key: np.asarray(Image.open(FRAMES / f"{key}.png").convert("RGB"))
+        for key in keys
+    }
     faults = list(controls(references, want))
     if args.candidate:
-        got = {key: np.asarray(Image.open(file).convert("RGB")) for key in keys if (file := args.candidate / f"{key}.png").is_file()}
+        got = {
+            key: np.asarray(Image.open(file).convert("RGB"))
+            for key in keys
+            if (file := args.candidate / f"{key}.png").is_file()
+        }
         native = args.candidate / "layout.json"
-        layouts = json.loads(native.read_text(encoding="utf-8")) if native.is_file() else {}
+        layouts = (
+            json.loads(native.read_text(encoding="utf-8")) if native.is_file() else {}
+        )
     else:
         got, layouts = replay(only)
     some = args.below_title or args.within
@@ -299,19 +483,31 @@ def main():
                     faults.append(f"{state}: wrong window size {second['size']}")
                     continue
                 if args.within:
+
                     def anchor(one):
-                        return {"size": one["size"], "items": [i for i in one["items"] if i["name"] == args.within]}
+                        return {
+                            "size": one["size"],
+                            "items": [
+                                i for i in one["items"] if i["name"] == args.within
+                            ],
+                        }
 
                     fault = compare_layout(anchor(first), anchor(second))
                     if fault:
                         faults.append(f"{state}: {fault}")
                         continue
                 blank = references[f"{state}-{THEMES[0]}"]
-                first, second = (part(blank, one, args.below_title, args.within, first)[1] for one in (first, second))
+                first, second = (
+                    part(blank, one, args.below_title, args.within, first)[1]
+                    for one in (first, second)
+                )
             fault = compare_layout(first, second)
             if fault:
                 faults.append(f"{state}: {fault}")
-    print("\n".join(faults) or f"{len(keys)} frames and {len(keys) // 2} layouts match, and every planted difference is caught")
+    print(
+        "\n".join(faults)
+        or f"{len(keys)} frames and {len(keys) // 2} layouts match, and every planted difference is caught"
+    )
     return bool(faults)
 
 

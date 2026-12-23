@@ -555,6 +555,12 @@ class Readme(unittest.TestCase):
                 claim_faults(page, text.replace(old, new, 1), claims, verified)
             )
 
+    def test_settings(self):
+        source = guide("src/settings.c")
+        names = re.search(r"names\[\] = \{(.*?)\};", source, re.DOTALL)[1]
+        part = guide("docs/playing.md").split("## What can you set?")[1]
+        self.assertEqual([r[0] for r in rows(part)], re.findall(r'"(.*?)"', names))
+
     def test_open_sections(self):
         listed = dict(
             rows(guide("docs/accessibility.md").split("## What does not work yet?")[1])

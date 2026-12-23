@@ -13,6 +13,7 @@ typedef enum {
     FLOW_UNSAVED,
     FLOW_NO_DATE,
     FLOW_READING,
+    FLOW_SETTINGS,
     FLOW_RESET
 } FlowStep;
 

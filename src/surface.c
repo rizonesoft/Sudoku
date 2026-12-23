@@ -58,13 +58,15 @@ bool surface_foreground(im_surface *dest, const Style *style, im_allocator alloc
     return ok;
 }
 
-/* The share of a normal distribution below `x`, which counts in standard deviations. */
+/* The share of the shadow's edge below `x`, which counts in standard deviations. Like the browser, which
+   blurs three times with a box 1.875 of them wide: close to a normal distribution, and it ends where the
+   third box does. */
 static int64_t below(int64_t x) {
-    static const int32_t at[] = {32768, 36028, 39237, 42347, 45316, 48104, 50684, 53033, 55138, 56997, 58612,
-                                 59994, 61158, 62123, 62911, 63544, 64045, 64435, 64735, 64961, 65129, 65252,
-                                 65341, 65404, 65448, 65478, 65498, 65512, 65521, 65527, 65530, 65533, 65536};
-    int64_t a = x < 0 ? -x : x, i = a * 8 / IM_ONE, part = a * 8 % IM_ONE;
-    int64_t p = i > 31 ? IM_ONE : at[i] + (at[i + 1] - at[i]) * part / IM_ONE;
+    int64_t a = (x < 0 ? -x : x) * 8 / 15, rest = IM_ONE * 3 / 2 - a, p = IM_ONE;
+    if (a <= IM_ONE / 2)
+        p = IM_ONE / 2 + a * 3 / 4 - a * a / IM_ONE * a / IM_ONE / 3;
+    else if (rest > 0)
+        p -= rest * rest / IM_ONE * rest / IM_ONE / 6;
     return x < 0 ? IM_ONE - p : p;
 }
 /* Its density over one pixel. */
@@ -103,11 +105,11 @@ void shadow_draw(im_surface *s, im_rect box, im_fixed radius, im_fixed drop, im_
             int64_t cover = across * down / IM_ONE - sides * ends / IM_ONE * lack / IM_ONE;
             if (cover <= 0)
                 continue;
-            // In full precision and, like the browser's, rounded down unless it is all but the next step.
+            // In full precision and, like the browser's, rounded down.
             const uint64_t one = 255ull * IM_ONE, taken = (uint64_t)(argb >> 24) * cover, left = one - taken;
             uint32_t *p = &pixels[(size_t)y * s->width + x], out = 0;
             for (int shift = 0; shift < 24; shift += 8)
-                out |= (uint32_t)(((*p >> shift & 255) * left + one / 8) / one) << shift;
+                out |= (uint32_t)(((*p >> shift & 255) * left) / one) << shift;
             *p = out | (uint32_t)(((*p >> 24) * left + 255 * taken + one / 2) / one) << 24;
         }
     }
