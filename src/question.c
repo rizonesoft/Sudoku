@@ -233,8 +233,11 @@ static bool content_draw(View *v, im_surface *s, const Style *style) {
 }
 /* What is told under the title in lines of its own, which scroll while the title stays. */
 static bool lines(const Question *q) { return q->ask.reading || q->ask.settings; }
-static bool place(View *v) {
+/* The boxes of the question for the window as it is now. */
+bool question_place(View *v) {
     Question *q = &v->question;
+    if (!q->open)
+        return true;
     im_dialog_layout *l = &q->dialog.layout;
     im_fixed width = DIP(WIDE), room = v->client_width - DIP(24), high = v->client_height - DIP(TITLE_HEIGHT);
     if (width > room)
@@ -285,7 +288,7 @@ static bool place(View *v) {
     l->title = q->texts[0];
     // The SDK scrolls where the wheel and a finger are in it.
     l->content = lines(q) ? (im_rect){l->title.left, at, l->title.right, y + top - DIP(PAD)}
-                                : (im_rect){x, y, x + width, y + top};
+                          : (im_rect){x, y, x + width, y + top};
     l->limit = over;
     if (q->dialog.offset > over)
         q->dialog.offset = over;
@@ -304,6 +307,8 @@ static bool plain(const Question *q) { return q->ask.careful || q->ask.reading |
 
 bool question_show(View *v, const Ask *ask) {
     Question *q = &v->question;
+    if (!q->open || !im_equal(q->ask.title, ask->title))
+        q->opening = ++v->openings;
     question_close(v); // a press or a key that began on the last face ends with it
     cancel_press(v);
     v->hover = NONE;
@@ -327,7 +332,7 @@ bool question_show(View *v, const Ask *ask) {
                                  // agreed to and failed may be tried again at once.
                                  .default_button = q->ask.yes && (q->ask.warning || q->ask.again) && !plain(q)
                                                        ? IM_DIALOG_DEFAULT_PRIMARY
-                                                                        : IM_DIALOG_DEFAULT_CLOSE,
+                                                       : IM_DIALOG_DEFAULT_CLOSE,
                                  .notify = answer,
                                  .ctx = q};
     if (im_content_dialog_show(&q->dialog, &q->window, &options) != IM_DIALOG_OK)
@@ -498,7 +503,7 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
     Question *q = &v->question;
     if (!q->open)
         return true;
-    if (!place(v))
+    if (!question_place(v))
         return false;
     Element parts[QUESTION_NODES];
     int n = question_elements(v, parts);

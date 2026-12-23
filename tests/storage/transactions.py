@@ -34,6 +34,9 @@ NEW, RESTORED, WRITTEN, QUARANTINED, FUTURE, RETRY, INVALID = range(7)
 
 PLACE = slice(45, 61)  # x, y, width and height of the window
 
+RESET = "Reset statistics? This clears all times and counts, also the days in a row."
+REPLACES = "This replaces your current puzzle and its time."
+
 
 def sealed(data):
     """The same bytes with the length and the checksum they need."""
@@ -1142,14 +1145,14 @@ class Transactions(unittest.TestCase):
                 self.close(ui, windows[0])
                 self.assertEqual(app.wait(15), 0)
 
-    def open_window(self, executable):
+    def open_window(self, executable, *arguments):
         from ctypes import wintypes as w
 
         startup = subprocess.STARTUPINFO()
         startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = 4  # SW_SHOWNOACTIVATE lets the SDK paint before close
         app = subprocess.Popen(
-            [executable],
+            [executable, *arguments],
             cwd=self.root,
             env=self.env,
             startupinfo=startup,
@@ -1189,6 +1192,462 @@ class Transactions(unittest.TestCase):
         self.assertEqual(len(windows), 1)
 
         return ui, windows, app
+
+    def test_screen_reader(self):
+        """The released program is played by UI Automation alone, as Narrator does it, and keeps what was done."""
+        self.call("save", 1)
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+
+        def step(*steps):
+            for one in steps:
+                self.assertEqual(do(one), "done", one)
+
+        def heard(*expected):
+            """What was told since the last time. Focus and speech come on two ways, so their order is not told."""
+            self.assertEqual(
+                sorted(filter(None, do("heard").split("|"))), sorted(expected)
+            )
+
+        def value(name, expected, at=1):
+            found = do("get " + name).split("|")
+            self.assertEqual(found[at] if at < len(found) else found, expected, name)
+
+        def empty():
+            """The first square without a number, by its row and column."""
+            for column in range(1, 10):
+                name = do(f"get Row 1, column {column}*").split("|")[0]
+                if name.endswith(", empty"):
+                    return name.removesuffix(", empty")
+            self.fail("row 1 is full")
+
+        # A step at a time, as a person does it: Windows tells nothing of an entry that has gone again.
+        step("expand Difficulty")
+        # First, on some computers, where the focus was when the client came, and that it went to the button. Then it
+        # goes to the entry once, and that is where it stays.
+        moved = do("heard").split("|")
+        self.assertEqual((moved.count("focus Easy"), moved[-1]), (1, "focus Easy"), moved)
+        step("focus Medium")
+        heard("focus Medium")
+        step("invoke Medium")
+        self.assertIn("say New puzzle, Medium.", do("heard").split("|"))
+        value("Difficulty", "Medium")
+        square = empty()
+        step(f"select {square}*", f"set 4|{square}*")
+        self.assertTrue(do("heard").split("|")[-1].startswith("say 4"))
+        value(square + "*", "4")
+        step("invoke Undo")
+        heard("focus Undo", f"focus {square}, empty")  # the square says it itself
+        value(square + "*", "")
+        step("invoke Pause (P)")
+        self.assertRegex(
+            do("heard"),
+            r"focus Resume\|say Your puzzle is hidden\. Time stopped at 00:\d\d\.$",
+        )
+        self.assertEqual(do(f"set 4|{square}, *"), "none")
+        step("invoke Resume")
+        self.assertIn("say The puzzle goes on.", do("heard"))
+        # The puzzle of a day that is not today's month.
+        step("expand Difficulty", "expand Puzzle of the day", "invoke Previous month")
+        month = do("heard").split("|")[-1]
+        self.assertRegex(month, r"^focus \w+day \d+ \w+ \d{4}$")
+        step("invoke " + month.removeprefix("focus "))
+        heard("focus Cancel", "say " + REPLACES)
+        step("invoke Start")
+        told, end = "", time.monotonic() + 60  # that puzzle may still have to be made
+        while "New puzzle" not in told and time.monotonic() < end:
+            told += "|" + do("heard")
+        self.assertTrue(told.endswith("say New puzzle, Puzzle of the day."), told)
+        value("Difficulty", "Puzzle of the day")
+        # A setting, and statistics that are kept and then not.
+        step("expand More", "invoke Settings")
+        value("Show the timer", "1", 3)
+        step("toggle Show the timer", "invoke Close")
+        step("expand More", "invoke Statistics", "invoke Reset…")
+        do("heard")
+        step("invoke Cancel")
+        heard("focus Close", "say Statistics")
+        step("invoke Reset…", "invoke Reset")
+        heard(
+            "focus Cancel",
+            "focus Close",
+            "focus Reset",
+            "focus Reset…",
+            "say " + RESET,
+            "say Statistics",
+        )
+        step("close Statistics")
+        # Starting again, first not and then so.
+        square = empty()
+        step(
+            f"set 7|{square}*",
+            "expand More",
+            "invoke Start this puzzle again",
+            "invoke Cancel",
+        )
+        value(square + "*", "7")
+        step("expand More", "invoke Start this puzzle again", "invoke Start")
+        value(square + "*", "")
+        step(f"set 5|{square}*")
+        value(square + "*", "5")
+        step("close Sudoku")
+        self.assertEqual(app.wait(timeout=15), 0)
+
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        value("Difficulty", "Puzzle of the day")
+        value(square + "*", "5")
+        step("expand More", "invoke Settings")
+        value("Show the timer", "0", 3)
+        step("close Settings", "close Sudoku")
+        self.assertEqual(app.wait(timeout=15), 0)
+
+    def steps(self, do):
+        """What a client does in one line: steps that have to work, and what an element says of itself."""
+
+        def step(*steps):
+            for one in steps:
+                self.assertEqual(do(one), "done", one)
+
+        def value(name, expected, at=1):
+            found = do("get " + name).split("|")
+            self.assertEqual(found[at] if at < len(found) else found, expected, name)
+
+        def told(words):
+            """The last thing that is said."""
+            self.assertEqual(do("heard").split("|")[-1], "say " + words)
+
+        return step, value, told
+
+    def test_client_every_command(self):
+        """Each command of the released program and each refusal, by its pattern, and what of it is kept."""
+        self.call("save", 1)
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        step, value, told = self.steps(do)
+        names = [
+            do(f"get Row {r}, column {c}*").split("|")[0]
+            for r in range(1, 10)
+            for c in range(1, 10)
+        ]
+        free = [n.removesuffix(", empty") for n in names if n.endswith(", empty")]
+        clue = next(n for n in names if n.endswith(", fixed"))
+        one, two = free[:2]
+
+        def refused(*steps):
+            before = [do(f"get {n}*") for n in (one, two)] + [do("get Undo")]
+            for what in steps:
+                self.assertRegex(do(what), "^failed ", what)
+            self.assertEqual(
+                [do(f"get {n}*") for n in (one, two)] + [do("get Undo")], before
+            )
+
+        self.assertEqual(do("help Undo"), "There is nothing to undo.")
+        refused("invoke Undo", "invoke Redo", f"set 0|{one}*", f"set x|{one}*")
+        refused(f"set 12|{one}*", f"set 5|{clue}", "set 5|Difficulty", "focus Undo")
+        step(f"select {one}*", "invoke 5, *")
+        value(one + "*", "5")
+        step("invoke Undo")
+        value(one + "*", "")
+        step("invoke Redo")
+        value(one + "*", "5")
+        step("invoke Erase")
+        value(one + "*", "")
+        self.assertEqual(do("help Erase"), "This square is empty.")
+        do("heard")
+        step("toggle Notes")
+        value("Notes", "1", 3)
+        step("invoke 4, *")
+        told(one + ", notes 4.")
+        value(one + "*", one + ", notes 4", 0)
+        step("toggle Notes", "invoke Erase")
+        value("Notes", "0", 3)
+        do("heard")
+        step("toggle 6, *")
+        value("6, *", "1", 3)
+        do("heard")
+        step(f"invoke {two}*")
+        value(two + "*", "6")
+        step("toggle 6, *", "invoke Erase", "invoke Check")
+        value("6, *", "0", 3)
+        told("Everything is right so far.")
+        step("expand More", "invoke Colour this square")
+        value(two + "*", two + ", empty, orange", 0)
+        step("expand More", "invoke Fill in all notes")
+        self.assertIn(", notes ", do(f"get {one}*"))
+        step("expand More", "keep How to play", "invoke How to play")
+        for how in ("get", "invoke"):
+            self.assertRegex(do("kept " + how), "^failed ")
+        self.assertEqual(do("get Undo"), "none")  # the page is behind the dialog
+        self.assertIn("Fill every row", do("get Fill every row*"))
+        step("close How to play", "expand More", "collapse More")
+        value("More", "0", 4)
+        step("expand Difficulty", "expand Puzzle of the day")
+        self.assertEqual(do("help Next month"), "Later puzzles are not made yet.")
+        self.assertRegex(do("invoke Next month"), "^failed ")
+        step("collapse Difficulty")
+        # A puzzle of one's own: without a number, with one, with a clash, and given up again.
+        step("expand Difficulty", "invoke Enter your own…")
+        told(REPLACES)
+        step("invoke Start")
+        told("Type the numbers of your puzzle, then choose Start.")
+        step("set 5|Row 1, column 1*", "invoke Start")
+        self.assertIn("more than one solution", do("heard"))
+        step("set 5|Row 1, column 2*")
+        value("Row 1, column 2*", "5")
+        self.assertRegex(do("invoke Undo"), "^failed ")  # an entry has no steps
+        step("invoke Cancel")
+        # Every switch and each theme.
+        switches = [
+            "Mark clashes",
+            "Check as I go",
+            "Highlight the same digit",
+            "Highlight row, column and box",
+            "Count digits left",
+            "Show the timer",
+        ]
+        self.assertIn(", notes ", do(f"get {one}*"))
+        step("expand More", "invoke Settings")
+        kept = {}
+        for name in switches:
+            was = do("get " + name).split("|")[3]
+            step("toggle " + name)
+            kept[name] = "0" if was == "1" else "1"
+            value(name, kept[name], 3)
+        for theme in ("Dark", "Use system setting", "Light"):
+            step("expand App theme", "invoke " + theme)
+            value("App theme", theme)
+        step("close Settings", "close Sudoku")
+        self.assertEqual(app.wait(timeout=15), 0)
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        step, value, told = self.steps(do)
+        self.assertIn(", notes ", do(f"get {one}*"))
+        step("expand More", "invoke Settings")
+        value("App theme", "Light")
+        for name, on in kept.items():
+            value(name, on, 3)
+        step("close Settings", "expand Difficulty", "invoke Enter your own…")
+        told(REPLACES)
+        step("invoke Cancel", "expand Difficulty", "invoke Enter your own…")
+        step("invoke Start")
+        puzzle = (
+            "53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79"
+        )
+        for i, digit in enumerate(puzzle):
+            if digit != ".":
+                step(f"set {digit}|Row {i // 9 + 1}, column {i % 9 + 1}*")
+        step("invoke Start")
+        value("Row 1, column 1*", "Row 1, column 1, 5, fixed", 0)
+        value("Row 1, column 3*", "Row 1, column 3, empty", 0)
+        step("close Sudoku")
+        self.assertEqual(app.wait(timeout=15), 0)
+
+    def test_client_when_saving_fails(self):
+        """A held file stops nothing for good: it is said, the question stays, and it is done once it can be."""
+        import _winapi
+
+        self.call("play")
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        step, value, told = self.steps(do)
+        square = next(
+            n
+            for n in (
+                do(f"get Row {r}, column {c}*").split("|")[0]
+                for r in range(1, 10)
+                for c in range(1, 10)
+            )
+            if n.endswith(", empty")
+        ).removesuffix(", empty")
+        step(f"set 5|{square}*")
+        original = self.path.read_bytes()
+
+        def hold():
+            return _winapi.CreateFile(str(self.path), 0x80000000, 0, 0, 3, 0, 0)
+
+        again = "This could not be saved. Try again."
+        for opened, answer in (
+            (("invoke Start this puzzle again",), "Start"),
+            (("invoke Statistics", "invoke Reset…"), "Reset"),
+        ):
+            handle = hold()
+            try:
+                step("expand More", *opened)
+                do("heard")
+                step("invoke " + answer)
+                told(again)
+                self.assertNotEqual(do("get " + again), "none")
+                self.assertNotEqual(do("get Cancel"), "none")
+            finally:
+                _winapi.CloseHandle(handle)
+            self.assertEqual(self.path.read_bytes(), original)
+            step("invoke Cancel")
+            if answer == "Reset":
+                step("close Statistics")
+            value(square + "*", "5")
+        # A setting and an entry wait for the file. Closing asks, and what is given up is not in the file.
+        handle = hold()
+        try:
+            step("expand More", "invoke Settings", "toggle Show the timer")
+            shown = do("get Show the timer").split("|")[3]
+            step("close Settings", f"set 6|{square}*", "close Sudoku")
+            self.assertNotEqual(do("get Close without saving?"), "none")
+            step("invoke Cancel")
+            value(square + "*", "6")
+            self.assertIsNone(app.poll())
+            step("close Sudoku", "invoke Close")
+            self.assertEqual(app.wait(timeout=15), 1)  # not all of it is kept
+        finally:
+            _winapi.CloseHandle(handle)
+        self.assertEqual(self.path.read_bytes(), original)
+        # Done again with the file free, and the program ended from outside right after it.
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        step, value, told = self.steps(do)
+        value(square + "*", "5")
+        step("expand More", "invoke Settings", "toggle Show the timer")
+        value("Show the timer", shown, 3)
+        step("close Settings", f"set 7|{square}*")
+        self.stop(app)
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        step, value, told = self.steps(do)
+        value(square + "*", "7")
+        step("expand More", "invoke Start this puzzle again", "invoke Start")
+        value(square + "*", "")
+        self.stop(app)
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        step, value, told = self.steps(do)
+        value(square + "*", "")
+        step("expand More", "invoke Settings")
+        value("Show the timer", shown, 3)
+
+    def test_client_large_text(self):
+        """With text of twice the size, on each kind of monitor, the last of everything can be found and used."""
+        self.call("save", 1)
+        live = APP.with_name("live-window.exe")
+        ui, windows, app = self.open_window(live, "text", "200")
+        do = self.reader(windows[0])
+        step, value, _ = self.steps(do)
+        ui.SetWindowPos.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_int] * 4 + [ctypes.c_uint]
+        ui.GetDpiForWindow.argtypes = [ctypes.c_void_p]
+        ui.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        ui.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        self.assertTrue(ui.SetThreadDpiAwarenessContext(-4))  # each monitor as it is
+        for dpi, (x, y) in sorted(self.monitors().items()):
+            # On top, for what lies over it would be found instead.
+            self.assertTrue(ui.SetWindowPos(windows[0], -1, x + 10, y + 10, 0, 0, 0x11))
+            self.assertEqual(ui.GetDpiForWindow(windows[0]), dpi)
+            with self.subTest(dpi=dpi):
+                corner = do("get Row 9, column 9*").split("|")[0]
+                self.assertEqual(do("where " + corner), "seen|" + corner)
+                step("expand More")
+                self.assertEqual(do("where Settings"), "seen|Settings")
+                step("invoke Settings")
+                last = "Show the timer"
+                self.assertTrue(do("where " + last).startswith("out of sight|"))
+                self.assertRegex(do("focus " + last), "^failed ")
+                step("scroll " + last)
+                self.assertEqual(do("where " + last), "seen|" + last)
+                was = do("get " + last).split("|")[3]
+                step("focus " + last, "toggle " + last)
+                value(last, "0" if was == "1" else "1", 3)
+                step("scroll App theme")
+                self.assertEqual(do("where App theme"), "seen|App theme")
+                self.assertTrue(do("where " + last).startswith("out of sight|"))
+                step("close Settings", "expand More", "invoke How to play")
+                line = "Every puzzle has exactly one*"
+                name = do("get " + line).split("|")[0]
+                self.assertTrue(do("where " + line).startswith("out of sight|"))
+                step("scroll " + line)
+                self.assertEqual(do("where " + line), "seen|" + name)
+                step("close How to play")
+        step("close Sudoku")
+        self.assertEqual(app.wait(timeout=15), 0)
+
+    def monitors(self):
+        """A corner of one monitor for each scale that this desktop has."""
+        from ctypes import wintypes as w
+
+        ui, shcore = ctypes.WinDLL("user32"), ctypes.WinDLL("shcore")
+        found = {}
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HANDLE, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+        def monitor(handle, dc, rect, unused):
+            x, y = w.UINT(), w.UINT()
+            shcore.GetDpiForMonitor(
+                w.HANDLE(handle), 0, ctypes.byref(x), ctypes.byref(y)
+            )
+            found.setdefault(x.value, (rect.contents.left, rect.contents.top))
+            return True
+
+        self.assertTrue(ui.EnumDisplayMonitors(None, None, monitor, 0))
+        return found
+
+    def test_client_at_the_wrong_moment(self):
+        """An element that has gone is refused, and a client that never stops reading holds nothing up."""
+        self.call("save", 1)
+        _, windows, app = self.open_window(APP)
+        do = self.reader(windows[0])
+        self.assertEqual(do("grid Sudoku grid"), "81 of 9 by 9")
+
+        def gone(name, *leave):
+            self.assertEqual(do("keep " + name), "done")
+            for one in leave:
+                self.assertEqual(do(one), "done", one)
+            for how in ("get", "invoke", "select"):
+                self.assertRegex(do("kept " + how), "^failed ", (name, how))
+
+        self.assertEqual(do("expand Difficulty"), "done")
+        gone("Hard", "collapse Difficulty")
+        gone("Row 1, column 2*", "invoke Pause (P)")
+        self.assertEqual(do("invoke Resume"), "done")
+        gone("Row 1, column 2*", "expand Difficulty", "invoke Medium")
+        gone("Undo" if "none" not in do("get Undo") else "Hint", "close Sudoku")
+        self.assertEqual(app.wait(timeout=15), 0)
+
+        for n in range(20):
+            _, windows, app = self.open_window(APP)
+            readers = [self.client(windows[0], "read") for _ in range(2)]
+            for p in readers:
+                self.assertEqual(self.line(p), b"ready\r\n")
+            time.sleep(n * 0.02)
+            self.key(ctypes.WinDLL("user32"), windows[0], ord("P"))
+            self.close(ctypes.WinDLL("user32"), windows[0])
+            self.assertEqual(app.wait(timeout=15), 0, n)
+            for p in readers:
+                self.assertEqual(p.wait(timeout=15), 0, n)
+            if n == 19:
+                self.assertGreater(int(self.line(readers[0])), 0)
+
+    def client(self, hwnd, *how):
+        """Another process that knows the window only through UI Automation."""
+        p = subprocess.Popen(
+            [EXE.with_name("uia-client.exe"), str(hwnd), *how],
+            cwd=self.root,
+            env=self.env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        self.addCleanup(self.stop, p)
+        return p
+
+    def reader(self, hwnd):
+        """A client that takes a step at a time. Each call is one and its answer."""
+        p = self.client(hwnd)
+
+        def answer():
+            return self.line(p).decode("utf-8").rstrip("\r\n")
+
+        def do(step):
+            p.stdin.write(step.encode("utf-8") + b"\n")
+            p.stdin.flush()
+            return answer()
+
+        self.assertEqual(answer(), "ready")
+        return do
 
     def test_live_paints(self):
         from ctypes import wintypes as w

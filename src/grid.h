@@ -24,6 +24,7 @@ struct View;
 im_rect grid_cell(im_rect bounds, int index);
 im_rect grid_note(im_rect cell, int digit, Square c);
 int grid_hit(const struct View *view, int x, int y);
+int grid_clash(const struct View *view, int index);
 im_rect grid_focus(const struct View *view, int index);
 bool grid_draw(struct View *view, im_surface *dest, const Style *style, im_allocator alloc);
 void grid_release(Grid *grid);

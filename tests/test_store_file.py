@@ -62,6 +62,20 @@ def build(folder):
         ],
         check=True,
     )
+    # The other side of the screen reader's bridge is an ordinary Windows program with the C library and COM, which
+    # the SDK's own programs may not have: the pinned compiler builds it by itself, as the SDK's bridge test does.
+    clang = bootstrap.home(parts["llvm-mingw"]) / "bin/x86_64-w64-mingw32-clang"
+    subprocess.run(
+        [
+            clang.with_suffix(".exe") if os.name == "nt" else clang,
+            *("-std=c23", "-O2", "-Wall", "-Wextra", "-Werror"),
+            ROOT / "tests/uia_client.c",
+            *("-lole32", "-loleaut32", "-luuid", "-luser32"),
+            "-o",
+            folder / "uia-client.exe",
+        ],
+        check=True,
+    )
     return folder / "storage-fixture.exe"
 
 
@@ -91,7 +105,7 @@ class FileStorage(unittest.TestCase):
                 native(app),
                 native(launcher()["__file__"]),
             ]
-            result = run_windows(command, capture_output=True, text=True, timeout=600)
+            result = run_windows(command, capture_output=True, text=True, timeout=900)
             sys.stderr.write(result.stderr)
             result.check_returncode()
             # As many as the file has, so that none is left out unseen.

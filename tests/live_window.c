@@ -14,6 +14,7 @@ static im_status read_date(im_local_date *out) {
 }
 #define im_clock_local_date read_date
 
+static unsigned text; /* the size of text in percent, when the test says one */
 static bool open_probe(im_window *win, bool activate);
 static bool snapshot(const im_window *win, im_appearance *out);
 #define im_window_open open_probe
@@ -26,7 +27,19 @@ static HintStatus ask_hint(SaveFile *file, Hint *hint) {
                                        : hint_start(&file->current.game, hint, hint_budget);
 }
 #define save_hint ask_hint
+/* "text 200" after the program's name: Windows' own size of text is a setting of the whole session. */
+static char **own_name(int *count) {
+    char **args = im_args(count);
+    if (args && *count == 3 && im_equal(args[1], "text")) {
+        for (const char *p = args[2]; *p; p++)
+            text = text * 10 + (unsigned)(*p - '0');
+        *count = 1;
+    }
+    return args;
+}
+#define im_args own_name
 #include "../src/main.c"
+#undef im_args
 #undef save_hint
 #include "own.h"
 #undef im_appearance_read_window
@@ -78,6 +91,8 @@ static bool snapshot(const im_window *win, im_appearance *out) {
     out->palette.theme = sample == 2 ? IM_CONTRAST : sample == 1 ? IM_LIGHT : IM_DARK;
     out->transparency_enabled = sample != 4;
     out->reduced_animation = out->reduced_animation || alone;
+    if (text)
+        out->text_scale_percent = text;
     return true;
 }
 

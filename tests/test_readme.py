@@ -566,7 +566,7 @@ class Readme(unittest.TestCase):
             rows(guide("docs/accessibility.md").split("## What does not work yet?")[1])
         )
         found = {int(section[1:]): what for what, section in listed.items()}
-        self.assertEqual(set(found), set(OPEN) - readme.verified())
+        self.assertEqual(set(found), set(OPEN) - readme.built())
         for n, what in found.items():
             self.assertTrue(what.startswith(OPEN[n]))
 

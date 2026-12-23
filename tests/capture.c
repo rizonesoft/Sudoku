@@ -1,3 +1,4 @@
+#include "accessible.h"
 #include "flow.h"
 #include <impossible/text.h>
 #include "capture_output.h"
@@ -151,11 +152,11 @@ static int painted_tool(int j) {
     return (peak[0] >= 170) + 2 * key_enabled(&view, button->button) + 4 * filled;
 }
 
+static const char *const states[] = {"playing",     "all-notes",       "hint",       "clash",
+                                     "solved",      "paused",          "own-puzzle", "colours-and-lock",
+                                     "new-puzzle",  "difficulty-menu", "more-menu",  "statistics",
+                                     "how-to-play", "settings"};
 static bool tool_states(void) {
-    const char *states[] = {"playing",     "all-notes",       "hint",       "clash",
-                            "solved",      "paused",          "own-puzzle", "colours-and-lock",
-                            "new-puzzle",  "difficulty-menu", "more-menu",  "statistics",
-                            "how-to-play", "settings"};
     im_text rows = {0};
     im_appearance system;
     im_appearance_defaults(&system);
@@ -409,6 +410,51 @@ static void release(void *ctx, void *ptr, size_t size) {
     im_free(ptr);
 }
 
+/* What a screen reader is given of each state, a line for each element. */
+static bool accessible_states(void) {
+    static Accessible reader;
+    im_text rows = {0};
+    for (unsigned i = 0; i < sizeof states / sizeof states[0]; i++) {
+        scene = states[i];
+        if (!prepare())
+            return false;
+        view.client_height = view.height * IM_ONE; // as the window that shows it
+        reader = (Accessible){.view = &view};
+        const Page *page = accessible_page(&reader);
+        if (page->full)
+            return false;
+        for (int k = 0; k < page->count; k++) {
+            const Part *p = &page->parts[k];
+            im_add(&rows, "{\"state\":\"");
+            im_add(&rows, scene);
+            const char *const names[] = {"name", "value", "help", "shortcut"};
+            const char *const texts[] = {p->name, p->value, p->help, p->shortcut};
+            for (int n = 0; n < 4; n++) {
+                im_add(&rows, "\",\"");
+                im_add(&rows, names[n]);
+                im_add(&rows, "\":\"");
+                im_add(&rows, texts[n] ? texts[n] : "");
+            }
+            bounds(&rows, p->box);
+            im_add(&rows, "]");
+            const char *const keys[] = {"parent", "role",     "states", "patterns", "on",
+                                        "open",   "selected", "fixed",  "focus"};
+            const unsigned numbers[] = {p->parent + 1, p->role,     p->states, p->patterns,     p->on,
+                                        p->open,       p->selected, p->fixed,  k == page->focus};
+            for (int n = 0; n < 9; n++) {
+                im_add(&rows, ",\"");
+                im_add(&rows, keys[n]);
+                im_add(&rows, "\":");
+                im_add_number(&rows, numbers[n], 1);
+            }
+            im_add(&rows, "}\n");
+        }
+        view_release(&view);
+    }
+    bool ok = !rows.failed && im_print(rows.data);
+    im_text_free(&rows);
+    return ok;
+}
 static bool capture(const char *folder, bool dark, const im_canvas *host) {
     if (host) {
         im_text dpi = {0};
@@ -494,6 +540,10 @@ int im_main(void) {
     if (count == 2 && im_equal(args[1], "--tool-states")) {
         im_args_free(args);
         return tool_states() ? 0 : 1;
+    }
+    if (count == 2 && im_equal(args[1], "--accessible")) {
+        im_args_free(args);
+        return accessible_states() ? 0 : 1;
     }
     const char *state = NULL, *theme = NULL, *folder = NULL, *monitor = NULL;
     for (int i = 1; i + 1 < count; i += 2) {

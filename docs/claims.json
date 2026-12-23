@@ -84,12 +84,13 @@
     "cb779fcbbea7 The third step deletes your puzzle, its steps, y": [8]
   },
   "docs/accessibility.md": {
-    "dbae78f3b458 You can play with the keyboard alone, by mouse, ": [14, 15, -23],
+    "11107e150f55 You can play with the keyboard alone, by mouse, ": [14, 15, 23],
     "ce9db7f0687a Tab reaches every button in order, and a ring sh": [15],
+    "4fefb96aa825 The puzzle is a grid of 9 by 9 squares. A reader": [16, 17, 18, 21, 23],
+    "407bd907edfb While the puzzle is paused, a reader finds no sq": [16, 17, 18, 21, 23],
     "8eda41ef70b1 Nothing is told by colour alone. A digit of your": [13],
     "9a7a367b6b9b Sudoku follows the light or dark theme of Window": [11, 21],
     "2568507c3e26 The words of the two menus, the calendar and a q": [17],
-    "f0dd140e77fe | Screen readers such as Narrator | §23 |": [-23],
     "ca38ee944ee9 | Small windows, where the page has to scroll | ": [-24],
     "2da641e8cc42 | Contrast themes and larger text on the whole p": [-25]
   }

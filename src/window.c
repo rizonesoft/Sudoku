@@ -78,11 +78,11 @@ im_fixed text_width(View *v, const char *s, Face face, int size) {
 }
 static im_rect box(im_fixed x, im_fixed y, im_fixed w, im_fixed h) { return (im_rect){x, y, x + w, y + h}; }
 /* What a control looks like. A pause takes the page's input and leaves its look. */
-static bool available(View *v, Command cmd) {
+static bool available(const View *v, Command cmd) {
     return cmd >= TOOL_UNDO ? key_available(v, cmd)
                             : cmd != PAUSE || (!v->game->board.solved && !v->entering);
 }
-static bool enabled(View *v, Command cmd) {
+bool command_enabled(const View *v, Command cmd) {
     return cmd >= TOOL_UNDO ? key_enabled(v, cmd) : !v->game->paused && available(v, cmd);
 }
 Element *node(View *v, const char *name, im_rect rect, Role ink) {
@@ -149,14 +149,14 @@ void layout(View *v) {
     v->tools = box(PX(16), PX(502), PX(418), PX(52));
     v->digits = box(PX(16), PX(562), PX(418), PX(418) * 31 / 250);
     v->count = 0;
-    if (!enabled(v, v->hover))
+    if (!command_enabled(v, v->hover))
         v->hover = NONE;
-    if (!enabled(v, v->focus)) {
+    if (!command_enabled(v, v->focus)) {
         // The buttons of a message leave the keyboard to the grid.
         v->grid_keyboard |= v->focus >= SAY_CLOSE && v->keyboard;
         v->focus = NONE;
     }
-    if (!enabled(v, v->pressed))
+    if (!command_enabled(v, v->pressed))
         cancel_press(v);
     im_fixed nw = text_width(v, "New puzzle", body.face, body.size) + PX(48);
     im_fixed pause = PX(400 - 42) - nw;
@@ -300,7 +300,9 @@ static bool title_layout(View *v, const im_surface *s, const Style *style, bool 
                                                 .line_height = PX(small.line_height),
                                                 .kerning = true},
                                     .alloc = alloc};
-    return im_title_bar_update(&v->caption, &options, v->now_ms);
+    // Without memory for its words for a screen reader the bar lets go of them, and then it can be drawn.
+    return im_title_bar_update(&v->caption, &options, v->now_ms) ||
+           im_title_bar_update(&v->caption, &options, v->now_ms);
 }
 
 void cancel_press(View *v) {
@@ -317,7 +319,8 @@ static Command hit(View *v, const im_event *e) {
     for (int i = 0; i < v->count + v->key_count; i++) {
         Element *a = element(v, i);
         im_rect b = a->box;
-        if (a->button && enabled(v, a->button) && x >= b.left && x < b.right && y >= b.top && y < b.bottom)
+        if (a->button && command_enabled(v, a->button) && x >= b.left && x < b.right && y >= b.top &&
+            y < b.bottom)
             return a->button;
     }
     if (grid_hit(v, e->x, e->y) >= 0 && key_enabled(v, CELL))
@@ -469,11 +472,11 @@ Command handle(View *v, const im_event *e) {
             do {
                 at = 1 + (at - 1 + step) % STOPS;
                 v->focus = at > DIGIT_9 ? SAY_CLOSE + at - DIGIT_9 - 1 : at;
-            } while (!enabled(v, v->focus));
+            } while (!command_enabled(v, v->focus));
         } else if (e->key == 27)
             cancel_press(v);
         else if (!e->key_repeat && (e->key == 13 || e->key == 32) && !v->pressed && v->focus &&
-                 enabled(v, v->focus)) {
+                 command_enabled(v, v->focus)) {
             v->pressed = v->focus;
             v->key = e->key;
             v->keyboard = true;
@@ -481,7 +484,7 @@ Command handle(View *v, const im_event *e) {
         break;
     case IM_KEY_UP:
         if (v->key && e->key == v->key) {
-            if (v->pressed == v->focus && enabled(v, v->focus))
+            if (v->pressed == v->focus && command_enabled(v, v->focus))
                 cmd = v->focus;
             cancel_press(v);
         }
@@ -757,7 +760,7 @@ bool render(View *v, im_surface *dest, const Style *style, bool active, bool mic
     v->client_width = (im_fixed)((int64_t)dest->width * IM_ONE * IM_ONE / dest->scale);
     v->client_height = (im_fixed)((int64_t)dest->height * IM_ONE * IM_ONE / dest->scale);
     v->active = active;
-    if (!active || !enabled(v, v->tip_owner))
+    if (!active || !command_enabled(v, v->tip_owner))
         dismiss(v);
     im_tooltip_step_timers(&v->tip, v->now_ms);
     surface_draw(dest, style, active, mica);

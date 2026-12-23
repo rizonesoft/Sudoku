@@ -55,6 +55,15 @@ int grid_hit(const View *v, int x, int y) {
 static bool peer(int i, int j) {
     return i != j && (i / 9 == j / 9 || i % 9 == j % 9 || (i / 27 == j / 27 && i % 9 / 3 == j % 9 / 3));
 }
+/* Another square with the digit of this one in its row, column or box, or -1 when none is marked. */
+int grid_clash(const View *v, int i) {
+    const Position *p = &v->game->board;
+    if (v->clashes && p->grid[i] && (!v->game->clues[i] || v->entering))
+        for (int j = 0; j < 81; j++)
+            if (peer(i, j) && p->grid[j] == p->grid[i])
+                return j;
+    return -1;
+}
 static Square describe(const View *v, int i) {
     const Position *p = &v->game->board;
     int sel = p->selected, cur = p->grid[sel], digit = p->grid[i];
@@ -74,13 +83,10 @@ static Square describe(const View *v, int i) {
         c.fill = PEER;
     if (v->same && digit && digit == cur)
         c.fill = MATCH;
-    if (v->clashes && digit && (!fixed || v->entering))
-        for (int j = 0; j < 81; j++)
-            if (peer(i, j) && p->grid[j] == digit) {
-                c.clash = true;
-                c.ink = WARN;
-                break;
-            }
+    if (grid_clash(v, i) >= 0) {
+        c.clash = true;
+        c.ink = WARN;
+    }
     if (i == sel) {
         c.fill = c.clash ? CLASH_FILL : PICK;
         c.ink = c.clash ? CLASH_TEXT : SELECTED_TEXT;
