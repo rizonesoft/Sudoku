@@ -1,0 +1,307 @@
+"""Drive the released Sudoku.exe as a person does, with messages of mouse and keyboard, and read what came of it.
+
+This runs under Windows' own Python on the SDK's private desktop: tools/soak.py and tools/measure.py start it there. Each
+program has a folder of its own for the kept puzzle, and nothing is sent to it before its file is there.
+"""
+
+import ctypes
+import os
+import re
+import subprocess
+import time
+from ctypes import wintypes as w
+from pathlib import Path
+
+user = ctypes.WinDLL("user32", use_last_error=True)
+kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel.GetProcessHandleCount.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+kernel.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
+user.GetGuiResources.argtypes = [w.HANDLE, w.DWORD]
+user.IsWindowVisible.argtypes = user.IsWindow.argtypes = [w.HWND]
+user.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+user.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+user.ScreenToClient.argtypes = [w.HWND, ctypes.POINTER(w.POINT)]
+user.GetClientRect.argtypes = user.GetWindowRect.argtypes = [
+    w.HWND,
+    ctypes.POINTER(w.RECT),
+]
+user.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+user.RedrawWindow.argtypes = [w.HWND, ctypes.c_void_p, w.HRGN, w.UINT]
+user.SetWindowPos.argtypes = [w.HWND, w.HWND] + [ctypes.c_int] * 4 + [w.UINT]
+user.SendMessageTimeoutW.argtypes = [
+    w.HWND,
+    w.UINT,
+    w.WPARAM,
+    w.LPARAM,
+    w.UINT,
+    w.UINT,
+    ctypes.c_void_p,
+]
+user.GetDpiForWindow.argtypes = user.UpdateWindow.argtypes = [w.HWND]
+
+ANSWER_MS = 5000
+KEYS = {
+    "escape": 0x1B,
+    "left": 0x25,
+    "up": 0x26,
+    "right": 0x27,
+    "down": 0x28,
+    "delete": 0x2E,
+    "enter": 0x0D,
+}
+
+
+class Failed(Exception):
+    """What a run found wrong, in words for the person who reads it."""
+
+
+class Memory(ctypes.Structure):
+    _fields_ = [("size", w.DWORD), ("faults", w.DWORD)] + [
+        (name, ctypes.c_size_t)
+        for name in (
+            "peak",
+            "working",
+            "a",
+            "b",
+            "c",
+            "d",
+            "pagefile",
+            "peak_pagefile",
+            "private",
+            "own_working",
+        )
+    ]
+    _fields_.append(("shared", ctypes.c_uint64))
+
+
+kernel.K32GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.POINTER(Memory), w.DWORD]
+
+
+def own_pixels():
+    """Places and sizes are in the pixels of the screen, whatever its scale is."""
+    if not user.SetProcessDpiAwarenessContext(w.HANDLE(-4)):
+        raise Failed("this Python cannot see the pixels of the screen")
+
+
+def persons_file():
+    """The kept puzzle of the person who runs this, by content and time, which must be the same after it."""
+    kept = Path(os.environ["LOCALAPPDATA"]) / "Sudoku" / "puzzle.sdk"
+    return (kept.read_bytes(), kept.stat().st_mtime_ns) if kept.exists() else None
+
+
+class Sudoku:
+    """One running program with a folder of its own."""
+
+    def __init__(self, program, client, home, quick=False):
+        self.home = Path(home)
+        self.kept = self.home / "Sudoku" / "puzzle.sdk"
+        env = dict(os.environ, LOCALAPPDATA=str(home), USERPROFILE=str(home))
+        shown = subprocess.STARTUPINFO()
+        shown.dwFlags, shown.wShowWindow = (
+            subprocess.STARTF_USESHOWWINDOW,
+            1,
+        )  # in front, on a desktop that nobody sees
+        self.reader = None
+        self.started = time.perf_counter()
+        self.process = subprocess.Popen(
+            [str(program)], env=env, cwd=home, startupinfo=shown
+        )
+        try:
+            self.window = self.wait(self.find, "no window came")
+            if quick:  # what is measured is not held up by a look at files
+                return
+            # It makes a puzzle at its first start and keeps it: in an empty folder that proves that it uses the folder.
+            self.wait(
+                self.kept.exists,
+                "its files are not in the folder that it was given",
+            )
+            if client:
+                self.listen(client)
+        except BaseException:
+            self.stop()
+            raise
+
+    def listen(self, client):
+        """Start the client that sees the window through UI Automation."""
+        self.reader = subprocess.Popen(
+            [str(client), str(self.window), "behind"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+        )
+        if self.reader.stdout.readline().strip() != "ready":
+            raise Failed("UI Automation does not see the window")
+
+    def first_frame(self):
+        """The milliseconds from the start until the window has painted what it is asked to, and answers."""
+        user.UpdateWindow(self.window)
+        self.send(0)
+        return (time.perf_counter() - self.started) * 1000
+
+    def find(self):
+        found = []
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        def each(window, _):
+            pid, name = w.DWORD(), ctypes.create_unicode_buffer(64)
+            user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+            user.GetClassNameW(window, name, 64)
+            if (
+                pid.value == self.process.pid
+                and name.value == "ImpossibleSDK.Window"
+                and user.IsWindowVisible(window)
+            ):
+                found.append(window)
+            return True
+
+        user.EnumWindows(each, 0)
+        return found[0] if found else None
+
+    def wait(self, what, otherwise, limit=15.0):
+        end = time.monotonic() + limit
+        while not (got := what()):
+            if self.process.poll() is not None:
+                raise Failed(f"it ended early with {self.process.returncode}")
+            if time.monotonic() > end:
+                raise Failed(otherwise)
+            time.sleep(0.01)
+        return got
+
+    def stop(self):
+        """Whatever still runs, with its children."""
+        for one in (self.reader, self.process):
+            if one and one.poll() is None:
+                subprocess.run(
+                    ["taskkill.exe", "/F", "/T", "/PID", str(one.pid)],
+                    check=False,
+                    capture_output=True,
+                )
+                one.wait(10)
+        if self.reader:
+            self.reader.stdin.close()
+            self.reader.stdout.close()
+
+    def send(self, message, key=0, at=0):
+        answered = user.SendMessageTimeoutW(
+            self.window, message, key, at, 2, ANSWER_MS, None
+        )
+        there = self.process.poll() is None and user.IsWindow(self.window)
+        if not answered and there:
+            raise Failed(
+                f"the window did not answer within {ANSWER_MS // 1000} seconds"
+            )
+
+    def ask(self, step):
+        self.reader.stdin.write(step + "\n")
+        self.reader.stdin.flush()
+        line = self.reader.stdout.readline()
+        if not line:
+            raise Failed(f"nothing answered {step!r}")
+        return line.rstrip("\r\n")
+
+    def names(self):
+        """Every element by name, with whether it can be used now."""
+        found = (one.rpartition("~") for one in self.ask("names").split("|") if one)
+        return {name: enabled == "1" for name, _, enabled in found}
+
+    def key(self, key, times=1):
+        code = KEYS.get(key) or ord(key)
+        for _ in range(times):
+            self.send(0x100, code)
+            self.send(0x101, code)
+
+    def click(self, name, twice=False):
+        box = self.ask("box " + name)
+        if not re.fullmatch(r"-?\d+( -?\d+){3}", box):
+            raise Failed(f"there is no {name!r} to click")
+        left, top, right, bottom = map(int, box.split())
+        at = w.POINT((left + right) // 2, (top + bottom) // 2)
+        user.ScreenToClient(self.window, ctypes.byref(at))
+        self.press(at.x, at.y, twice)
+
+    def press(self, x, y, twice=False):
+        """The real pointer is elsewhere, so Windows says after the move that the pointer has left. That has to
+        come before the press: between a press and its release it takes the press away, as it should."""
+        at = (y & 0xFFFF) << 16 | (x & 0xFFFF)
+        self.send(0x200, 0, at)
+        for message, key in ((0x201, 1), (0x202, 0)) + (
+            ((0x203, 1), (0x202, 0)) if twice else ()
+        ):
+            if not user.PostMessageW(self.window, message, key, at):
+                raise Failed("the window took no press")
+
+    def wheel(self, notches):
+        box = w.RECT()
+        user.GetWindowRect(self.window, ctypes.byref(box))
+        x, y = (box.left + box.right) // 2, (box.top + box.bottom) // 2
+        self.send(
+            0x20A, (notches * 120 & 0xFFFF) << 16, (y & 0xFFFF) << 16 | (x & 0xFFFF)
+        )
+
+    def do(self, step):
+        """A step of UI Automation that has to succeed."""
+        if (got := self.ask(step)) != "done":
+            raise Failed(f"{step!r} gave {got!r}")
+
+    def close(self):
+        """Close it as its cross does. The kept puzzle is written, and it ends with 0."""
+        self.send(0x10)
+        try:
+            code = self.process.wait(15)
+        except subprocess.TimeoutExpired:
+            raise Failed("it did not close within 15 seconds") from None
+        self.stop()
+        if code:
+            raise Failed(f"it ended with {code}")
+
+    def size(self, width, height):
+        """Make the page as large as asked for, in the measure of 100 percent."""
+        inner, outer = w.RECT(), w.RECT()
+        user.GetClientRect(self.window, ctypes.byref(inner))
+        user.GetWindowRect(self.window, ctypes.byref(outer))
+        dpi = user.GetDpiForWindow(self.window)
+        wide = outer.right - outer.left - inner.right + round(width * dpi / 96)
+        high = outer.bottom - outer.top - inner.bottom + round(height * dpi / 96)
+        user.SetWindowPos(
+            self.window, None, 0, 0, wide, high, 0x16
+        )  # only the size, and the front stays
+
+    def page(self):
+        """The size of the page in the measure of 100 percent."""
+        inner, dpi = w.RECT(), user.GetDpiForWindow(self.window)
+        user.GetClientRect(self.window, ctypes.byref(inner))
+        return round(inner.right * 96 / dpi), round(inner.bottom * 96 / dpi)
+
+    def repaint(self):
+        """The seconds of one whole repaint, asked for and waited for."""
+        before = time.perf_counter()
+        if not user.RedrawWindow(
+            self.window, None, None, 0x105
+        ):  # all of it, with its frame, now
+            raise Failed("the window cannot be painted")
+        self.send(0)
+        return time.perf_counter() - before
+
+    def counts(self):
+        """Private bytes, private working set, kernel handles, GDI and USER objects."""
+        handle = int(self.process._handle)
+        memory, handles = Memory(), w.DWORD()
+        memory.size = ctypes.sizeof(memory)
+        if not kernel.K32GetProcessMemoryInfo(
+            handle, ctypes.byref(memory), memory.size
+        ):
+            raise Failed("Windows does not tell its memory")
+        kernel.GetProcessHandleCount(handle, ctypes.byref(handles))
+        return {
+            "private bytes": memory.private,
+            "private working set": memory.own_working,
+            "kernel handles": handles.value,
+            "GDI objects": user.GetGuiResources(handle, 0),
+            "USER objects": user.GetGuiResources(handle, 1),
+        }
+
+    def processor(self):
+        """The seconds of processor time it has used."""
+        times = [w.FILETIME() for _ in range(4)]
+        kernel.GetProcessTimes(int(self.process._handle), *map(ctypes.byref, times))
+        return sum((t.dwHighDateTime << 32 | t.dwLowDateTime) / 1e7 for t in times[2:])

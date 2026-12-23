@@ -6,7 +6,7 @@
 #include <impossible/thread.h>
 #include <impossible/uia.h>
 
-enum { OPENING_MS = 300 }; // so long nobody waits for a window
+enum { OPENING_MS = 150 }; // so long nobody waits for a window
 static SaveFile file;
 static View view;
 static Accessible reader;
