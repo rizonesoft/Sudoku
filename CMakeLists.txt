@@ -12,3 +12,6 @@ impossible_add_program(window-tests CONSOLE TIER 0 SOURCES tests/window_tests.c 
 impossible_add_program(flow-tests CONSOLE TIER 1 SOURCES tests/flow_tests.c src/flow.c src/maker.c src/window.c src/keys.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/grid.c ${ENGINE} ${STYLE})
 impossible_add_program(Sudoku-capture WINDOW TIER 1 SOURCES tests/capture.c src/window.c src/keys.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/grid.c ${ENGINE} ${STYLE})
 impossible_add_program(live-window WINDOW TIER 1 SOURCES tests/live_window.c src/flow.c src/maker.c src/window.c src/keys.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
+# The live window test measures how long the disk takes to write the save.
+set_source_files_properties(src/store_file.c PROPERTIES COMPILE_DEFINITIONS
+    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,live-window>:im_file_lock_write=timed_lock_write>")

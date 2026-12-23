@@ -689,6 +689,9 @@ class Transactions(unittest.TestCase):
         # Use a repeatable puzzle with room for two placements of the same digit.
         self.assertEqual(self.call("save", 1)[-1][0], WRITTEN)
         ui, windows, app = self.open_window(APP.with_name("live-window.exe"))
+        # Its times are the program's own, so nothing of ordinary priority may take the processor from it.
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.assertTrue(kernel.SetPriorityClass(w.HANDLE(int(app._handle)), 0x80))
         hwnd = w.HWND(windows[0])
 
         def paint(step, limit=15):
