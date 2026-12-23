@@ -219,6 +219,10 @@ def done(listing):
     return keys, gestures
 
 
+def with_shift(key):
+    return "17 16 " + key[3:] if key.startswith("17 ") else "16 " + key
+
+
 def key_faults(text, listing):
     """Each key that the guide leaves out, invents or tells wrongly."""
     real, _ = done(listing)
@@ -240,9 +244,8 @@ def key_faults(text, listing):
     for place, table in tables.items():
         effects = dict(real[place])
         for key, effect in real[place].items():
-            same = {
-                real[place].get(key.replace("16 ", ""))
-            }  # Shift makes no difference
+            plain = key.replace("16 ", "")  # Shift makes no difference
+            same = {real[place].get(plain)} if plain != key else set()
             if place not in (
                 "page",
                 "button",
@@ -277,13 +280,23 @@ def key_faults(text, listing):
                 or "The other keys of the page do nothing here." not in text
             ):
                 faults.append("typing: other keys of the page")
+        # Shift changes nothing that is told, and Alt counts only by itself.
+        for key in table:
+            shifted = with_shift(key)
+            if "16 " in key or key == "18" or shifted in table:
+                continue
+            if real[place].get(shifted) != real[place].get(key):
+                faults.append(f"{place}: {shifted} is not as {key}")
         if place in AS_ON_THE_PAGE:  # each key by itself, whatever else does the same
             kept = AS_ON_THE_PAGE[place]
-            faults += [
-                f"{place}: {key} no longer does what it does on the page"
-                for key, effect in real["page"].items()
-                if (not kept or effect.split()[0] in kept) and key not in real[place]
-            ]
+            for key, effect in real["page"].items():
+                if {key, key.replace("16 ", "")} & table.keys():
+                    continue  # told here, and compared below
+                if place == "locked" and key in ("16 51", "16 99"):
+                    continue  # the sentence above
+                goes_on = not kept or effect.split()[0] in kept
+                if real[place].get(key) != (effect if goes_on else None):
+                    faults.append(f"{place}: {key} is not as on the page")
         if place in FIRST:  # what they press is what Escape does, or Start or Try again
             effect, words = FIRST[place]
             if words not in text or {effects.get("13"), effects.get("32")} != {effect}:
@@ -624,6 +637,21 @@ class Readme(unittest.TestCase):
         ):
             self.assertIn(old, listing)
             self.assertTrue(key_faults(text, listing.replace(old, new)), new)
+        # Each key that a place has or takes over from the page, with another command and with none.
+        real = done(listing)[0]
+        for place in real:
+            taken_over = real["page"] if place in AS_ON_THE_PAGE else ()
+            for key in {*real[place], *taken_over}:
+                was = f"{place}\t{key}\t{real[place].get(key)}\n"
+                rest = listing.replace(was, "")
+                self.assertEqual(rest != listing, key in real[place])
+                for effect in ("undo", "redo"):
+                    if effect != real[place].get(key):
+                        wrong = f"{place}\t{key}\t{effect}\n"
+                        self.assertTrue(key_faults(text, rest + wrong), wrong)
+                # The guide says nothing of Ctrl in a menu or a dialog, so nobody misses it there.
+                if key in real[place] and (taken_over or "17 " not in key):
+                    self.assertTrue(key_faults(text, rest), f"no {was}")
         for old, new in (
             ("beside question\tnothing", "beside question\tcancel"),
             ("mouse beside waiting\tnothing", "mouse beside waiting\tcancel"),
