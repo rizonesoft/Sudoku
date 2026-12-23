@@ -1837,7 +1837,9 @@ class Transactions(unittest.TestCase):
                     hwnd, 0x100, ord("0") + step, 0, 0, limit * 1000, None
                 )
             )
-            return self.line(app, limit)
+            out = self.line(app, limit)
+            print("LINE", step, out, file=__import__("sys").stderr, flush=True)
+            return out
 
         baseline = {}
         verified = set()
