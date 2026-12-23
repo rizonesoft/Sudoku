@@ -6,6 +6,16 @@
 
 static SaveFile file;
 static im_file_tx_stage observed;
+/* How often a puzzle was made to read, save or credit one. */
+static int makings;
+MakeStatus counted_make(uint32_t seed, int level, Work work, Puzzle *out) {
+    makings++;
+    return make(seed, level, work, out);
+}
+MakeStatus counted_daily_make(Date selected, Date today, uint32_t attempts, Daily *out) {
+    makings++;
+    return daily_make(selected, today, attempts, out);
+}
 
 static void report(SaveResult result) {
     im_file_test_stats stats = im_file_test_get_stats();
@@ -211,6 +221,43 @@ int im_main(void) {
                 return 23;
         report(result);
         return 0;
+    }
+    // A Master puzzle, or that of today, from its first digit to its credit: it is made once and never again.
+    if (im_equal(mode, "played")) {
+        static SaveFile opened;
+        Date today = {2026, 12, 19}; // a Saturday, whose puzzle is a Master one
+        Daily made = {0};
+        bool day = seed == 2;
+        if ((day ? daily_make(today, today, DEFAULT_WORK.attempts, &made)
+                 : make(1, MASTER, DEFAULT_WORK, &made.puzzle)) != MAKE_OK)
+            return 40;
+        Statistics had = file.current.stats[made.puzzle.level];
+        makings = 0;
+        if (save_replace(&file, day ? DAILY_PUZZLE : GENERATED, &made) != SAVE_WRITTEN || makings)
+            return 41;
+        Game *g = &file.current.game;
+        Hint hint;
+        bool placed = false;
+        for (int n = 0; !placed; n++) { // hints until one has placed a digit
+            if (n == 200 || save_hint(&file, &hint) != HINT_WHERE || hint_next(g, &hint) != HINT_WHY)
+                return 42;
+            placed = hint_next(g, &hint) == HINT_PLACE;
+            if (save_apply_hint(&file, &hint, 20, today) != HINT_APPLIED || file.dirty || makings)
+                return 43;
+        }
+        for (unsigned i = 0; i < 81; i++) {
+            if (g->board.grid[i])
+                continue;
+            Move move = save_edit_at(&file, i, PLACE, g->answer[i], 30, today);
+            if (move != (g->board.solved ? FINISHED : CHANGED) || file.dirty || makings)
+                return 44;
+        }
+        const Statistics *has = &file.current.stats[made.puzzle.level];
+        if (!g->board.solved || !file.current.credited || has->solved != had.solved + 1 ||
+            (day && file.current.streak.count != 1))
+            return 45;
+        // Another program has no proof of it, and makes it once.
+        return save_open(&opened, 1) == SAVE_RESTORED && opened.current.credited && makings == 1 ? 0 : 46;
     }
     // Another puzzle in the place of a game whose last move could not be saved: an Easy one, or that of a
     // day.

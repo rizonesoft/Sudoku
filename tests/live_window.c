@@ -954,6 +954,49 @@ static bool answered(void) {
     }
     return false;
 }
+/* Whether the computer itself stood still. This thread has nothing to do with the program: it saves a few
+   bytes again and again, as a new puzzle is saved too, and keeps how long that took at worst. */
+static struct {
+    _Atomic bool stop;
+    _Atomic uint64_t begun, worst;
+    char *path;
+    im_thread *thread;
+} probe;
+static void probing(void *unused) {
+    (void)unused;
+    while (!probe.stop) {
+        uint64_t from = now();
+        probe.begun = from;
+        bool written = im_write(probe.path, "probe", 5, true, "probe") == IM_OK;
+        uint64_t took = now() - from;
+        if (written && took > probe.worst)
+            probe.worst = took;
+        im_thread_sleep_ms(1);
+    }
+}
+static bool probe_start(void) {
+    char *folder = NULL;
+    im_text path = {0};
+    if (im_app_data_dir("SudokuProbe", &folder) != IM_OK)
+        return false;
+    im_add(&path, folder);
+    im_add(&path, "\\probe");
+    im_free(folder);
+    probe.stop = false;
+    probe.path = path.data;
+    return !path.failed && im_thread_start(&probe.thread, probing, NULL) == IM_STATUS_OK;
+}
+static bool probe_end(void) {
+    probe.stop = true;
+    bool ok = im_thread_join(&probe.thread) == IM_STATUS_OK && im_delete(probe.path) == IM_OK;
+    im_free(probe.path);
+    return ok;
+}
+/* The longest it has taken since, also while it still goes on. */
+static uint64_t probe_worst(void) {
+    uint64_t running = now() - probe.begun;
+    return running > probe.worst ? running : probe.worst;
+}
 /* A game that has begun is asked for. From the press of Start to the painted puzzle a stock takes no time. */
 static bool levels(im_window *win, im_canvas *canvas, int way) {
     static Position before;
@@ -971,6 +1014,7 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
                 !question_shown(&view) || g->started)
                 return false;
             native_paint(win, canvas);
+            probe.worst = 0;
             uint64_t from = now();
             if (!reply(win, way, start ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE))
                 return false;
@@ -985,10 +1029,11 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
         }
         if (!arrives(GENERATED, level))
             return false;
-        // Each level by each way. The computer has other work, so what was late is tried twice more.
+        // Each level by each way. A late one is the program's fault, and is not tried again, unless the
+        // computer stood still meanwhile: then the probe was late as well.
         if (ms <= 50)
             level++, late = 0;
-        else if (++late == 3)
+        else if (probe_worst() <= 50 || ++late == 20)
             return false;
     }
     // Nothing in stock: it shows that it is made, and Cancel leaves the game.
@@ -1175,7 +1220,10 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
             file.current.streak.last != last)
             return false;
     }
-    if (!levels(win, canvas, way))
+    if (!probe_start())
+        return false;
+    bool all = levels(win, canvas, way);
+    if (!probe_end() || !all)
         return false;
     if (!bring_back())
         return false;
