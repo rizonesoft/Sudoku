@@ -49,7 +49,7 @@ title: "TODO-01 -- Sudoku"
 | 15 | §15 | Playing by pointer, touch and keyboard | §14 | [x] |
 | 16 | §16 | Messages: hint, check and result | §15, §7, §8 | [x] |
 | 17 | §17 | Level and More menus | §15, §4, §5 | [x] |
-| 18 | §18 | New puzzle and pause | §16, §17 | [ ] |
+| 18 | §18 | New puzzle and pause | §16, §17 | [x] |
 | 19 | §19 | One's own puzzle in the window | §18, §5 | [ ] |
 | 20 | §20 | Statistics and help | §8, §17, §19 | [ ] |
 | 21 | §21 | Settings | §8, §19, §20 | [ ] |
@@ -841,9 +841,12 @@ Nothing that was worked for is lost without a question.
 - [x] Hide the grid and stop the clock with the button and P in `src/flow.c`. Done when: the state Paused passes, two puzzles under a pause are the same pixels, and no digit or message is on the page that §23 reads from. Cheaper substitute: a dimmed grid.
 - [x] Go on with Resume, P or Escape and take no other input while paused. Done when: the same grid, square, notes and steps are there, the time goes on from where it stopped, and digits typed behind the cover do nothing. Cheaper substitute: a new clock.
 - [x] Pause when the window is minimised or the session locks. Done when: the time is the same after ten minutes away. Cheaper substitute: running on.
-- [ ] Commit: `window: new puzzle and pause`
+- [x] Commit: `window: new puzzle and pause`
 
 **Test checkpoint:** `python3 -m unittest tests.test_window tests.test_store tests.test_store_file` exits 0 with `flow-tests` and the live window, and fails when the pause, the wake-up or the replacement is taken out of the program; `python3 tools/check_native.py "New puzzle" "Paused"` exits 0 on frames and layouts of the built program in both themes, and fails when one element is moved by a pixel.
+
+> **Verified:** 2026-12-23 | §18 | 5064d8865c083def878c6e7eff5276d63a7f76a0
+> **Review:** `docs/reviews/d01-t01-s18.json`
 
 ## 19. One's own puzzle in the window
 

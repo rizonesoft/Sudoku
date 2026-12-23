@@ -1,10 +1,10 @@
 {
   "README.md": {
-    "abe301db2cf9 <img alt=\"Impossible Sudoku: Sudoku with a gener": [7, 13, 16],
-    "2fc1cd380053 Sudoku for Windows with hints that explain thems": [7, 8, 13, 16],
-    "639db6bada63 > **Status: being built, no release yet.** You c": [7, 8, 13, 16, -18, -26],
-    "3a31f96b7363 <img alt=\"A puzzle being played: the grid with o": [7, 8, 13, 16],
-    "ac4c270197f1 <img alt=\"The second step of a hint: a square wi": [7, 8, 13, 16],
+    "abe301db2cf9 <img alt=\"Impossible Sudoku: Sudoku with a gener": [7, 8, 13, 16, 18],
+    "2fc1cd380053 Sudoku for Windows with hints that explain thems": [7, 8, 13, 16, 18],
+    "e233b32421c7 > **Status: being built, no release yet.** You c": [7, 8, 13, 16, 18, -19, -26],
+    "3a31f96b7363 <img alt=\"A puzzle being played: the grid with o": [7, 8, 13, 16, 18],
+    "ac4c270197f1 <img alt=\"The second step of a hint: a square wi": [7, 8, 13, 16, 18],
     "fa9554fdfb4c Choose a square and press a digit. The arrow key": [14, 15, 16],
     "91766c9a52ff On your own PC, in one small file that Sudoku wr": [8],
     "1ee088207526 Every part of the page can be reached by keyboar": [15, -23]

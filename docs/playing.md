@@ -1,10 +1,6 @@
 # How to play
 <!-- D01 T01 §3, §13, §14, §17 -->
 
-<!-- review -->
-In review: New puzzle and pause. The program on `main` does it, and its last checks still run.
-<!-- /review -->
-
 Fill the grid so that each row, each column and each box of nine squares has the digits 1 to 9 once. Each puzzle has one solution, and you never have to guess.
 
 <picture>
