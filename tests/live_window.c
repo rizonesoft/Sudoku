@@ -87,6 +87,15 @@ static char **own_name(int *count) {
 #undef im_window_close
 #undef im_clock_local_date
 
+static bool failed_at(int line) {
+    im_text x = {0};
+    im_add(&x, "line ");
+    im_add_number(&x, (uint64_t)line, 1);
+    im_add(&x, "; ");
+    im_print(x.data);
+    im_text_free(&x);
+    return false;
+}
 /* The one call that waits for the disk. CMakeLists.txt puts this in its place in the save of this program, so
    that a test knows how much of a measured time was the disk's, on the thread and in the start that waited
    for it. */
@@ -132,7 +141,7 @@ static bool (*native_event)(im_window *, const im_event *);
 static unsigned text_size; /* what Windows says instead of its own setting */
 static bool snapshot(const im_window *win, im_appearance *out) {
     if (!im_appearance_read_window(win, out))
-        return false;
+        return failed_at(__LINE__);
     out->palette.theme = sample == 2 ? IM_CONTRAST : sample == 1 ? IM_LIGHT : IM_DARK;
     out->transparency_enabled = sample != 4;
     out->reduced_animation = out->reduced_animation || alone;
@@ -245,7 +254,7 @@ static bool repaint_failing(int times, im_window *win, im_canvas *canvas) {
     size_t bytes = (size_t)canvas->width * canvas->height * 4;
     uint32_t *picture = im_alloc(bytes);
     if (!picture)
-        return false;
+        return failed_at(__LINE__);
     memcpy(picture, canvas->pixels, bytes);
     view.allocator.alloc = fault;
     refusals = times;
@@ -296,7 +305,7 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     grid_release(&view.board);
     if (!repaint_failing(1, win, canvas) || view.board.repainted != 81 ||
         memcmp(&before, &view.game->board, sizeof before))
-        return false;
+        return failed_at(__LINE__);
     im_rect first = grid_focus(&view, 0), second = grid_focus(&view, 1);
     im_event events[] = {{.kind = IM_POINTER_MOVE, .x = first.left + 10, .y = first.top + 10},
                          {.kind = IM_POINTER_MOVE, .x = first.left + 12, .y = first.top + 12},
@@ -315,11 +324,11 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     uint32_t base = canvas->pixels[first.top * canvas->width + first.left + 15];
     for (unsigned i = 0; i < sizeof events / sizeof events[0]; i++) {
         if (native_event(win, &events[i]) != (i != 1) || view.hovered_cell != cells[i])
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         if (failed || view.board.repainted != counts[i] ||
             (canvas->pixels[first.top * canvas->width + first.left + 15] != base) != (cells[i] == 0))
-            return false;
+            return failed_at(__LINE__);
     }
     // Fail while drawing a new digit, after one edited square has been drawn.
     view.game->board.grid[0] = 0;
@@ -330,18 +339,18 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     im_glyph_cache_clear(&view.board.glyphs);
     if (!repaint_failing(1, win, canvas) || painted_before_fault < 1 || view.board.repainted != 81 ||
         memcmp(&edited, &view.game->board, sizeof edited))
-        return false;
+        return failed_at(__LINE__);
     view.game->board.colour[41] = (before.colour[41] + 1) % 4;
     if (!repaint_failing(2, win, canvas) || view.board.repainted != 81)
-        return false;
+        return failed_at(__LINE__);
     view.game->board.colour[40] = (before.colour[40] + 1) % 4;
     repaint(win, canvas);
     if (failed || view.board.repainted != 1)
-        return false;
+        return failed_at(__LINE__);
     size_t bytes = (size_t)view.board.image.width * view.board.image.height * 4;
     void *copy = im_alloc(bytes);
     if (!copy)
-        return false;
+        return failed_at(__LINE__);
     memcpy(copy, view.board.image.pixels, bytes);
     grid_release(&view.board);
     repaint(win, canvas);
@@ -361,13 +370,13 @@ static bool send_button(im_window *win, Command cmd, bool release) {
                       .x = (int64_t)((b.left + b.right) / 2) * view.scale / (IM_ONE * 1LL * IM_ONE),
                       .y = (int64_t)((b.top + b.bottom) / 2) * view.scale / (IM_ONE * 1LL * IM_ONE)};
         if (!native_event(win, &e) || view.pressed != cmd)
-            return false;
+            return failed_at(__LINE__);
         if (!release)
             return true;
         e.kind = IM_POINTER_UP;
         return native_event(win, &e) && view.feedback == cmd && !view.pressed;
     }
-    return false;
+    return failed_at(__LINE__);
 }
 static bool tap_cell(im_window *win, int i) {
     im_rect r = grid_focus(&view, i);
@@ -377,7 +386,7 @@ static bool tap_cell(im_window *win, int i) {
                   .x = (r.left + r.right) / 2,
                   .y = (r.top + r.bottom) / 2};
     if (!native_event(win, &e) || view.pressed != LOCK_CELL)
-        return false;
+        return failed_at(__LINE__);
     e.kind = IM_TOUCH_UP;
     return native_event(win, &e) && view.feedback == LOCK_CELL && !view.pressed;
 }
@@ -409,13 +418,13 @@ static bool leaves(im_window *win) {
             up.kind = kind[2];
             view.feedback = NONE;
             if (!native_event(win, &e) || view.pressed != cmd || !native_event(win, &out))
-                return false;
+                return failed_at(__LINE__);
             if (way % 2 && (e.kind = kind[1], !native_event(win, &e)))
-                return false;
+                return failed_at(__LINE__);
             if (!(way % 2))
                 up.x = up.y = 0;
             if (!native_event(win, &up) || view.pressed || view.feedback || view.lock || view.notes)
-                return false;
+                return failed_at(__LINE__);
         }
         left++;
     }
@@ -437,14 +446,14 @@ static bool keypad(im_window *win) {
             int selected = view.game->board.selected;
             if (!native_event(win, &e) || view.lock != d || view.game->board.selected != selected ||
                 !native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27}) || view.lock)
-                return false;
+                return failed_at(__LINE__);
             // The key of its own that says the same is no digit.
             e.key = navigation[d - 1];
             e.keypad_digit = 0;
             e.mods = IM_MOD_SHIFT;
             native_event(win, &e);
             if (view.lock)
-                return false;
+                return failed_at(__LINE__);
             view.game->board.selected = selected;
         }
     return true;
@@ -459,12 +468,12 @@ static bool actions(im_window *win) {
     while (clue < 81 && !g->clues[clue])
         clue++;
     if (i == 81 || clue == 81)
-        return false;
+        return failed_at(__LINE__);
     int other = i + 1;
     while (other < 81 && g->clues[other])
         other++;
     if (other == 81)
-        return false;
+        return failed_at(__LINE__);
     int digit = g->answer[i];
     if (!native_event(win, &(im_event){.kind = IM_KEY_DOWN,
                                        .key = '0' + digit,
@@ -473,54 +482,54 @@ static bool actions(im_window *win) {
         view.lock != digit || !tap_cell(win, clue) || g->cursor || !tap_cell(win, i) || g->cursor != 1 ||
         p->selected != i || p->grid[i] != digit || file.dirty || !tap_cell(win, i) || g->cursor != 1 ||
         !tap_cell(win, other) || p->grid[other] != digit || g->cursor != 2 || file.dirty)
-        return false;
+        return failed_at(__LINE__);
     native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
     if (view.lock || !send_button(win, TOOL_UNDO, true) || p->grid[other] ||
         !send_button(win, TOOL_UNDO, true) || p->grid[i])
-        return false;
+        return failed_at(__LINE__);
     p->selected = clue;
     if (!send_button(win, DIGIT_1, true) || view.move != FIXED_CELL || g->cursor)
-        return false;
+        return failed_at(__LINE__);
     p->selected = i;
     g->auto_check = true;
     for (int d = 1; d <= 9; d++) {
         if (!send_button(win, DIGIT_1 + d - 1, true) || p->grid[i] != d || g->cursor != (unsigned)d ||
             view.move != (d == g->answer[i] ? CHANGED : WRONG) || file.dirty)
-            return false;
+            return failed_at(__LINE__);
     }
     // One step back, so that each of the buttons can be used.
     if (!send_button(win, TOOL_UNDO, true) || !leaves(win) || !keypad(win) ||
         !send_button(win, TOOL_REDO, true) || p->grid[i] != 9)
-        return false;
+        return failed_at(__LINE__);
     if (!send_button(win, TOOL_NOTES, true) || !view.notes || !send_button(win, DIGIT_1, true) ||
         view.move != OCCUPIED || g->cursor != 9)
-        return false;
+        return failed_at(__LINE__);
     if (!send_button(win, TOOL_ERASE, true) || p->grid[i])
-        return false;
+        return failed_at(__LINE__);
     for (int n = 0; n < 3; n++)
         if (!send_button(win, DIGIT_1, true) || p->notes[i] != (n % 2 ? 0 : 2))
-            return false;
+            return failed_at(__LINE__);
     native_event(win,
                  &(im_event){.kind = IM_KEY_DOWN, .key = '2', .mods = IM_MOD_SHIFT, .physical_shift = true});
     if (view.lock != 2 || !tap_cell(win, i) || p->grid[i] || p->notes[i] != 6 || !tap_cell(win, i) ||
         p->grid[i] || p->notes[i] != 2 || file.dirty)
-        return false;
+        return failed_at(__LINE__);
     native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
     if (!send_button(win, TOOL_ERASE, true) || p->notes[i])
-        return false;
+        return failed_at(__LINE__);
     if (!send_button(win, TOOL_UNDO, true) || p->notes[i] != 2 || !send_button(win, TOOL_REDO, true) ||
         p->notes[i])
-        return false;
+        return failed_at(__LINE__);
     if (!send_button(win, TOOL_NOTES, true) || view.notes)
-        return false;
+        return failed_at(__LINE__);
     if (!send_button(win, DIGIT_1 + g->answer[i] % 9, true))
-        return false;
+        return failed_at(__LINE__);
     p->selected = clue;
     if (!send_button(win, TOOL_CHECK, true) || view.check.wrong != 1 || p->selected != i)
-        return false;
+        return failed_at(__LINE__);
     if (!send_button(win, TOOL_ERASE, true) || !send_button(win, TOOL_HINT, true) || !g->hint_used ||
         view.hint.stage != HINT_WHERE || view.hint_cell < 0 || file.dirty)
-        return false;
+        return failed_at(__LINE__);
     return true;
 }
 
@@ -535,7 +544,7 @@ static bool press(im_window *win, im_pointer_kind device, im_rect box, im_fixed 
                   .x = (int)((int64_t)(box.left + box.right) / 2 * scale / IM_ONE / IM_ONE),
                   .y = (int)((int64_t)(box.top + box.bottom) / 2 * scale / IM_ONE / IM_ONE)};
     if (!native_event(win, &e))
-        return false;
+        return failed_at(__LINE__);
     if (between)
         native_paint(win, between);
     e.kind = touch ? IM_TOUCH_UP : IM_POINTER_UP;
@@ -553,10 +562,10 @@ static bool choose(im_window *win, int way, int i) {
     }
     for (int n = 0; n < 8 && view.game->board.selected / 9 != i / 9; n++)
         if (!type(win, 40))
-            return false;
+            return failed_at(__LINE__);
     for (int n = 0; n < 8 && view.game->board.selected != i; n++)
         if (!type(win, 37))
-            return false;
+            return failed_at(__LINE__);
     return view.game->board.selected == i;
 }
 /* What was typed stays through every appearance: the board, its history, notes on, the lock and the square.
@@ -567,13 +576,13 @@ static bool keeps(im_window *win, im_canvas *canvas) {
     uint8_t clues[81];
     memcpy(clues, g->clues, sizeof clues);
     if (game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     layout(&view);
     int i = 0;
     while (i < 81 && (g->clues[i] || g->board.grid[i]))
         i++;
     if (i == 81 || !choose(win, 3, i) || !type(win, 'N') || !view.notes)
-        return false;
+        return failed_at(__LINE__);
     // Notes by both key blocks, taken away by each key that erases, then an entry the same way.
     static const int erasers[] = {'0', 0x60, 8, 46};
     for (int entry = 0; entry < 2; entry++) {
@@ -581,28 +590,28 @@ static bool keeps(im_window *win, im_canvas *canvas) {
             if (!type(win, '1') || (entry ? g->board.grid[i] != 1 : g->board.notes[i] != 2) ||
                 !type(win, 0x62) || (entry ? g->board.grid[i] != 2 : g->board.notes[i] != 6) ||
                 !type(win, erasers[k]) || g->board.grid[i] || g->board.notes[i])
-                return false;
+                return failed_at(__LINE__);
         if (!type(win, 'N') || view.notes == !entry)
-            return false;
+            return failed_at(__LINE__);
     }
     if (!type(win, '3') || !view.notes)
-        return false;
+        return failed_at(__LINE__);
     uint8_t colour = g->board.colour[i];
     for (int n = 1; n <= 4; n++)
         if (!type(win, 'C') || g->board.colour[i] != (colour + n) % 4)
-            return false;
+            return failed_at(__LINE__);
     native_event(win,
                  &(im_event){.kind = IM_KEY_DOWN, .key = '5', .mods = IM_MOD_SHIFT, .physical_shift = true});
     before = *g;
     int kept = sample;
     for (sample = 0; sample < 5; sample++) {
         if (!native_event(win, &(im_event){.kind = IM_THEME_CHANGED}))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         before.elapsed = g->elapsed; // the clock goes on
         before.last = g->last;
         if (failed || memcmp(&before, g, sizeof before) || !view.notes || view.lock != 5 || file.dirty)
-            return false;
+            return failed_at(__LINE__);
     }
     sample = kept;
     return type(win, 'N') && !view.notes && native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27}) &&
@@ -619,7 +628,7 @@ static bool effects(im_window *win) {
     uint8_t clues[81];
     memcpy(clues, g->clues, sizeof clues);
     if (game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     layout(&view);
     int i = 0, clue = 0;
     while (g->clues[i])
@@ -629,21 +638,21 @@ static bool effects(im_window *win) {
     // A clue keeps its number, and a refusal starts no clock.
     if (!choose(win, 3, clue) || !type(win, '1') || view.move != FIXED_CELL || !type(win, 46) || g->cursor ||
         g->started || p->grid[clue] != clues[clue])
-        return false;
+        return failed_at(__LINE__);
     // Its colour can change, and goes back and forth in the history.
     if (!type(win, 'C') || p->colour[clue] != 1 || g->cursor != 1 || !chord(win, 'Z', IM_MOD_CTRL) ||
         p->colour[clue] || !chord(win, 'Y', IM_MOD_CTRL) || p->colour[clue] != 1 ||
         !chord(win, 'Z', IM_MOD_CTRL) || !chord(win, 'Z', IM_MOD_CTRL | IM_MOD_SHIFT) ||
         p->colour[clue] != 1 || !chord(win, 'Z', IM_MOD_CTRL) || g->used != 1)
-        return false;
+        return failed_at(__LINE__);
     // A new move cuts what could be redone.
     if (!choose(win, 3, i) || !type(win, '1') || p->grid[i] != 1 || g->cursor != 1 || g->used != 1 ||
         !chord(win, 'Y', IM_MOD_CTRL) || p->grid[i] != 1 || p->colour[clue])
-        return false;
+        return failed_at(__LINE__);
     // No notes over a number.
     if (!type(win, 'N') || !type(win, '2') || view.move != OCCUPIED || p->grid[i] != 1 || p->notes[i] ||
         g->cursor != 1 || !type(win, 'N') || view.notes)
-        return false;
+        return failed_at(__LINE__);
     // A digit that stands nine times has no key. The chosen square holds a 1, which a 2 would replace.
     Position kept = *p;
     int twos = 0;
@@ -656,20 +665,20 @@ static bool effects(im_window *win) {
         }
     Position full = *p;
     if (twos != 9 || !type(win, '2') || !type(win, 0x62) || memcmp(&full, p, sizeof full))
-        return false;
+        return failed_at(__LINE__);
     *p = kept;
     // Time runs from the first move, and not in pause.
     uint64_t start = g->elapsed;
     im_thread_sleep_ms(30);
     game_tick(g, now());
     if (!g->started || g->elapsed < start + 20 || !type(win, 'P') || !g->paused)
-        return false;
+        return failed_at(__LINE__);
     uint64_t still = g->elapsed;
     im_thread_sleep_ms(30);
     game_tick(g, now());
     if (g->elapsed != still || !type(win, '2') || p->grid[i] != 1 || !type(win, 27) || g->paused ||
         !type(win, 27) || g->paused)
-        return false;
+        return failed_at(__LINE__);
     im_thread_sleep_ms(30);
     game_tick(g, now());
     // A hint is asked for as its button does.
@@ -686,12 +695,12 @@ static bool solve_all(im_window *win) {
     for (int way = 0; way < 4; way++) {
         file.current.credited = false;
         if (game_init(g, clues) != SOLVE_UNIQUE)
-            return false;
+            return failed_at(__LINE__);
         layout(&view);
         int left = 0;
         for (int i = 0; i < 81; i++) {
             if (!choose(win, way, i) || g->started || g->cursor || next_frame(&view))
-                return false;
+                return failed_at(__LINE__);
             left += !clues[i];
         }
         for (int i = 0; i < 81; i++) {
@@ -700,27 +709,27 @@ static bool solve_all(im_window *win) {
             int digit = g->answer[i];
             bool done = !--left;
             if (!choose(win, way, i))
-                return false;
+                return failed_at(__LINE__);
             Element *key = view.keys; // the digit's own key
             while (key->button != (Command)(DIGIT_1 + digit - 1))
                 key++;
             if (!(way < 3 ? press(win, (im_pointer_kind)way, key->box, view.scale)
                           : type(win, (i % 2 ? 0x60 : '0') + digit)))
-                return false;
+                return failed_at(__LINE__);
             if (g->board.grid[i] != digit || !g->started || file.dirty ||
                 view.move != (done ? FINISHED : CHANGED))
-                return false;
+                return failed_at(__LINE__);
         }
         // Undo goes on with the puzzle, redo ends it again and it counts once.
         uint64_t count = file.current.stats[file.current.level].solved;
         if (!chord(win, 'Z', IM_MOD_CTRL) || g->board.solved || !chord(win, 'Y', IM_MOD_CTRL) ||
             view.move != FINISHED || file.current.stats[file.current.level].solved != count)
-            return false;
+            return failed_at(__LINE__);
         uint64_t elapsed = g->elapsed;
         game_tick(g, now() + 5000);
         layout(&view);
         if (!g->board.solved || g->elapsed != elapsed || next_frame(&view) || !file.current.credited)
-            return false;
+            return failed_at(__LINE__);
     }
     return true;
 }
@@ -736,12 +745,12 @@ static bool act(im_window *win, int way, Command c) {
                 layout(&view); // a small window is scrolled to it first
             return press(win, (im_pointer_kind)way, element(&view, i)->box, view.scale);
         }
-        return false;
+        return failed_at(__LINE__);
     }
     static int turn;
     for (int i = 0; view.focus != c; i++)
         if (i == 40 || !type(win, 9))
-            return false;
+            return failed_at(__LINE__);
     for (int i = 0; i < view.count + view.key_count; i++)
         if (element(&view, i)->button == c)
             offer("page", label(i), way);
@@ -846,7 +855,7 @@ static bool notes_after(const Position *a, const Position *b, int cell, int digi
         else if (i == cell)
             want &= ~(unsigned)(b->excluded[i] & ~a->excluded[i]);
         if (b->notes[i] != want || (i != cell && a->excluded[i] != b->excluded[i]))
-            return false;
+            return failed_at(__LINE__);
     }
     return true;
 }
@@ -875,7 +884,7 @@ static bool arrives(int origin, int level) {
     while (flow.step == FLOW_MAKING && now() - start < 12000) {
         im_thread_sleep_ms(5);
         if (!flow_tick(&flow))
-            return false;
+            return failed_at(__LINE__);
     }
     layout(&view); // as the frame does that shows the new puzzle: its title has another width
     const Save *s = &file.current;
@@ -911,7 +920,7 @@ static bool another(im_window *win, int way) {
 static bool told(im_window *win, im_canvas *canvas, int way, Command c);
 static bool hinted(im_window *win, im_canvas *canvas, int way) {
     if (!flow.maker.started) // from the first frame on, before anything is asked for
-        return false;
+        return failed_at(__LINE__);
     static const char puzzle[] =
         "070006000006000000100009304002010706080907050704030800503100007000000900000400010";
     Game *g = view.game;
@@ -920,7 +929,7 @@ static bool hinted(im_window *win, im_canvas *canvas, int way) {
         clues[i] = puzzle[i] - '0';
     OwnResult own;
     if (own_check(clues, DEFAULT_WORK, &own) != OWN_READY)
-        return false;
+        return failed_at(__LINE__);
     Save *s = &file.current;
     s->origin = OWN_PUZZLE;
     s->level = own.level;
@@ -929,10 +938,10 @@ static bool hinted(im_window *win, im_canvas *canvas, int way) {
     view.level = -1;
     file.current.credited = false;
     if (game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     view.notes = view.lock = 0;
     if (game_edit(g, FILL, 0, now()) != CHANGED)
-        return false;
+        return failed_at(__LINE__);
     settle(win);
     bool placed = false, removed = false;
     while (!g->board.solved) {
@@ -943,38 +952,38 @@ static bool hinted(im_window *win, im_canvas *canvas, int way) {
         if (!act(win, way, TOOL_HINT) || view.hint.stage != HINT_WHERE || !g->hint_used ||
             view.hint_cell < 0 || g->board.selected != view.hint_cell || !same(&before, &g->board) ||
             !said(win, view.hint.text, 752))
-            return false;
+            return failed_at(__LINE__);
         int cell = view.hint_cell;
         if (!act(win, way, SAY_NEXT) || view.hint.stage != HINT_WHY || !same(&before, &g->board) ||
             !said(win, view.hint.text, 0) || (way == 3 && view.focus != SAY_NEXT))
-            return false;
+            return failed_at(__LINE__);
         if (!act(win, way, SAY_NEXT) || !same(&before, &g->board) || g->cursor != cursor ||
             !said(win, view.hint.text, 0) || view.hint_cell != cell)
-            return false;
+            return failed_at(__LINE__);
         bool place = view.hint.stage == HINT_PLACE;
         if (!place && view.hint.stage != HINT_REMOVE)
-            return false;
+            return failed_at(__LINE__);
         if (!act(win, way, SAY_NEXT) || view.hint_cell != -1 || view.notes == place || view.focus ||
             file.dirty || g->cursor != cursor + 1)
-            return false;
+            return failed_at(__LINE__);
         after = g->board;
         for (int i = 0; i < 81; i++)
             if (i != cell && after.grid[i] != before.grid[i])
-                return false;
+                return failed_at(__LINE__);
         if (place
                 ? after.grid[cell] != g->answer[cell]
                 : after.excluded[cell] == before.excluded[cell] || after.grid[cell] ||
                       after.notes[cell] == before.notes[cell] || !(after.notes[cell] >> g->answer[cell] & 1))
-            return false;
+            return failed_at(__LINE__);
         if (!notes_after(&before, &after, cell, place ? g->answer[cell] : 0))
-            return false;
+            return failed_at(__LINE__);
         placed |= place;
         removed |= !place;
         if (g->board.solved)
             break;
         if (!said(win, "", 656) || !chord(win, 'Z', IM_MOD_CTRL) || !same(&before, &g->board) ||
             !chord(win, 'Y', IM_MOD_CTRL) || !same(&after, &g->board))
-            return false;
+            return failed_at(__LINE__);
     }
     // The end, by a hint. Its commands reach the program.
     return placed && removed && view.result && file.current.credited && said(win, view.said, 0) &&
@@ -1004,7 +1013,7 @@ static bool no_hint(im_window *win, int way, HintStatus status, const char *text
     static Hint hint;
     copy = *g;
     if (hint_start(&copy, &hint, hint_budget) != status)
-        return false;
+        return failed_at(__LINE__);
     return act(win, way, TOOL_HINT) && said(win, text, 752) && view.hint_cell == -1 &&
            message_has(&view, SAY_CLOSE) && !message_has(&view, SAY_NEXT) && !message_has(&view, SAY_NEW) &&
            g->board.selected == chosen && g->hint_used == used && g->cursor == cursor &&
@@ -1020,17 +1029,17 @@ static bool no_hints(im_window *win) {
     for (int i = 0; i < 81; i++)
         clues[i] = puzzle[i] - '0';
     if (game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     settle(win);
     // Asked for until the reasoning ends.
     for (int i = 0; i < 81; i++) {
         if (!type(win, 'H'))
-            return false;
+            return failed_at(__LINE__);
         if (view.hint.stage != HINT_WHERE)
             break;
         for (int k = 0; k < 3; k++)
             if (!act(win, 0, SAY_NEXT))
-                return false;
+                return failed_at(__LINE__);
     }
     // No making gives this puzzle, so it cannot be saved. That is said when the hint is closed, until it is
     // closed.
@@ -1068,10 +1077,10 @@ static bool messages(im_window *win) {
     uint8_t clues[81];
     // Undo takes the result away, and redo brings it back with the time of now.
     if (!chord(win, 'Z', IM_MOD_CTRL) || !said(win, "", 656) || !chord(win, 'Y', IM_MOD_CTRL) || !view.result)
-        return false;
+        return failed_at(__LINE__);
     memcpy(clues, g->clues, sizeof clues);
     if (game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     settle(win);
     int a = 0, clue = 0;
     while (g->clues[a])
@@ -1083,29 +1092,29 @@ static bool messages(im_window *win) {
         clue++;
     for (int step = 0; step < 3; step++) { // Close at every step of a hint, and Check without a mistake
         if (!type(win, 'H'))
-            return false;
+            return failed_at(__LINE__);
         for (int k = 0; k < step; k++)
             if (!act(win, 3, SAY_NEXT))
-                return false;
+                return failed_at(__LINE__);
         if (!act(win, step, SAY_CLOSE) || !said(win, "", 656) || view.hint_cell != -1 || g->cursor)
-            return false;
+            return failed_at(__LINE__);
     }
     if (!no_hints(win))
-        return false;
+        return failed_at(__LINE__);
     // A hint whose save cannot be written changes the board and stays unsaved, and the next change saves
     // both.
     if (!type(win, 'H') || !act(win, 0, SAY_NEXT) || !act(win, 0, SAY_NEXT))
-        return false;
+        return failed_at(__LINE__);
     im_file_lock *lock = hold();
     bool kept = lock && act(win, 0, SAY_NEXT) && file.dirty && g->cursor == 1 && said(win, "", 656);
     im_file_lock_release(lock);
     if (!kept || !chord(win, 'Z', IM_MOD_CTRL) || file.dirty || g->cursor)
-        return false;
+        return failed_at(__LINE__);
     if (game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     settle(win);
     if (!act(win, 0, TOOL_CHECK) || !said(win, "Everything is right so far.", 752) || !act(win, 1, SAY_CLOSE))
-        return false;
+        return failed_at(__LINE__);
     // These leave a hint where it is.
     if (!choose(win, 3, a) || !type(win, 'H') || !type(win, 'N') || !type(win, 'N') ||
         !native_event(
@@ -1114,23 +1123,23 @@ static bool messages(im_window *win) {
         !type(win, 27) || !type(win, 'P') || !type(win, 'P') || !type(win, 46) ||
         !native_event(win, &(im_event){.kind = IM_THEME_CHANGED}) || view.hint.stage != HINT_WHERE ||
         !said(win, view.hint.text, 752))
-        return false;
+        return failed_at(__LINE__);
     native_event(win, &(im_event){.kind = IM_WINDOW_FOCUS_LOST});
     native_event(win, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true});
     if (view.hint.stage != HINT_WHERE || !said(win, view.hint.text, 752))
-        return false;
+        return failed_at(__LINE__);
     // A board that is no longer the hint's starts it again, at each of its steps.
     int target = view.hint_cell;
     for (int step = 0; step < 3; step++) {
         for (int k = 0; k < step; k++)
             if (!act(win, 0, SAY_NEXT))
-                return false;
+                return failed_at(__LINE__);
         Position other = *p;
         other.notes[target] = p->notes[target] ^= 2;
         view.notes = true; // which only a number that is placed turns off
         if (!act(win, 0, SAY_NEXT) || !view.notes || view.hint.stage != HINT_WHERE ||
             view.hint_cell != target || !said(win, view.hint.text, 752) || !same(&other, p) || g->cursor)
-            return false;
+            return failed_at(__LINE__);
     }
     p->notes[target] ^= 2;
     view.notes = false;
@@ -1138,34 +1147,34 @@ static bool messages(im_window *win) {
     if (!choose(win, 0, a) || !said(win, "", 656) || !type(win, 'H') || !type(win, 'C') ||
         !said(win, "", 656) || !type(win, 'H') || !chord(win, 'Z', IM_MOD_CTRL) || !said(win, "", 656) ||
         !type(win, 'H') || !chord(win, 'Y', IM_MOD_CTRL) || !said(win, "", 656))
-        return false;
+        return failed_at(__LINE__);
     // A refusal, and a wrong number with and without "Check as I go".
     if (!choose(win, 3, clue) || !type(win, '1') || !said(win, "That number is part of the puzzle.", 752))
-        return false;
+        return failed_at(__LINE__);
     int bad = g->answer[a] % 9 + 1;
     if (!choose(win, 3, a) || !type(win, '0' + bad) || !said(win, "", 656) || !type(win, 'N') ||
         !type(win, '1') || !said(win, "Erase the number before adding notes.", 752) || !type(win, 'N') ||
         !type(win, 46))
-        return false;
+        return failed_at(__LINE__);
     g->auto_check = 1;
     if (!type(win, '0' + bad) || !said(win, "That number does not fit here.", 752))
-        return false;
+        return failed_at(__LINE__);
     // Another mistake is the one that is told and stays chosen, not the first one of the grid.
     if (!choose(win, 3, b) || !type(win, '0' + g->answer[b] % 9 + 1) ||
         !said(win, "That number does not fit here.", 752) || p->selected != b || !type(win, 46))
-        return false;
+        return failed_at(__LINE__);
     g->auto_check = 0;
     // Check and Hint name the first mistake and choose it. No hint is counted for it.
     g->hint_used = 0;
     static const char *found[] = {"One number is wrong. The first is at row 1, column 1.",
                                   "2 numbers are wrong. The first is at row 1, column 1."};
     if (a) // the first square of this puzzle is empty
-        return false;
+        return failed_at(__LINE__);
     for (int n = 0; n < 2; n++) {
         if (!choose(win, 3, b) || (n && !type(win, '0' + g->answer[b] % 9 + 1)) || !act(win, 2, TOOL_CHECK) ||
             !said(win, found[n], 752) || p->selected != a || view.hint_cell != -1 || !choose(win, 3, b) ||
             !type(win, 'H') || !said(win, found[n], 752) || p->selected != a || g->hint_used)
-            return false;
+            return failed_at(__LINE__);
     }
     return act(win, 0, TOOL_CHECK) && said(win, found[1], 752) && act(win, 0, SAY_CLOSE) &&
            said(win, "", 656) && !failed;
@@ -1180,26 +1189,26 @@ static bool open_menu(im_window *win, int way, Command owner) {
             if (view.nodes[i].button == owner)
                 at = view.nodes[i].box;
         if (!press(win, (im_pointer_kind)way, at, view.scale) || !menu_shown(&view))
-            return false;
+            return failed_at(__LINE__);
     } else {
         native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 0x12, .mods = IM_MOD_ALT});
         if (!native_event(win, &(im_event){.kind = IM_KEY_UP, .key = 0x12}) || view.focus != DIFFICULTY ||
             (owner == MORE && !type(win, 39)) || !type(win, 40) || !menu_shown(&view))
-            return false;
+            return failed_at(__LINE__);
     }
     return true;
 }
 // Open a menu as a person does and choose the entry that sends `c`, its date for the calendar.
 static bool pick(im_window *win, int way, Command owner, int c, int level, bool date) {
     if (!open_menu(win, way, owner))
-        return false;
+        return failed_at(__LINE__);
     Menus *m = &view.menus;
     size_t i = 0;
     while (i < m->menu.count && (m->sends[i] != c || m->items[i].kind == IM_MENU_SEPARATOR ||
                                  (c == PICK_LEVEL && m->levels[i] != level)))
         i++;
     if (i == m->menu.count || m->owner != (int)owner)
-        return false;
+        return failed_at(__LINE__);
     for (int k = 0; k < view.count; k++)
         if (view.nodes[k].button == owner)
             offer("page", label(k), way);
@@ -1207,7 +1216,7 @@ static bool pick(im_window *win, int way, Command owner, int c, int level, bool 
     if (way == 3) {
         while (m->menu.focus != i)
             if (!type(win, 40))
-                return false;
+                return failed_at(__LINE__);
         return type(win, date ? 39 : 13);
     }
     im_rect r = date ? m->rows[i].hint : m->rows[i].label;
@@ -1221,7 +1230,7 @@ static bool reply(im_window *win, int way, im_dialog_button b) {
     if (way == 3) {
         while (view.question.dialog.focus != b)
             if (!type(win, 9))
-                return false;
+                return failed_at(__LINE__);
         return type(win, 13);
     }
     im_rect r = view.question.dialog.layout.buttons[b];
@@ -1238,7 +1247,7 @@ static bool stocked(int level) {
             return true;
         im_thread_sleep_ms(5);
     }
-    return false;
+    return failed_at(__LINE__);
 }
 /* A making that does not end before the test says so. */
 static _Atomic bool slow, fails, caught;
@@ -1266,7 +1275,7 @@ static bool empty_stock(void) {
             return true;
         im_thread_sleep_ms(5);
     }
-    return false;
+    return failed_at(__LINE__);
 }
 static bool answered(void) {
     for (int i = 0; i < 12000; i += 5) {
@@ -1277,7 +1286,7 @@ static bool answered(void) {
             return true;
         im_thread_sleep_ms(5);
     }
-    return false;
+    return failed_at(__LINE__);
 }
 /* A game that has begun is asked for. From the press of Start to the painted puzzle a stock takes no time. */
 static bool levels(im_window *win, im_canvas *canvas, int way) {
@@ -1289,29 +1298,29 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
         while (g->clues[a])
             a++;
         if (!stocked(level) || !choose(win, 3, a) || !type(win, '0' + g->answer[a]) || g->used != 1)
-            return false;
+            return failed_at(__LINE__);
         before = g->board;
         for (int start = 0; start < 2; start++) {
             if (!pick(win, way, DIFFICULTY, PICK_LEVEL, level, false) || view.picked_level != level ||
                 !question_shown(&view) || g->started)
-                return false;
+                return failed_at(__LINE__);
             repaint(win, canvas);
             uint64_t from = now();
             written_for = 0;
             if (!reply(win, way, start ? IM_DIALOG_PRIMARY : IM_DIALOG_CLOSE))
-                return false;
+                return failed_at(__LINE__);
             if (!start && (question_shown(&view) || !g->started || !same(&before, &g->board) || !on_disk()))
-                return false;
+                return failed_at(__LINE__);
             if (!start)
                 continue;
             if (flow.step != FLOW_REST)
-                return false;
+                return failed_at(__LINE__);
             repaint(win, canvas);
             ms = now() - from;
             disk = written_for;
         }
         if (!arrives(GENERATED, level))
-            return false;
+            return failed_at(__LINE__);
         // Each level by each way, once and with its save. The disk's part is told, and excuses nothing.
         if (ms > 50) {
             im_text why = {0};
@@ -1322,12 +1331,12 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
             im_add(&why, " of them\n");
             im_print(why.data);
             im_text_free(&why);
-            return false;
+            return failed_at(__LINE__);
         }
     }
     // Nothing in stock: it shows that it is made, and Cancel leaves the game.
     if (!empty_stock())
-        return false;
+        return failed_at(__LINE__);
     int a = 0;
     while (g->clues[a])
         a++;
@@ -1353,7 +1362,7 @@ static bool levels(im_window *win, im_canvas *canvas, int way) {
     shown = shown && reply(win, way, IM_DIALOG_PRIMARY) && flow.step == FLOW_MAKING;
     slow = false;
     if (!shown || !arrives(GENERATED, MASTER))
-        return false;
+        return failed_at(__LINE__);
     return !failed;
 }
 /* Nobody's clipboard: whoever is at this computer keeps theirs. */
@@ -1396,6 +1405,7 @@ static uint32_t behind(im_window *win, im_canvas *canvas) {
     uint32_t sum = 0;
     for (int i = seen.width * scaled(title_height(&view), view.scale); i < seen.width * seen.height; i++)
         sum = sum * 31 + seen.pixels[i];
+    if (view.entering) { im_text d={0}; im_add(&d,"c"); im_add_number(&d,view.clashes,1); im_add(&d,"k"); im_add_number(&d,(unsigned)(grid_clash(&view,0)+1),1); im_add(&d,"r"); im_add_number(&d,view.board.repainted,1); im_add(&d,"H"); im_add_number(&d,seen.height,1); im_add(&d,"/"); im_add_number(&d,canvas->height,1); im_add(&d,"/"); im_add_number(&d,(unsigned)win->height,1); im_add(&d,"a"); im_add_number(&d,(unsigned)asked_height,1); im_add(&d,"s"); im_add_number(&d,sum,1); im_add(&d,"p"); im_add_number(&d,setting_get(&file.current,1),1); im_add(&d,"D"); im_add_number(&d,file.dirty,1); im_add(&d,"q"); im_add_number(&d,(unsigned)seen.pixels[seen.width*(seen.height/2)+seen.width/2]%100000,1); im_add(&d,"f"); im_add_number(&d,failed,1); im_add(&d,";"); im_print(d.data); im_text_free(&d);}
     view.question.open = true;
     view.game = real;
     return sum;
@@ -1408,25 +1418,26 @@ static bool settings(im_window *win, im_canvas *canvas, int way) {
     const Save *s = &file.current;
     bool entering = view.entering, running = g->started;
     if (!pick(win, way, MORE, PICK_SETTINGS, 0, false) || flow.step != FLOW_SETTINGS || g->started)
-        return false;
+        return failed_at(__LINE__);
     before = *g;
     for (int i = SET_CLASHES; i < SETTINGS; i++) {
         repaint(win, canvas);
         if (way == 3)
             for (int k = 0; view.question.dialog.focus != IM_DIALOG_CONTENT || view.cards.at != i; k++)
                 if (k == 9 || !type(win, 9))
-                    return false;
+                    return failed_at(__LINE__);
         for (int turn = 0; turn < 2; turn++) {
             unsigned was = setting_get(s, i);
             uint32_t page = behind(win, canvas), seen = edge(win, canvas);
+            if (entering) { im_print(was ? "[was1 " : "[was0 "); im_print(view.clashes ? "v1]" : "v0]"); }
             if (!(way == 3 ? type(win, 32) : control(win, way, i)) || setting_get(s, i) == was ||
                 !question_shown(&view) || !save_same(i))
-                return false;
+                return failed_at(__LINE__);
             if ((behind(win, canvas) != page) != (i != SET_CHECK && !(i == SET_LEFT && entering)))
-                return false;
+                return failed_at(__LINE__);
             bool shows = i == SET_PEERS || (i == SET_LEFT && !entering); // the rest lies under the dialog
             if (shows && edge(win, canvas) == seen)
-                return false;
+                return failed_at(__LINE__);
             if (i == SET_CHECK && !entering)
                 before.auto_check = !was;
         }
@@ -1434,32 +1445,32 @@ static bool settings(im_window *win, im_canvas *canvas, int way) {
     static const im_window_theme_mode frame[] = {IM_WINDOW_THEME_AUTO, IM_WINDOW_THEME_LIGHT,
                                                  IM_WINDOW_THEME_DARK};
     if (way == 3 && !type(win, 9)) // to Close, from which the round begins again
-        return false;
+        return failed_at(__LINE__);
     for (int next = 1; next <= 3; next++) {
         repaint(win, canvas);
         if (way == 3 && next == 1 && !type(win, 9))
-            return false;
+            return failed_at(__LINE__);
         if (!(way == 3 ? type(win, 40) : control(win, way, SET_THEME)) || !menu_shown(&view))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         const Menus *m = &view.menus;
         offer("menu", m->items[next % 3].label, way);
         if (way == 3) {
             while (m->menu.focus != (size_t)(next % 3))
                 if (!type(win, 40))
-                    return false;
+                    return failed_at(__LINE__);
             if (!type(win, 13))
-                return false;
+                return failed_at(__LINE__);
         } else {
             im_rect r = m->rows[next % 3].label;
             im_fixed x = m->box.left, y = m->box.top;
             if (!press(win, (im_pointer_kind)way, (im_rect){r.left + x, r.top + y, r.right + x, r.bottom + y},
                        view.scale))
-                return false;
+                return failed_at(__LINE__);
         }
         if (s->prefs.theme != next % 3 || win->theme_mode != frame[next % 3] || menu_shown(&view) ||
             !question_shown(&view) || !save_same(SET_THEME))
-            return false;
+            return failed_at(__LINE__);
     }
     repaint(win, canvas);
     before.last = g->last; // each look at the clock moves it
@@ -1474,43 +1485,43 @@ static bool own_puzzles(im_window *win, im_canvas *canvas, int way) {
     for (int start = 0; start < 2; start++) {
         waits = file.current;
         if (!pick(win, way, DIFFICULTY, PICK_OWN, 0, false))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         if (question_shown(&view) && !reply(win, way, IM_DIALOG_PRIMARY))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         Game *g = view.game;
         if (!view.entering || g == saved || !told(win, canvas, way, start ? PICK_HELP : PICK_STATISTICS))
-            return false;
+            return failed_at(__LINE__);
         if (view.height != 752 || (start && !settings(win, canvas, way)))
-            return false;
+            return failed_at(__LINE__);
         for (int digit = 1; digit < 10; digit++) {
             if (!choose(win, way, digit * 7) ||
                 (way < 3 ? !act(win, way, (Command)(DIGIT_1 + digit - 1)) : !type(win, '0' + digit)) ||
                 g->clues[digit * 7] != digit)
-                return false;
+                return failed_at(__LINE__);
             if (digit & 1 && (way < 3 ? !act(win, way, TOOL_ERASE) : !type(win, 46)))
-                return false;
+                return failed_at(__LINE__);
         }
         if (!chord(win, 'V', IM_MOD_CTRL) || g->clues[7] != 1 || g->clues[9] != 4 || g->clues[14])
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         if (!start) {
             if (!act(win, way, OWN_CANCEL) || view.entering || view.game != saved || !on_disk() ||
                 memcmp(waits.game.clues, saved->clues, 81) || !same(&waits.game.board, &saved->board) ||
                 file.current.seed != waits.seed)
-                return false;
+                return failed_at(__LINE__);
             repaint(win, canvas);
             continue;
         }
         if (!act(win, way, OWN_START) || view.entering || view.game != saved || view.title != LEVELS + 1 ||
             !arrives(OWN_PUZZLE, file.current.level) || restored.current.seed || saved->clues[7] != 1 ||
             !said(win, "It has exactly one solution. Good luck.", 752))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         if (!act(win, way, SAY_CLOSE) || !choose(win, way, 0) || !type(win, '0' + saved->answer[0]) ||
             !saved->started || !on_disk() || !chord(win, 'Z', IM_MOD_CTRL) || saved->board.grid[0])
-            return false;
+            return failed_at(__LINE__);
     }
     return !failed;
 }
@@ -1541,32 +1552,32 @@ static bool told(im_window *win, im_canvas *canvas, int way, Command c) {
     bool help = c == PICK_HELP, entering = view.entering, result = view.result, running = g->started;
     int hint = view.hint_cell;
     if (c == SAY_STATISTICS ? !act(win, way, c) : !pick(win, way, MORE, (int)c, 0, false))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     if (failed || flow.step != FLOW_READING || !question_shown(&view) || g->started ||
         !im_equal(view.question.ask.title, help ? "How to play" : "Statistics"))
-        return false;
+        return failed_at(__LINE__);
     before = *g;
     im_thread_sleep_ms(30);
     Command focus = view.focus;
     for (int i = 0; i < 3; i++)
         if (!press(win, (im_pointer_kind)i, view.keys[0].box, view.scale))
-            return false;
+            return failed_at(__LINE__);
     if (!type(win, '5') || !type(win, 'N') || !type(win, 'P') || !type(win, 9) || !type(win, 9) ||
         !type(win, 40) || !type(win, 34) || !question_shown(&view) || view.focus != focus ||
         memcmp(&before, g, sizeof before))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     if (way == IM_POINTER_KIND_TOUCH && !dragged(win, canvas))
-        return false;
+        return failed_at(__LINE__);
     if (!reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || g->started != running)
-        return false;
+        return failed_at(__LINE__);
     return g->elapsed == before.elapsed && same(&before.board, &g->board) && view.entering == entering &&
            view.result == result && view.hint_cell == hint && !failed;
 }
 static bool step_to(im_window *win, im_canvas *canvas, int way, FlowStep step) {
     if (way == 3 && !type(win, 9))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     offer(view.question.ask.title, view.question.ask.yes, way);
     return (way == 3 ? type(win, step == FLOW_RESET ? 32 : 13) : reply(win, way, IM_DIALOG_PRIMARY)) &&
@@ -1579,20 +1590,20 @@ static bool cleared(im_window *win, im_canvas *canvas, int way) {
     s->streak = (Streak){ordinal((Date){2026, 12, 17}), 3};
     if (save_publish(&file) != SAVE_WRITTEN || !told(win, canvas, way, PICK_STATISTICS) ||
         !pick(win, way, MORE, PICK_STATISTICS, 0, false))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     im_rect place = view.question.dialog.layout.buttons[IM_DIALOG_PRIMARY];
     place.top += title_height(&view);
     place.bottom += title_height(&view);
     if (!step_to(win, canvas, way, FLOW_RESET))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     if (way < 3 && (!press(win, (im_pointer_kind)way, place, view.scale) || flow.step != FLOW_RESET))
-        return false; // the second of two quick clicks
+        return failed_at(__LINE__); // the second of two quick clicks
     if (!reply(win, way, IM_DIALOG_CLOSE) || flow.step != FLOW_READING || s->stats[MASTER].solved != 2)
-        return false;
+        return failed_at(__LINE__);
     if (!step_to(win, canvas, way, FLOW_RESET))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     im_thread_sleep_ms(520);
     if (way == 0) {
@@ -1601,11 +1612,11 @@ static bool cleared(im_window *win, im_canvas *canvas, int way) {
                     s->stats[MASTER].solved == 2 && s->streak.count == 3;
         im_file_lock_release(lock);
         if (!kept)
-            return false;
+            return failed_at(__LINE__);
     }
     if (!step_to(win, canvas, way, FLOW_READING) ||
         !im_equal(flow.reading.lines[MASTER + 1].value, "Not yet"))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     static const Statistics none[LEVELS];
     return !failed && on_disk() && !memcmp(restored.current.stats, none, sizeof none) &&
@@ -1616,7 +1627,7 @@ static bool promised(im_window *win, im_canvas *canvas, int way) {
     Game *g = view.game;
     Position *p = &g->board;
     if (!told(win, canvas, way, PICK_HELP))
-        return false;
+        return failed_at(__LINE__);
     int a = 0, b;
     while (p->grid[a] || p->notes[a])
         a++;
@@ -1629,23 +1640,23 @@ static bool promised(im_window *win, im_canvas *canvas, int way) {
     if (!choose(win, way, a) || !type(win, 'N') || !view.notes || !type(win, '0' + other) ||
         p->notes[a] != (1u << other) || p->grid[a] || !chord(win, 'Z', IM_MOD_CTRL) || p->notes[a] ||
         !type(win, 'N') || view.notes)
-        return false;
+        return failed_at(__LINE__);
     if (!type(win, 'H') || view.hint_cell < 0 || view.hint.stage != HINT_WHERE || !act(win, way, SAY_NEXT) ||
         view.hint.stage != HINT_WHY || !act(win, way, SAY_NEXT) ||
         (view.hint.stage != HINT_PLACE && view.hint.stage != HINT_REMOVE) || !act(win, way, SAY_CLOSE))
-        return false;
+        return failed_at(__LINE__);
     int clue = 0;
     while (!g->clues[clue])
         clue++;
     Command lock = DIGIT_1 + digit - 1; // by two taps of the pen: a mouse's double click comes from Windows
     if (!choose(win, way, clue) || !act(win, 2, lock) || !act(win, 2, lock) || view.lock != digit ||
         !tap_cell(win, a) || p->grid[a] != digit || !tap_cell(win, b) || p->grid[b] != digit)
-        return false;
+        return failed_at(__LINE__);
     while (g->cursor > cursor)
         if (!chord(win, 'Z', IM_MOD_CTRL))
-            return false;
+            return failed_at(__LINE__);
     if (!type(win, 27) || view.lock)
-        return false;
+        return failed_at(__LINE__);
     return !memcmp(p->grid, start.grid, 81) && !memcmp(p->notes, start.notes, sizeof start.notes);
 }
 /* The button or P hides the grid and stops the clock; Resume, P or Escape gives back what was there. */
@@ -1655,13 +1666,13 @@ static bool paused(im_window *win, im_canvas *canvas, int way) {
     while (g->clues[a])
         a++;
     if (!choose(win, 3, a) || !type(win, 'N') || !type(win, '5') || !type(win, 'N') || !g->started)
-        return false;
+        return failed_at(__LINE__);
     static Position before;
     before = g->board;
     unsigned used = g->used;
     repaint(win, canvas);
     if (way == 3 ? !type(win, 'P') : !act(win, way, PAUSE))
-        return false;
+        return failed_at(__LINE__);
     uint64_t stopped = g->elapsed;
     repaint(win, canvas);
     im_rect button = {0};
@@ -1669,7 +1680,7 @@ static bool paused(im_window *win, im_canvas *canvas, int way) {
         if (view.nodes[i].button == RESUME)
             button = view.nodes[i].box;
     if (!g->paused || !button.right || view.focus != RESUME)
-        return false;
+        return failed_at(__LINE__);
     for (int d = '1'; d <= '9'; d++)
         type(win, d);
     if (way < 3) // a square, a digit and the button of a menu, under the cover
@@ -1683,19 +1694,19 @@ static bool paused(im_window *win, im_canvas *canvas, int way) {
     repaint(win, canvas);
     if (!g->paused || g->elapsed != stopped || !same(&before, &g->board) || g->used != used ||
         menu_shown(&view))
-        return false;
+        return failed_at(__LINE__);
     if (way == 3 ? !type(win, 27) : !press(win, (im_pointer_kind)way, button, view.scale))
-        return false;
+        return failed_at(__LINE__);
     if (g->paused || !g->started)
-        return false;
+        return failed_at(__LINE__);
     if (g->elapsed != stopped)
-        return false;
+        return failed_at(__LINE__);
     g->last = 1; // asleep since the computer was started, and then a key before the next frame
     uint64_t slept = g->elapsed;
     if (!type(win, 'N') || !g->paused || g->elapsed != slept || view.notes || !type(win, 'P') || g->paused)
-        return false;
+        return failed_at(__LINE__);
     if (!same(&before, &g->board) || g->used != used)
-        return false;
+        return failed_at(__LINE__);
     return !failed;
 }
 /* Every way to close a menu and the calendar without choosing: nothing is sent or played, and the focus is
@@ -1713,7 +1724,7 @@ static bool dismissed(im_window *win, int way) {
     while (g->clues[a])
         a++;
     if (!choose(win, 3, a) || !type(win, '0' + g->answer[a]) || g->cursor != 1)
-        return false;
+        return failed_at(__LINE__);
     before = g->board;
     for (int k = 0; k < 2 * 2 * ENDS; k++) {
         int end = k / 4;
@@ -1725,7 +1736,7 @@ static bool dismissed(im_window *win, int way) {
         view.feedback = NONE;
         if (days ? !pick(win, way, owner, PICK_DAY, 0, true) || !view.calendar.open
                  : !open_menu(win, way, owner))
-            return false;
+            return failed_at(__LINE__);
         im_rect at = {0};
         for (int i = 0; i < view.count; i++)
             if (view.nodes[i].button == (end == OWN ? owner : owner == MORE ? DIFFICULTY : MORE))
@@ -1752,7 +1763,7 @@ static bool dismissed(im_window *win, int way) {
         if (!done || menu_shown(&view) || view.calendar.open || view.feedback ||
             view.focus != (way < 3 ? owner : NONE) || !same(&before, &g->board) || g->board.selected != a ||
             g->cursor != 1 || g->used != 1 || !on_disk())
-            return false;
+            return failed_at(__LINE__);
         native_event(win, &(im_event){.kind = IM_WINDOW_ACTIVE_CHANGED, .active = true});
     }
     return true;
@@ -1764,34 +1775,34 @@ static bool controls(im_window *win, im_canvas *canvas, int way) {
     static uint8_t clues[81];
     memcpy(clues, g->clues, sizeof clues);
     if (game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     settle(win);
     int a = 0;
     while (clues[a])
         a++;
     if (!choose(win, 3, a))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     const uint8_t *in = &g->board.grid[a];
     for (int d = 1; d <= 9; d++) {
         Command digit = (Command)(DIGIT_1 + d - 1);
         if (!act(win, way, digit) || *in != d || !act(win, way, TOOL_UNDO) || *in)
-            return false;
+            return failed_at(__LINE__);
         if (d == 9 && (!act(win, way, TOOL_REDO) || *in != d || !act(win, way, TOOL_ERASE) || *in))
-            return false;
+            return failed_at(__LINE__);
         if (d == 9 && (!act(win, way, TOOL_NOTES) || !view.notes || !act(win, way, digit) ||
                        g->board.notes[a] != 1u << d || !act(win, way, TOOL_NOTES) || view.notes ||
                        !act(win, way, TOOL_ERASE) || g->board.notes[a]))
-            return false;
+            return failed_at(__LINE__);
     }
     if (!act(win, way, TOOL_CHECK) || !message_shown(&view))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     if (!act(win, way, SAY_CLOSE) || message_shown(&view))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     if (!act(win, way, PAUSE) || !g->paused)
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     return act(win, way, RESUME) && !g->paused;
 }
@@ -1802,11 +1813,11 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
     if (!way)
         memcpy(clues, g->clues, sizeof clues);
     if (game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     view.focus = NONE; // on the grid, where Alt takes it from
     settle(win);
     if (!dismissed(win, way) || game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     view.focus = NONE;
     settle(win);
     keep_game();
@@ -1820,52 +1831,52 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
             ordinal(file.current.opened) != ordinal(days[k]) ||
             !pick(win, way, DIFFICULTY, PICK_DAY, 0, true) || !view.calendar.open ||
             ordinal(view.calendar.today) != ordinal(days[k]))
-            return false;
+            return failed_at(__LINE__);
         view.feedback = NONE;
         Date first = {days[k].year, days[k].month, 1};
         if (k) // the first of January is that day: take one of the month before
             first = (Date){2024, 12, 1};
         if (k && !type(win, 0x21))
-            return false;
+            return failed_at(__LINE__);
         int part = 2 + (int)((ordinal(first) - 1) % 7);
         if (way < 3 ? !press(win, (im_pointer_kind)way, calendar_box(&view.calendar, part), view.scale)
                     : (view.calendar.focus = first, !type(win, 13)))
-            return false;
+            return failed_at(__LINE__);
         uint32_t streak = file.current.streak.count, last = file.current.streak.last;
         if (view.feedback != PICK_DAY || ordinal(view.picked_day) != ordinal(first) || view.calendar.open ||
             !arrives(DAILY_PUZZLE, 0) || ordinal(file.current.selected) != ordinal(first) ||
             ordinal(file.current.opened) != ordinal(days[k]) || file.current.streak.count != streak ||
             file.current.streak.last != last)
-            return false;
+            return failed_at(__LINE__);
     }
     if (!levels(win, canvas, way) || !own_puzzles(win, canvas, way))
-        return false;
+        return failed_at(__LINE__);
     if (!bring_back())
-        return false;
+        return failed_at(__LINE__);
     if (!paused(win, canvas, way))
-        return false;
+        return failed_at(__LINE__);
     view.lock = 0;
     view.notes = false;
     if (!cleared(win, canvas, way) || !promised(win, canvas, way))
-        return false;
+        return failed_at(__LINE__);
     if (!settings(win, canvas, way) || !pick(win, way, DIFFICULTY, PICK_OWN, 0, false))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     if (!question_shown(&view) || !reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || view.entering)
-        return false;
+        return failed_at(__LINE__);
     if (!bring_back() || game_init(g, clues) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     layout(&view);
     if (g->cursor || menu_shown(&view) || view.focus != (way < 3 ? DIFFICULTY : NONE) ||
         view.keyboard != (way == 3))
-        return false;
+        return failed_at(__LINE__);
     int a = 0;
     while (clues[a])
         a++;
     // Every candidate of every empty square, in one step, and none again.
     if (!choose(win, 3, a) || !pick(win, way, MORE, FILL_CELLS, 0, false) || g->cursor != 1 || g->hint_used ||
         p->selected != a)
-        return false;
+        return failed_at(__LINE__);
     for (int i = 0; i < 81; i++) {
         unsigned want = clues[i] ? 0 : 0x3fe;
         for (int k = 0; k < 81; k++)
@@ -1873,24 +1884,24 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
                 (k / 9 == i / 9 || k % 9 == i % 9 || (k / 27 == i / 27 && k % 9 / 3 == i % 9 / 3)))
                 want &= ~(1u << clues[k]);
         if (p->notes[i] != want)
-            return false;
+            return failed_at(__LINE__);
     }
     if (!on_disk() || !pick(win, way, MORE, FILL_CELLS, 0, false) || g->cursor != 1 ||
         !chord(win, 'Z', IM_MOD_CTRL) || p->notes[a] || !chord(win, 'Y', IM_MOD_CTRL) || !p->notes[a])
-        return false;
+        return failed_at(__LINE__);
     for (int i = 1; i <= 4; i++)
         if (!pick(win, way, MORE, COLOUR_CELL, 0, false) || p->colour[a] != i % 4 ||
             g->cursor != 1 + (unsigned)i || p->selected != a || g->hint_used || !on_disk())
-            return false;
+            return failed_at(__LINE__);
     if (!chord(win, 'Z', IM_MOD_CTRL) || p->colour[a] != 3 || !type(win, '0' + g->answer[a]) || !g->started)
-        return false;
+        return failed_at(__LINE__);
     // Start again: the clock stands still, and nothing changes until Start and a written file.
     static Position before;
     before = *p;
     unsigned cursor = g->cursor;
     for (int no = 0; no < 2; no++) {
         if (!pick(win, way, MORE, START_AGAIN, 0, false) || !question_shown(&view) || g->started)
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         type(win, '5');
         type(win, 'P');
@@ -1898,14 +1909,14 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
             break;
         if (!reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || !g->started || !same(&before, p) ||
             g->cursor != cursor || !on_disk())
-            return false;
+            return failed_at(__LINE__);
     }
     im_file_lock *lock = hold();
     bool kept = lock && reply(win, way, IM_DIALOG_PRIMARY) && question_shown(&view) &&
                 view.question.ask.warning && same(&before, p) && g->cursor == cursor && !g->started;
     im_file_lock_release(lock);
     if (!kept || !on_disk())
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     view.lock = 5;
     view.notes = true;
@@ -1916,10 +1927,10 @@ static bool menus(im_window *win, im_canvas *canvas, int way) {
     if (!reply(win, way, IM_DIALOG_PRIMARY) || question_shown(&view) || g->cursor || g->used || g->elapsed ||
         g->started || view.lock || view.notes || memcmp(p->grid, clues, 81) || memcmp(g->clues, clues, 81) ||
         p->selected != a || s->streak.count != streak || s->stats[s->level].solved != solved || !on_disk())
-        return false;
+        return failed_at(__LINE__);
     for (int i = 0; i < 81; i++)
         if (p->notes[i] || p->colour[i] || p->excluded[i])
-            return false;
+            return failed_at(__LINE__);
     return !failed && restored.current.origin == s->origin && restored.current.level == s->level &&
            restored.current.seed == s->seed;
 }
@@ -1951,11 +1962,11 @@ static bool bring(im_window *win, im_canvas *canvas, int i) {
             e.y += (int)((int64_t)way * view.scale / IM_ONE);
             bool paints = native_event(win, &e);
             if (view.page.offset != before && !paints)
-                return false; // the page has moved, and nobody would see it
+                return failed_at(__LINE__); // the page has moved, and nobody would see it
         }
         e.kind = IM_TOUCH_UP;
         if (!native_event(win, &e) || view.pressed)
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
     }
     return in_room(page_box(i)) && !failed;
@@ -1966,65 +1977,65 @@ static bool reaches(im_window *win, im_canvas *canvas) {
     settle(win);
     repaint(win, canvas);
     if (canvas->width != 320 || canvas->height != 480 || !page_scrolls(&view))
-        return false;
+        return failed_at(__LINE__);
     int free = -1;
     for (int i = 0; i < 81; i++) {
         if (!bring(win, canvas, i) || !choose(win, 1, i))
-            return false;
+            return failed_at(__LINE__);
         if (free < 0 && !view.game->clues[i])
             free = i;
     }
     if (!bring(win, canvas, free) || !choose(win, 1, free))
-        return false;
+        return failed_at(__LINE__);
     if (p->grid[free] && (!bring(win, canvas, 81 + TOOL_ERASE) || !act(win, 1, TOOL_ERASE) || p->grid[free]))
-        return false;
+        return failed_at(__LINE__);
     for (int d = 1; d <= 9; d++)
         if (key_enabled(&view, DIGIT_1 + d - 1) && (!bring(win, canvas, 81 + DIGIT_1 + d - 1) ||
                                                     !act(win, 1, DIGIT_1 + d - 1) || p->grid[free] != d))
-            return false;
+            return failed_at(__LINE__);
     static const Command tools[] = {TOOL_UNDO, TOOL_REDO, TOOL_ERASE, TOOL_NOTES, TOOL_NOTES};
     for (int i = 0; i < 5; i++)
         if (!bring(win, canvas, 81 + tools[i]) || !act(win, 1, tools[i]) || view.feedback != tools[i])
-            return false;
+            return failed_at(__LINE__);
     static const Command says[] = {TOOL_CHECK, TOOL_HINT};
     for (int i = 0; i < 2; i++) {
         if (!bring(win, canvas, 81 + says[i]) || !act(win, 1, says[i]) || !message_shown(&view))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         if (!bring(win, canvas, 81 + SAY_CLOSE) || !act(win, 1, SAY_CLOSE) || message_shown(&view))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
     }
     static const Command rows[] = {DIFFICULTY, MORE};
     for (int i = 0; i < 2; i++) {
         if (!act(win, 1, rows[i]) || !menu_shown(&view) || !type(win, 27) || menu_shown(&view))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
     }
     if (!act(win, 1, PAUSE) || !view.game->paused)
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     if (!in_room(page_box(81 + RESUME)) || !act(win, 1, RESUME) || view.game->paused)
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     // The arrows through every square, and Tab through every control and back to the first.
     for (int i = 0; i < 81; i++) {
         if (!type(win, i % 9 == 8 ? 40 : 39) || !in_room(page_box(p->selected)))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
     }
     if (!type(win, 'C') && !type(win, 'H'))
-        return false;
+        return failed_at(__LINE__);
     uint64_t seen = 0, wanted = 0;
     for (int c = 1; c < 64; c++)
         if (c <= DIGIT_9 && command_enabled(&view, c))
             wanted |= 1ULL << c;
     for (int i = 0; i < 40; i++) {
         if (!type(win, 9))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         if (view.focus > MORE && !in_room(page_box(81 + view.focus)))
-            return false;
+            return failed_at(__LINE__);
         seen |= 1ULL << view.focus;
     }
     return (seen & wanted) == wanted && !failed;
@@ -2060,12 +2071,12 @@ static bool every_size(im_window *win, im_canvas *canvas, int turn) {
     repaint(win, canvas);
     if (!turn) {
         if (!reaches(win, canvas))
-            return false;
+            return failed_at(__LINE__);
         int i = 0;
         while (view.game->clues[i])
             i++;
         if (!choose(win, 3, i) || (view.game->board.grid[i] && !type(win, 8)) || !type(win, '5'))
-            return false;
+            return failed_at(__LINE__);
         settle(win);
         native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 0x23});
         repaint(win, canvas);
@@ -2073,7 +2084,7 @@ static bool every_size(im_window *win, im_canvas *canvas, int turn) {
         return kept.grid[i] == 5 && view.page.limit && view.page.offset == view.page.limit;
     }
     if (memcmp(&kept, &view.game->board, sizeof kept))
-        return false;
+        return failed_at(__LINE__);
     if (turn == 1) // higher, and still too low
         return page_scrolls(&view) && view.page.offset == view.page.limit;
     if (turn == 2) // maximised, or as high as the page
@@ -2118,7 +2129,7 @@ static bool set_up(im_window *win, im_canvas *canvas, int moment) {
     if (moment <= RUNNING)
         native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = moment == HELD ? 0x23 : 0x24});
     else if (!choose(win, 3, a) || (!g->board.grid[a] && !type(win, '0' + g->answer[a])))
-        return false; // a game that has begun is asked for
+        return failed_at(__LINE__); // a game that has begun is asked for
     repaint(win, canvas);
     bool ok = true;
     if (moment == HELD) {
@@ -2186,58 +2197,58 @@ static bool as_new(im_window *win, im_canvas *canvas) {
             first = im_alloc(room = bytes);
         }
         if (!first)
-            return false;
+            return failed_at(__LINE__);
         memcpy(first, one.pixels, bytes);
         grid_release(&view.board);
         one = repaint(win, canvas);
         if (!memcmp(first, one.pixels, bytes))
             return true;
     }
-    return false;
+    return failed_at(__LINE__);
 }
 static bool stands(im_window *win, im_canvas *canvas, int moment, int kind) {
     repaint(win, canvas);
     const Game *g = view.game;
     if (failed || g != stood.game || !same(&g->board, &stood.board) || g->cursor != stood.cursor ||
         g->used != stood.used || g->board.selected != stood.board.selected)
-        return false;
+        return failed_at(__LINE__);
     bool closes = kind == BY_SCALE, moves = moment == MAKING && !view.reduced;
     im_rect at = page_box(81 + DIGIT_1);
     switch (moment) {
     case HELD:
         if ((view.pressed == DIGIT_1) != (!closes && !memcmp(&at, &stood.at, sizeof at)))
-            return false;
+            return failed_at(__LINE__);
         break;
     case FINGER:
         if (kind < BY_SCALE) { // the finger goes on
             im_fixed was = view.page.offset;
             drag(win, IM_TOUCH_MOVE, 60);
             if (view.page.offset <= was && view.page.offset != view.page.limit)
-                return false;
+                return failed_at(__LINE__);
         } else if (kind == BY_SCALE && !view.page.over)
-            return false;
+            return failed_at(__LINE__);
         break;
     case RUNNING:
         if (kind >= BY_STILL && view.page.run.active)
-            return false;
+            return failed_at(__LINE__);
         moves = view.page.run.active;
         break;
     case MENU:
     case DAYS:
         if ((moment == MENU ? menu_shown(&view) : view.calendar.open) == closes)
-            return false;
+            return failed_at(__LINE__);
         break;
     case DIALOG:
         if (!question_shown(&view) || view.question.ask.moving)
-            return false;
+            return failed_at(__LINE__);
         break;
     case MAKING:
         if (!question_shown(&view) || !view.question.ask.moving || flow.step != FLOW_MAKING)
-            return false;
+            return failed_at(__LINE__);
         break;
     case TYPING:
         if (!view.entering || g->clues[40] != 5 || view.focus != DIGIT_9 || !in_room(page_box(81 + DIGIT_9)))
-            return false;
+            return failed_at(__LINE__);
     }
     return (kind == BY_ROOM) == !page_scrolls(&view) && (moves || as_new(win, canvas));
 }
@@ -2255,13 +2266,13 @@ static bool put_away(im_window *win, im_canvas *canvas, int moment, bool last) {
             type(win, 27); // the calendar goes back to its menu
     } else if (moment == TYPING) {
         if (!act(win, 3, OWN_CANCEL) || view.entering)
-            return false;
+            return failed_at(__LINE__);
     } else if (moment == MAKING && last) { // it ends once, with its puzzle
         slow = false;
         if (!arrives(GENERATED, MASTER))
-            return false;
+            return failed_at(__LINE__);
     } else if (!reply(win, 3, IM_DIALOG_CLOSE))
-        return false;
+        return failed_at(__LINE__);
     slow = false;
     repaint(win, canvas);
     return !menu_shown(&view) && !view.calendar.open && !question_shown(&view) && !view.pressed && !failed;
@@ -2271,19 +2282,19 @@ static bool amid(im_window *win, im_canvas *canvas, int moment, int phase) {
     if (phase == 0) {
         for (int kind = BY_TEXT; kind <= BY_STILL; kind++) {
             if (!set_up(win, canvas, moment))
-                return false;
+                return failed_at(__LINE__);
             for (int back = 0; back < 2; back++) {
                 text_size = kind == BY_TEXT && !back ? 200 : 0;
                 in_contrast = kind == BY_CONTRAST && !back;
                 stands_still = kind == BY_STILL && !back;
                 native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
                 if (!stands(win, canvas, moment, kind == BY_STILL && back ? BY_CONTRAST : kind))
-                    return false;
+                    return failed_at(__LINE__);
                 if (moment == HELD && !view.pressed)
                     stood.at = (im_rect){0}; // it was given up, and does not come back
             }
             if (!put_away(win, canvas, moment, false))
-                return false;
+                return failed_at(__LINE__);
         }
         return set_up(win, canvas, moment);
     }
@@ -2295,10 +2306,10 @@ static bool amid(im_window *win, im_canvas *canvas, int moment, int phase) {
 /* From a new game to each of the 14 states of the design, by input alone. */
 static bool start_level(im_window *win, im_canvas *canvas, int level) {
     if (!stocked(level) || !pick(win, 3, DIFFICULTY, PICK_LEVEL, level, false))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     if (question_shown(&view) && !reply(win, 3, IM_DIALOG_PRIMARY))
-        return false;
+        return failed_at(__LINE__);
     bool ok = arrives(GENERATED, level) && !message_shown(&view);
     repaint(win, canvas);
     return ok;
@@ -2307,25 +2318,25 @@ static bool reach(im_window *win, im_canvas *canvas, int state) {
     Game *g = view.game;
     Position *p = &g->board;
     if (!start_level(win, canvas, state == 1 || state == 2 ? MEDIUM : EASY))
-        return false;
+        return failed_at(__LINE__);
     int empty[81], n = 0, i = 0;
     for (; i < 81; i++)
         if (!g->clues[i])
             empty[n++] = i;
     if (!choose(win, 3, empty[1]) || !type(win, '0' + g->answer[empty[1]]) || !g->started)
-        return false;
+        return failed_at(__LINE__);
     switch (state) {
     case 0: // three notes in a square, and a chosen square with its number
         if (!choose(win, 0, empty[0]) || !act(win, 0, TOOL_NOTES) || !act(win, 1, DIGIT_1) ||
             !act(win, 2, (Command)(DIGIT_1 + 1)) || !act(win, 0, TOOL_NOTES) || p->notes[empty[0]] != 6)
-            return false;
+            return failed_at(__LINE__);
         return choose(win, 1, empty[1]) && p->grid[p->selected] == g->answer[empty[1]];
     case 1:
         if (!pick(win, 0, MORE, FILL_CELLS, 0, false))
-            return false;
+            return failed_at(__LINE__);
         for (i = 0; i < n; i++)
             if (!p->notes[empty[i]] != (i == 1))
-                return false;
+                return failed_at(__LINE__);
         return true;
     case 2:
         return act(win, 1, TOOL_HINT) && view.hint_cell >= 0 && p->selected == view.hint_cell &&
@@ -2335,29 +2346,29 @@ static bool reach(im_window *win, im_canvas *canvas, int state) {
         while (!g->clues[k] || !key_enabled(&view, DIGIT_1 + g->clues[k] - 1))
             k++;
         if (!choose(win, 2, empty[0]) || !type(win, '0' + g->clues[k]) || !act(win, 0, TOOL_CHECK))
-            return false;
+            return failed_at(__LINE__);
         return grid_clash(&view, empty[0]) >= 0 && message_shown(&view);
     }
     case 4:
         for (i = 0; i < n; i++)
             if (i != 1 && (!choose(win, 3, empty[i]) || !type(win, '0' + g->answer[empty[i]])))
-                return false;
+                return failed_at(__LINE__);
         return p->solved && view.result && message_shown(&view);
     case 5:
         return act(win, 0, PAUSE) && g->paused;
     case 6:
         if (!pick(win, 1, DIFFICULTY, PICK_OWN, 0, false))
-            return false;
+            return failed_at(__LINE__);
         repaint(win, canvas);
         return reply(win, 1, IM_DIALOG_PRIMARY) && view.entering && choose(win, 0, 1) && type(win, '3') &&
                choose(win, 0, 2) && type(win, '4') && view.game->clues[1] == 3 && view.game->clues[2] == 4;
     case 7:
         for (i = 0; i < 3; i++) {
             if (!choose(win, 0, empty[2 + i]))
-                return false;
+                return failed_at(__LINE__);
             for (int k = 0; k <= i; k++)
                 if (!type(win, 'C'))
-                    return false;
+                    return failed_at(__LINE__);
         }
         for (i = 0; !key_enabled(&view, DIGIT_1 + i);)
             i++;
@@ -2384,12 +2395,12 @@ static bool reach(im_window *win, im_canvas *canvas, int state) {
 /* The switches as the drawing has them, by input as well. */
 static bool as_drawn(im_window *win, im_canvas *canvas) {
     if (!pick(win, 0, MORE, PICK_SETTINGS, 0, false))
-        return false;
+        return failed_at(__LINE__);
     repaint(win, canvas);
     for (int i = SET_CLASHES; i < SETTINGS; i++)
         if (view.cards.switches[i].is_on != (i != SET_CHECK) &&
             (!control(win, 0, i) || view.cards.switches[i].is_on != (i != SET_CHECK)))
-            return false;
+            return failed_at(__LINE__);
     return reply(win, 0, IM_DIALOG_CLOSE);
 }
 /* What the state shows, for the test to compare with the design. */
@@ -2427,7 +2438,7 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     Date day = {2024, 2, 29};
     Daily d;
     if (daily_make(day, day, DEFAULT_WORK.attempts, &d) != MAKE_OK)
-        return false;
+        return failed_at(__LINE__);
     Save *s = &file.current;
     memset(s, 0, sizeof *s);
     s->origin = DAILY_PUZZLE;
@@ -2436,39 +2447,39 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     s->opened = s->selected = day;
     Game *g = &s->game;
     if (game_init(g, d.puzzle.grid) != SOLVE_UNIQUE)
-        return false;
+        return failed_at(__LINE__);
     int last = 80;
     while (last >= 0 && g->clues[last])
         last--;
     if (last < 0)
-        return false;
+        return failed_at(__LINE__);
     for (int i = 0; i < last; i++)
         if (!g->clues[i]) {
             g->board.selected = i;
             if (game_edit(g, PLACE, g->answer[i], now()) != CHANGED)
-                return false;
+                return failed_at(__LINE__);
         }
     int earlier = 0;
     while (earlier < last && (g->clues[earlier] || g->answer[earlier] == g->answer[last]))
         earlier++;
     if (earlier == last)
-        return false;
+        return failed_at(__LINE__);
     g->board.selected = earlier;
     if (game_edit(g, PLACE, g->answer[last], now()) != CHANGED)
-        return false;
+        return failed_at(__LINE__);
     g->board.selected = last;
     layout(&view);
     if (!send_button(win, DIGIT_1 + g->answer[earlier] - 1, true) || view.move != FULL_WRONG ||
         g->board.selected != earlier || file.dirty || memcmp(view.said, "2 numbers are wrong. ", 21))
-        return false;
+        return failed_at(__LINE__);
     if (!send_button(win, TOOL_UNDO, true) || !send_button(win, TOOL_UNDO, true))
-        return false;
+        return failed_at(__LINE__);
     g->board.selected = last;
     if (save_publish(&file) != SAVE_WRITTEN)
-        return false;
+        return failed_at(__LINE__);
     memset(&restored, 0, sizeof restored);
     if (save_open(&restored, 0) != SAVE_RESTORED)
-        return false;
+        return failed_at(__LINE__);
     file = restored;
     unsigned history = g->cursor;
     view.lock = g->answer[last];
@@ -2479,16 +2490,16 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     if (!(tomorrow ? tap_cell(win, last) : choose(win, 3, last) && type(win, '0' + g->answer[last])) ||
         view.move != NO_DATE || g->board.solved || g->cursor != history || file.dirty || s->credited ||
         !view.lock || g->board.selected != (tomorrow ? earlier : last))
-        return false;
+        return failed_at(__LINE__);
     if (by_hint) { // where, why and the digit, and then a refusal that leaves the digit to be placed again
         view.notes = true;
         for (int i = 0; i < 4; i++)
             if (!act(win, i % 3, i ? SAY_NEXT : TOOL_HINT) || !view.notes || g->board.solved ||
                 g->cursor != history)
-                return false;
+                return failed_at(__LINE__);
         if (view.hint.stage != HINT_PLACE || view.hint_cell != last || s->credited || file.dirty ||
             !im_equal(view.said, "Windows gave no date. Place the last number again."))
-            return false;
+            return failed_at(__LINE__);
     }
     local = tomorrow ? (im_local_date){2024, 3, 1} : (im_local_date){2024, 2, 29};
     unsigned streak = tomorrow ? 0 : 1;
@@ -2498,50 +2509,50 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     if (by_hint    ? !act(win, 3, SAY_NEXT) || view.hint.stage != HINT_PLACE
         : tomorrow ? !tap_cell(win, last)
                    : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
-        return false;
+        return failed_at(__LINE__);
     if ((!by_hint && view.move != BAD_MOVE) || g->board.solved || g->cursor != history || s->credited ||
         !im_equal(view.said, "This result could not be saved."))
-        return false;
+        return failed_at(__LINE__);
     s->stats[s->level] = had;
     if (by_hint    ? !act(win, 3, SAY_NEXT)
         : tomorrow ? !tap_cell(win, last)
                    : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
-        return false;
+        return failed_at(__LINE__);
     if ((!by_hint && view.move != FINISHED) || view.notes || !view.result || g->cursor != history + 1 ||
         view.lock || file.dirty || !s->credited || s->streak.count != streak)
-        return false;
+        return failed_at(__LINE__);
     // The first of its level is the best, by hand and by a hint.
     uint64_t best_ms = s->stats[s->level].best_ms;
     if (view.best_ms != best_ms || memcmp(view.said, "That is your best ", 18))
-        return false;
+        return failed_at(__LINE__);
     // After undo the clock goes on. The later end has its own time, beside the best that stands.
     if (!send_button(win, TOOL_UNDO, true) || view.move != CHANGED || view.result)
-        return false;
+        return failed_at(__LINE__);
     g->elapsed += 65000;
     if (!send_button(win, TOOL_REDO, true) || view.move != FINISHED || file.dirty)
-        return false;
+        return failed_at(__LINE__);
     char solved[sizeof view.strong], said[80], time[24], *end = clock_time(time, best_ms);
     memcpy(end, ".", 2);
     memcpy(solved, view.strong, sizeof solved);
     memcpy(said, view.said, sizeof said);
     if (g->elapsed < best_ms + 65000 || memcmp(said, "Your best ", 10) ||
         !im_equal(said + im_length(said) - im_length(time), time))
-        return false;
+        return failed_at(__LINE__);
     end = clock_time(time, g->elapsed);
     memcpy(end, ".", 2);
     if (memcmp(solved, "Solved in ", 10) || !im_equal(solved + 10, time))
-        return false;
+        return failed_at(__LINE__);
     memset(&restored, 0, sizeof restored);
     if (save_open(&restored, 0) != SAVE_RESTORED || !restored.current.credited ||
         restored.current.streak.count != streak || restored.current.stats[s->level].solved != 1 ||
         restored.current.stats[s->level].best_ms != best_ms)
-        return false;
+        return failed_at(__LINE__);
     // Opened again it says the same.
     file = restored;
     message_clear(&view);
     begin();
     if (!im_equal(view.strong, solved) || !im_equal(view.said, said))
-        return false;
+        return failed_at(__LINE__);
     // A record of no time at all is a record, and a level without one, as after a reset, has none.
     Statistics *stats = &file.current.stats[file.current.level], kept = *stats;
     stats->best_ms = 0;
@@ -2564,7 +2575,7 @@ static bool same_grid(const im_canvas *canvas, bool shown) {
     int left = device(view.grid.left, canvas->scale), top = device(view.grid.top, canvas->scale);
     int wide = device(view.grid.right - view.grid.left, canvas->scale);
     if (wide > MOST)
-        return false;
+        return failed_at(__LINE__);
     if (shown && wide != side)
         return true; // on another screen since
     side = wide;
@@ -2574,14 +2585,14 @@ static bool same_grid(const im_canvas *canvas, bool shown) {
     im_rect room = view.page.room;
     int from = device(room.top, canvas->scale) + 1 - top, to = device(room.bottom, canvas->scale) - 1 - top;
     if (to < wide / 2 || from > wide / 2)
-        return false;
+        return failed_at(__LINE__);
     for (int y = from < 0 ? 0 : from; y < wide && y < to; y++) {
         int in = y < round || y >= wide - round ? round : 0;
         const uint32_t *row = canvas->pixels + (top + y) * canvas->width + left;
         if (!shown)
             memcpy(kept + y * wide, row, (size_t)wide * 4);
         else if (memcmp(kept + y * wide + in, row + in, (size_t)(wide - 2 * in) * 4))
-            return false;
+            return failed_at(__LINE__);
     }
     return true;
 }
