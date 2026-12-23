@@ -12,7 +12,7 @@ Tab reaches every button in order, and a ring shows where you are. [How to play]
 ### Signs beside colours
 <!-- D01 T01 §13 -->
 
-Nothing is told by colour alone. A digit that stands twice is underlined, and each colour of a square has its own sign in the corner.
+Nothing is told by colour alone. A digit of yours that stands twice is underlined, and each colour of a square has its own sign in the corner.
 
 ### Light and dark
 <!-- D01 T01 §11 -->

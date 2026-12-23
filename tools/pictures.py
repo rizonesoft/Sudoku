@@ -30,27 +30,18 @@ PICTURES = ROOT / "docs/pictures"
 # Each scene and the section whose work it shows.
 SCENES = {"playing": 15, "colours-and-lock": 15, "hint": 16}
 THEMES = ("light", "dark")
-# What each picture shows, for a reader who does not see it: every page that has the picture says this of it.
-WORDS = {
-    "playing": "A puzzle being played: the grid with one square chosen, its row, column and box tinted, "
-    "and under it the tools and the nine digits, each with how many are left.",
-    "colours-and-lock": "A locked 3 with a blue ring, and squares in three colours, each with a sign in its "
-    "corner.",
-    "hint": "The second step of a hint: a square with an orange ring, and under the digits the reason. "
-    "In row 6 every other empty square rules out 4.",
-    "banner": "Impossible Sudoku: Sudoku with a generator, a solver and hints that explain themselves. "
-    "Beside the name, one row of a puzzle and the icon.",
-}
 
 
 def chunks(path):
     """The names of the parts of a PNG."""
-    data, at, found = path.read_bytes(), 8, set()
+    data, at, found = path.read_bytes(), 8, []
     while at < len(data):
         size = int.from_bytes(data[at : at + 4], "big")
-        found.add(data[at + 4 : at + 8].decode("latin-1"))
+        found.append(data[at + 4 : at + 8].decode("latin-1"))
         at += size + 12
-    return found
+    if at != len(data) or found[-1:] != ["IEND"]:
+        raise ValueError(f"{path.name} is not whole")
+    return set(found)
 
 
 def draw(folder, scenes):
@@ -73,8 +64,12 @@ def compare(kept, drawn, names):
     wrong = [f"{name} is missing" for name in sorted(names - there)]
     wrong += [f"{name} is not one of the pictures" for name in sorted(there - names)]
     for name in sorted(names & there):
-        if chunks(kept / name) - {"IHDR", "IDAT", "IEND"}:
-            wrong.append(f"{name} holds more than its picture")
+        try:
+            if chunks(kept / name) - {"IHDR", "IDAT", "IEND"}:
+                wrong.append(f"{name} holds more than its picture")
+        except ValueError as error:
+            wrong.append(str(error))
+            continue
         with Image.open(kept / name) as a, Image.open(drawn / name) as b:
             a, b = a.convert("RGBA"), b.convert("RGBA")
             if a.size != b.size or ImageChops.difference(a, b).getbbox(

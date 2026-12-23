@@ -153,11 +153,12 @@ class Transactions(unittest.TestCase):
         steps = guide.read_text(encoding="utf-8").split("How do I remove")[1]
         program = re.search(r"2\. Delete `([\w.]+)`", steps)[1]
         told = re.search(
-            r"3\. In `%LOCALAPPDATA%\\(\w+)`, delete `(\S+)`, `(\S+)`, and each file whose name begins with "
-            r"`(\S+)` or `(\S+)`\.",
+            r"3\. In `%LOCALAPPDATA%\\(\w+)`, delete `(\S+)`, `(\S+)`, `(\S+)`, those with only a number after "
+            r"that, such as `\4\.1`, and each file whose name begins with `(\S+)` and ends with `(\S+)`\.",
             steps,
         )
-        folder, names, begins = told[1], told.group(2, 3), told.group(4, 5)
+        folder, names = told[1], told.group(2, 3, 4)
+        aside, begins, ends = told.group(4, 5, 6)
         self.assertIn("4. Delete that folder if it is empty now.", steps)
         downloads = self.root / "Downloads"  # the program stands among other files
         downloads.mkdir()
@@ -182,11 +183,25 @@ class Transactions(unittest.TestCase):
         # A file of the player's or of another program stays, and without one the folder goes too.
         folder = self.root / folder
         (folder / "puzzle.sdk.imtx-00000001-0000000000000001-00000001.part").touch()
-        mine = {"puzzle.sdk.backup": b"mine", "puzzle backup.sdk": b"too", "a.ico": b""}
+        mine = dict.fromkeys(
+            (
+                "a.ico",
+                "puzzle backup.sdk",
+                "puzzle.sdk.backup",
+                "puzzle.sdk.damaged.backup",
+                "puzzle.sdk.damaged.1.old",
+                "puzzle.sdk.imtx-notes.txt",
+            ),
+            b"mine",
+        )
         for name, data in mine.items():
             (folder / name).write_bytes(data)
         for path in folder.iterdir():
-            if path.name in names or path.name.startswith(begins):
+            if (
+                path.name in names
+                or re.fullmatch(re.escape(aside) + r"\.\d+", path.name)
+                or (path.name.startswith(begins) and path.name.endswith(ends))
+            ):
                 path.unlink()
         self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, mine)
         for name in mine:

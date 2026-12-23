@@ -55,7 +55,7 @@ Some hints only take notes away, and end with Remove notes. If one of your digit
 ## What does Check tell you?
 <!-- D01 T01 §13, §16 -->
 
-Check says how many digits are wrong and where the first one is, or that everything is right so far. A digit that stands twice in a row, column or box is underlined without asking.
+Check says how many digits are wrong and where the first one is, or that everything is right so far. A digit of yours that stands twice in a row, column or box is underlined without asking, and a digit of the puzzle never is.
 
 ## What is in the two menus?
 <!-- D01 T01 §17 -->

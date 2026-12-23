@@ -32,15 +32,26 @@ PAGES = (
 )
 HERE = "https://github.com/rizonesoft/Sudoku"
 UNKNOWN = 3
-# What the title of each place outside has to say, so that an error page or another site is seen.
+# What each picture shows, for a reader who does not see it: every page that has the picture says this of it.
+WORDS = {
+    "playing": "A puzzle being played: the grid with one square chosen, its row, column and box tinted, "
+    "and under it the tools and the nine digits, each with how many are left.",
+    "colours-and-lock": "A locked 3 with a blue ring, and squares in three colours, each with a sign in its "
+    "corner.",
+    "hint": "The second step of a hint: a square with an orange ring, and under the digits the reason. "
+    "In row 6 every other empty square rules out 4.",
+    "banner": "Impossible Sudoku: Sudoku with a generator, a solver and hints that explain themselves. "
+    "Beside the name, one row of a puzzle and the icon.",
+}
+# What stands at each place outside, by its whole title, so that an error page or another place is seen.
 PLACES = {
-    HERE: "rizonesoft/Sudoku",
-    "https://github.com/rizonesoft/ImpossibleSDK": "rizonesoft/ImpossibleSDK",
-    "https://github.com/rizonesoft/impossible-os": "rizonesoft/impossible-os",
-    "https://impossibleos.co": "Impossible OS: A Modern Operating System",
-    "https://sdk.impossibleos.co": "Impossible SDK",
-    "https://brand.impossibleos.co": "Icon gallery",
-    "https://fonts.impossibleos.co": "Impossible OS fonts",
+    f"{HERE}/actions/workflows/pre-commit-commits.yml": r"pre-commit commits · GitHub",
+    "https://github.com/rizonesoft/ImpossibleSDK": r"GitHub - rizonesoft/ImpossibleSDK: .*",
+    "https://github.com/rizonesoft/impossible-os": r"GitHub - rizonesoft/impossible-os: .*",
+    "https://impossibleos.co/": r"Impossible OS: A Modern Operating System .*",
+    "https://sdk.impossibleos.co/": r"Impossible SDK: A small C kit .*",
+    "https://brand.impossibleos.co/": r"Impossible OS Icon gallery",
+    "https://fonts.impossibleos.co/": r"Impossible OS fonts",
 }
 # What each badge has to say, by its words on the page.
 BADGES = {
@@ -102,25 +113,25 @@ def written(text, done):
 
 
 def fetch(url, limit=20_000_000, patience=60):
-    """Status, type and body. Without a whole answer in time the status is None and the type says why."""
+    """Status, type, body and the address it came from. Without a whole answer in time the status is None and the type says why."""
     request = urllib.request.Request(
         url, headers={"User-Agent": "Mozilla/5.0 (link check)"}
     )
-    got = [None, f"no answer in {patience} s", b""]
+    got = [None, f"no answer in {patience} s", b"", url]
 
     def ask():
         try:
             with urllib.request.urlopen(request, timeout=min(30, patience)) as answer:
                 kind, body = answer.headers.get_content_type(), answer.read(limit + 1)
                 if len(body) > limit:
-                    got[:] = None, f"more than {limit} bytes", b""
+                    got[:3] = None, f"more than {limit} bytes", b""
                 else:
-                    got[:] = answer.status, kind, body
+                    got[:] = answer.status, kind, body, answer.url
         except urllib.error.HTTPError as error:
             with error:
-                got[:] = error.code, "", b""
+                got[:3] = error.code, "", b""
         except (OSError, http.client.HTTPException, ValueError):
-            got[:] = None, "no answer", b""
+            got[:3] = None, "no answer", b""
 
     asking = threading.Thread(target=ask, daemon=True)  # a slow one ends with this run
     asking.start()
@@ -145,33 +156,39 @@ def is_picture(kind, body):
     return kind.startswith("image/")
 
 
+ERROR = re.compile(r"\b(not found|error|unavailable|40\d|50\d)\b", re.IGNORECASE)
+
+
 def title_of(body):
     found = re.search(rb"<title[^>]*>(.*?)</title>", body, re.DOTALL | re.IGNORECASE)
     return html.unescape(found[1].decode("utf-8", "replace")).strip() if found else ""
 
 
 def look_at_link(url, get=fetch, places=PLACES):
-    """(fault, unknown) for one address, which has to be the place that is meant."""
-    known = [p for p in places if url == p or url.startswith((p + "/", p + "#"))]
-    if not known:
+    """(fault, unknown) for one address, which has to be the place that is meant and lead nowhere else."""
+    url = urldefrag(url)[0]
+    want = places.get(url)
+    if file := re.fullmatch(re.escape(HERE) + r"/blob/([0-9a-f]{40})/([\w./-]+)", url):
+        want = re.escape(f"Sudoku/{file[2]} at {file[1]} · rizonesoft/Sudoku · GitHub")
+    if not want:
         return f"nobody has said what {url} is", ""
-    status, kind, body = get(urldefrag(url)[0])
+    status, kind, body, at = get(url)
     if status is None or status == 429 or status >= 500:
         return "", f"cannot verify {url}: {status or kind}"
     if status >= 400:
         return f"{url} answers {status}", ""
-    want, title = places[max(known, key=len)], title_of(body)
-    if kind != "text/html" or want not in title:
-        return f"{url} is {title or kind!r} and not {want!r}", ""
+    if at != url:
+        return f"{url} leads to {at}", ""
+    title = title_of(body)
+    if kind != "text/html" or not re.fullmatch(want, title) or ERROR.search(title):
+        return f"{url} is {title or kind!r}", ""
     return "", ""
 
 
 def look_at_picture(shown, commit, get=fetch, held=None):
     """(fault, unknown) for a picture as the browser took it, in the theme in which it took it."""
-    from tools.pictures import WORDS
-
     url, words, scheme = shown["src"], shown["alt"], shown["scheme"]
-    status, kind, body = get(url)
+    status, kind, body, _ = get(url)
     if status is None or status == 429 or status >= 500:
         return "", f"cannot verify {url}: {status or kind}"
     if status >= 400:
@@ -260,10 +277,10 @@ LOOK = """article => {
 
 
 def look_at_pages(urls, article="article.markdown-body"):
-    """Faults, what could not be seen, links and pictures of pages in both themes, narrow and wide."""
+    """Faults, what could not be seen, links, pictures, and (page, theme) of what was seen, narrow and wide."""
     from playwright.sync_api import Error, sync_playwright
 
-    faults, unknown, links, pictures = [], [], set(), []
+    faults, unknown, links, pictures, seen = [], [], set(), [], set()
     with sync_playwright() as play:
         browser = play.chromium.launch()
         for url in urls:
@@ -287,7 +304,8 @@ def look_at_pages(urls, article="article.markdown-body"):
                             0, 20000
                         )  # pictures below the window load when they are near
                         page.wait_for_load_state("networkidle", timeout=30000)
-                        seen = body.evaluate(LOOK)
+                        page_has = body.evaluate(LOOK)
+                        seen.add((url, scheme))
                     except Error as error:
                         unknown.append(
                             f"cannot verify {where}: {str(error).splitlines()[0]}"
@@ -295,24 +313,25 @@ def look_at_pages(urls, article="article.markdown-body"):
                         continue
                     finally:
                         page.close()
-                    faults += [f"{where}: {fault}" for fault in seen["faults"]]
-                    links |= set(seen["links"])
-                    for picture in seen["pictures"]:
+                    faults += [f"{where}: {fault}" for fault in page_has["faults"]]
+                    links |= set(page_has["links"])
+                    for picture in page_has["pictures"]:
                         picture |= {"scheme": scheme, "page": url}
                         if picture not in pictures:
                             pictures.append(picture)
         browser.close()
-    return faults, unknown, links, pictures
+    return faults, unknown, links, pictures, seen
 
 
-def missing_scenes(url, text, pictures):
+def missing_scenes(url, text, pictures, seen):
     """The pictures in the text of a page that its reader does not get in both themes."""
     scenes = set(re.findall(r'<img [^>]*src="\S*/([\w-]+)-light\.png"', text))
     return [
         f"{url} does not show {scene} in the {scheme} theme"
         for scene in sorted(scenes)
         for scheme in ("light", "dark")
-        if not any(
+        if (url, scheme) in seen
+        and not any(
             p["page"] == url and p["scheme"] == scheme and f"/{scene}-" in p["src"]
             for p in pictures
         )
@@ -323,9 +342,11 @@ def live(commit=None):
     """Each page at this very commit: a push in between changes nothing, and one that is not there answers 404."""
     commit = commit or gitted("rev-parse", "HEAD")
     pages = {f"{HERE}/blob/{commit}/{p}": p for p in PAGES}
-    faults, unknown, links, pictures = look_at_pages(list(pages))
+    faults, unknown, links, pictures, seen = look_at_pages(list(pages))
     for url, page in pages.items():
-        faults += missing_scenes(url, file_at(commit, page).decode("utf-8"), pictures)
+        faults += missing_scenes(
+            url, file_at(commit, page).decode("utf-8"), pictures, seen
+        )
     looked = [look_at_link(url) for url in sorted(links)]
     looked += [look_at_picture(shown, commit) for shown in pictures]
     faults += [fault for fault, _ in looked if fault]

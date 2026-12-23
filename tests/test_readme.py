@@ -54,6 +54,7 @@ KEPT = {
 # Lines that say nothing of what Sudoku does; the words above bind them all the same.
 ABOUT = {"## How do you build it?", "## License"}
 NO_CLAIM = {
+    "d4a042a08d65 [How to play](docs/playing.md) · [Impossible SDK",  # the family
     '97d977f7e4fc "Works" means that it is on `main` and its secti',
     "764fcf4d818a | Missing | Section |",
     "843b59be4fc8 These are sections of the [roadmap](../todo/impl",
@@ -276,8 +277,17 @@ def key_of(line):
 
 
 def without_links(line):
+    """What a line says: no badge and no picture, and of a link its words, if they are not the page's own title."""
+
+    def said(link):
+        there = ROOT / "docs" / Path(link[2].split("#")[0]).name
+        own = there.is_file() and guide(f"docs/{there.name}").startswith(
+            f"# {link[1]}\n"
+        )
+        return "" if own else link[1]
+
     line = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", line)
-    return re.sub(r"\[[^\]]*\]\([^)]*\)", "", line)
+    return re.sub(r"\[([^\]]*)\]\(([^)]*)\)", said, line)
 
 
 def claims_nothing(page, heading, line):
@@ -419,6 +429,10 @@ class Readme(unittest.TestCase):
             for key in claims:
                 self.assertTrue(faults(text, {**claims, key: []}))
             self.assertTrue(faults(text, {**claims, "0 gone": [8]}))
+            # A promise inside a link is one, and the title of another page is none.
+            linked = f"{text}\n[Play online with friends](playing.md)\n"
+            self.assertEqual(len(faults(linked)), 1)
+            self.assertEqual(faults(f"{text}\n[How to play](playing.md#hints)\n"), [])
         page = "docs/playing.md"
         text, claims = guide(page), every[page]
         for old, new in (
@@ -506,8 +520,9 @@ class Readme(unittest.TestCase):
             ["`Sudoku.exe`", "that folder if it is empty now"],
         )
         self.assertIn(
-            f"In `%LOCALAPPDATA%\\{folder}`, delete `{name}`, `{name}.lock`, and each file whose name begins "
-            f"with `{name}{aside}` or `{name}.imtx-`.",
+            f"In `%LOCALAPPDATA%\\{folder}`, delete `{name}`, `{name}.lock`, `{name}{aside}`, those with only a "
+            f"number after that, such as `{name}{aside}.1`, and each file whose name begins with `{name}.imtx-` "
+            "and ends with `.part`.",
             steps,
         )
         self.assertIn(f"look whether `%LOCALAPPDATA%\\{folder}` is a file", text)
@@ -539,13 +554,13 @@ class Readme(unittest.TestCase):
         sdk = next((Path(p) for p in sdk if p and Path(p).is_dir()), None)
         command = "python ../SDK/tools/app_build.py ."
         self.assertIn(f"cd Sudoku\n{command}\n```", text)
-        if sdk:
-            build = (sdk / "tools/app_build.py").read_text(encoding="utf-8")
-            self.assertIn('program / "build" / bootstrap.host()', build)
-            host = (sdk / "tools/bootstrap.py").read_text(encoding="utf-8")
-            for name in ("linux", "windows"):
-                self.assertIn(f"`build/{name}/Sudoku.exe`", text)
-                self.assertIn(f'"{name}"', host)
+        self.assertTrue(sdk, "the SDK is not beside this folder")
+        build = (sdk / "tools/app_build.py").read_text(encoding="utf-8")
+        self.assertIn('program / "build" / bootstrap.host()', build)
+        host = (sdk / "tools/bootstrap.py").read_text(encoding="utf-8")
+        for name in ("linux", "windows"):
+            self.assertIn(f"`build/{name}/Sudoku.exe`", text)
+            self.assertIn(f'"{name}"', host)
         for tool, words in re.findall(r"`python3 ([\w/]+\.py)([^`]*)`", text):
             self.assertTrue((ROOT / tool).is_file(), tool)
             if words:
@@ -579,7 +594,7 @@ def word_faults(text):
     found = []
     for tag in re.findall(r"<img [^>]*>|!\[[^\]]*\]\([^)]*\)", text):
         name = re.search(r"([\w-]+?)-(?:light|dark)\.png", tag)
-        if name and f'alt="{pictures.WORDS.get(name[1])}"' not in tag:
+        if name and f'alt="{readme.WORDS.get(name[1])}"' not in tag:
             found.append(name[1])
     return found
 
@@ -633,15 +648,15 @@ class Pictures(unittest.TestCase):
             data = (ROOT / "identity" / name).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(), wanted, name)
         # Each says what it shows, and nothing of another picture.
-        self.assertEqual(set(pictures.WORDS), {*pictures.SCENES, "banner"})
-        self.assertEqual(len(set(pictures.WORDS.values())), len(pictures.WORDS))
+        self.assertEqual(set(readme.WORDS), {*pictures.SCENES, "banner"})
+        self.assertEqual(len(set(readme.WORDS.values())), len(readme.WORDS))
         for page in readme.PAGES:
             text = guide(page)
             self.assertEqual(word_faults(text), [], page)
-            for name, words in pictures.WORDS.items():
+            for name, words in readme.WORDS.items():
                 if words in text:
                     for other in (
-                        *(w for w in pictures.WORDS.values() if w != words),
+                        *(w for w in readme.WORDS.values() if w != words),
                         "",
                         "A picture of Sudoku",
                     ):
@@ -756,6 +771,13 @@ class Pictures(unittest.TestCase):
                 pictures.compare(a, b, {"x.png"}),
                 ["x.png is not what the program shows"],
             )
+            whole = (b / "x.png").read_bytes()
+            for cut in (12, 20):  # without its end, and in the middle of its picture
+                (a / "x.png").write_bytes(whole[:-cut])
+                self.assertEqual(
+                    pictures.compare(a, b, {"x.png"}), ["x.png is not whole"]
+                )
+            image.save(a / "x.png")
             image.save(a / "y.png")
             self.assertEqual(len(pictures.compare(a, b, {"x.png", "z.png"})), 3)
 
@@ -787,10 +809,10 @@ class Site(BaseHTTPRequestHandler):
         if self.path in SHOWN:
             body = (PAGE % SHOWN[self.path]).encode()
         elif self.path == "/error":
-            body = b"<title>Page not found</title>"
-        elif self.path == "/moved":
+            body = b"<title>Page not found: Good place</title>"
+        elif self.path in ("/moved", "/home"):
             self.send_response(302)
-            self.send_header("Location", "/error")
+            self.send_header("Location", "/error" if self.path == "/moved" else "/")
             self.end_headers()
             return
         elif self.path == "/drips":  # for a while, and never what it promised
@@ -838,21 +860,44 @@ class Live(unittest.TestCase):
         cls.server.server_close()
 
     def test_links(self):
-        places = {self.at: "Good place"}
+        places = {
+            f"{self.at}/{n}": "Good place"
+            for n in ("", "none", "good.png", "error", "moved", "home", "busy")
+        }
+        places[self.at + "/error"] = ".*place"
         for path, fault, unknown in (
             ("/", "", ""),
             ("/none", "answers 404", ""),
-            ("/good.png", "is 'image/png' and not", ""),
-            ("/error", "is 'Page not found' and not", ""),
-            ("/moved", "is 'Page not found' and not", ""),
+            ("/good.png", "is 'image/png'", ""),
+            ("/error", "is 'Page not found: Good place'", ""),
+            ("/moved", "leads to", ""),
+            ("/home", "leads to", ""),  # to a good place, and another one
             ("/busy", "", "cannot verify"),
         ):
             got = readme.look_at_link(self.at + path, places=places)
             for text, want in zip(got, (fault, unknown), strict=True):
                 self.assertTrue(want in text if want else not text, (path, got))
         self.assertIn("nobody has said", readme.look_at_link(self.at + "/")[0])
+        # A page of this project is known by its file and commit.
+        url = f"{readme.HERE}/blob/{'c' * 40}/docs/files.md"
+        good = f"Sudoku/docs/files.md at {'c' * 40} · rizonesoft/Sudoku · GitHub"
+        for title in (
+            good,
+            "Page not found - rizonesoft/Sudoku",
+            good.replace("c", "d"),
+        ):
+            got = readme.look_at_link(
+                url + "#a",
+                lambda url, title=title: (
+                    200,
+                    "text/html",
+                    f"<title>{title}</title>".encode(),
+                    url,
+                ),
+            )
+            self.assertEqual(got == ("", ""), title == good, got)
         got = readme.look_at_link(
-            "http://127.0.0.1:1/", places={"http://127.0.0.1:1": "x"}
+            "http://127.0.0.1:1/", places={"http://127.0.0.1:1/": "x"}
         )
         self.assertEqual((got[0], got[1][:13]), ("", "cannot verify"))
 
@@ -860,12 +905,13 @@ class Live(unittest.TestCase):
         """An answer without an end costs neither the memory nor the run."""
         self.assertEqual(readme.fetch(self.at + "/")[:2], (200, "text/html"))
         self.assertEqual(
-            readme.fetch(self.at + "/", limit=100), (None, "more than 100 bytes", b"")
+            readme.fetch(self.at + "/", limit=100),
+            (None, "more than 100 bytes", b"", self.at + "/"),
         )
         began = time.monotonic()
         self.assertEqual(
             readme.fetch(self.at + "/drips", patience=1),
-            (None, "no answer in 1 s", b""),
+            (None, "no answer in 1 s", b"", self.at + "/drips"),
         )
         self.assertLess(time.monotonic() - began, 2.5)
 
@@ -878,7 +924,7 @@ class Live(unittest.TestCase):
             for s in pictures.SCENES
             for t in pictures.THEMES
         }
-        words = pictures.WORDS
+        words = readme.WORDS
 
         def look(name="docs/pictures/hint-dark.png", serves=None, status=200, **more):
             shown = {"src": f"https://a/{'c' * 40}/{name}", "alt": words["hint"]}
@@ -887,7 +933,7 @@ class Live(unittest.TestCase):
             return readme.look_at_picture(
                 shown,
                 "c" * 40,
-                lambda url: (status, "image/png", body),
+                lambda url: (status, "image/png", body, url),
                 lambda commit, name: held[name],
             )
 
@@ -905,10 +951,27 @@ class Live(unittest.TestCase):
             self.assertIn(fault, got[0])
         self.assertIn("cannot verify", look(status=503)[1])
 
+        # As the script that a person starts, which has only its own folder to import from.
+        program = (
+            "import sys; sys.path.insert(0, 'tools'); import readme; from pathlib import Path\n"
+            "b = Path('docs/pictures/hint-dark.png').read_bytes()\n"
+            "s = {'src': 'https://a/docs/pictures/hint-dark.png', 'alt': readme.WORDS['hint'], 'scheme': 'dark'}\n"
+            "print(readme.look_at_picture(s, 'c', lambda u: (200, 'image/png', b, u), lambda c, n: b))"
+        )
+        said = subprocess.run(
+            [sys.executable, "-P", "-c", program],
+            check=True,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(said.stdout.strip(), "('', '')")
+
         def badge(said):
             svg = f'<svg xmlns="http://www.w3.org/2000/svg"><title>{said}</title></svg>'
             shown = {"src": "https://b/x", "alt": "License: GPL-3.0", "scheme": "dark"}
-            answer = (200, "image/svg+xml", svg.encode())
+            answer = (200, "image/svg+xml", svg.encode(), "")
             return readme.look_at_picture(shown, "c" * 40, lambda url: answer)
 
         self.assertEqual(badge("license: GPL-3.0"), ("", ""))
@@ -921,7 +984,7 @@ class Live(unittest.TestCase):
         """What is looked at is the commit that is meant, and not what `main` has become since."""
         commit = "c" * 40
         text = '<img alt="x" src="docs/pictures/hint-light.png">'
-        asked = []
+        asked, answers, unseen = [], ([], []), set()
 
         def look(urls):
             asked.extend(urls)
@@ -930,7 +993,8 @@ class Live(unittest.TestCase):
                 | {"page": urls[0]}
                 for t in pictures.THEMES
             ]
-            return [], [], set(), both
+            seen = {(url, t) for url in urls for t in pictures.THEMES}
+            return [*answers[0]], [*answers[1]], set(), both, seen - unseen
 
         with (
             mock.patch.object(readme, "look_at_pages", look),
@@ -940,8 +1004,12 @@ class Live(unittest.TestCase):
             mock.patch("builtins.print") as said,
         ):
             self.assertEqual(readme.live(commit), 1)
+            told = said.call_args[0][0].splitlines()
+            # A page that never came has no missing pictures: it is not known.
+            answers[1].append("cannot verify")
+            unseen |= {(url, t) for url in asked for t in pictures.THEMES}
+            self.assertEqual(readme.live(commit), readme.UNKNOWN)
         self.assertTrue(asked and all(f"/blob/{commit}/" in url for url in asked))
-        told = said.call_args[0][0].splitlines()
         self.assertEqual(len(told), 2 * (len(readme.PAGES) - 1))
         self.assertIn("does not show hint in the dark theme", told[1])
 
@@ -977,7 +1045,8 @@ class Live(unittest.TestCase):
         good = readme.look_at_pages([self.at + "/"])
         shown = {"src": self.at + "/good.png", "alt": "words", "page": self.at + "/"}
         both = [shown | {"scheme": scheme} for scheme in ("light", "dark")]
-        self.assertEqual(good, ([], [], {self.at + "/"}, both))
+        seen = {(self.at + "/", scheme) for scheme in ("light", "dark")}
+        self.assertEqual(good, ([], [], {self.at + "/"}, both, seen))
         # The picture that the browser takes, and not the one that the page falls back to.
         themed = readme.look_at_pages([self.at + "/themed"])[3]
         self.assertEqual(
@@ -991,10 +1060,10 @@ class Live(unittest.TestCase):
             ("/skips", "skips a step"),
             ("/none", "answers 404"),
         ):
-            faults, unknown, _, _ = readme.look_at_pages([self.at + path])
+            faults, unknown, *_ = readme.look_at_pages([self.at + path])
             self.assertTrue(faults and all(words in f for f in faults), (path, faults))
             self.assertEqual(unknown, [])
-        faults, unknown, _, _ = readme.look_at_pages([self.at + "/busy"])
+        faults, unknown, *_ = readme.look_at_pages([self.at + "/busy"])
         self.assertEqual((faults, len(unknown)), ([], 4))
 
     def test_github(self):
