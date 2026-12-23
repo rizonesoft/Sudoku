@@ -873,6 +873,8 @@ class Live(unittest.TestCase):
         cls.server.server_close()
 
     def test_links(self):
+        from playwright.sync_api import Error
+
         places = {
             f"{self.at}/{n}": "Good place"
             for n in ("", "none", "good.png", "error", "moved", "home", "busy")
@@ -909,37 +911,58 @@ class Live(unittest.TestCase):
                 ),
             )
             self.assertEqual(got == ("", ""), title == good, got)
-        # A place is known by its whole title: a page that keeps the start, the end or all of it is another one.
-        for url, said in readme.PLACES.items():
-            half = len(said) // 2
-            other = [f"{said} | Sign in", f"Sign in: {said}", said[:half], said[half:]]
-            other += [f"{said[:half]} | Sign in", f"{said.split(':')[0]}: Sign in"]
-            for title in (said, *other):
-                page = f"<title>{html.escape(title)}</title>".encode()
-                got = readme.look_at_link(
-                    url, lambda url, page=page: (200, "text/html", page, url)
-                )
-                self.assertEqual(got == ("", ""), title == said, (url, title))
-        # The title is the one that a browser shows, wherever else the right words stand.
-        signs, right = "<title>Sign in</title>", "<title>Good\n place &amp; all</title>"
-        for page, title in (
-            (f"<html><head>{right}</head><body>{signs}", "Good place & all"),
-            (f"<svg>{signs}</svg>{right}", "Good place & all"),
-            (f"<!-- {right} -->{signs}", "Sign in"),
-            (f"<script>'{right}'</script>{signs}", "Sign in"),
-            (f"<style>{right}</style>{signs}", "Sign in"),
-            (f"<template>{right}</template>{signs}", "Sign in"),
-            (f"<svg><g>{right}</g></svg>{signs}", "Sign in"),
-            (f'<meta content="{right}">{signs}', "Sign in"),
-            (f"{signs}{right}", "Sign in"),
-            ("<title></title>" + right, ""),
-            ("<p>none", ""),
-        ):
-            self.assertEqual(readme.title_of(page.encode()), title, page)
+        # A page whose title nobody can read is not known.
+        got = readme.look_at_link(
+            self.at + "/", places=places, read=mock.Mock(side_effect=Error("closed"))
+        )
+        self.assertEqual((got[0], got[1][:13]), ("", "cannot verify"))
         got = readme.look_at_link(
             "http://127.0.0.1:1/", places={"http://127.0.0.1:1/": "x"}
         )
         self.assertEqual((got[0], got[1][:13]), ("", "cannot verify"))
+
+    def test_titles(self):
+        """A place is known by its whole title, and the title is the one that a browser shows."""
+        from playwright.sync_api import sync_playwright
+
+        signs, right = "<title>Sign in</title>", "<title>Good\n place &amp; all</title>"
+        with sync_playwright() as play:
+            browser = play.chromium.launch()
+
+            def read(body):
+                return readme.title_in(browser, body)
+
+            for url, said in readme.PLACES.items():
+                half, name = len(said) // 2, said.split(":")[0]
+                other = [f"{said} | Sign in", f"Sign in: {said}", said[:half]]
+                other += [said[half:], f"{said[:half]} | Sign in", f"{name}: Sign in"]
+                for title in (said, *other):
+                    page = f"<title>{html.escape(title)}</title>".encode()
+                    got = readme.look_at_link(
+                        url,
+                        lambda url, page=page: (200, "text/html", page, url),
+                        read=read,
+                    )
+                    self.assertEqual(got == ("", ""), title == said, (url, title))
+            for page, title in (
+                (f"<html><head>{right}</head><body>{signs}", "Good place & all"),
+                (f"<svg>{signs}</svg>{right}", "Good place & all"),
+                (f"<!-- {right} -->{signs}", "Sign in"),
+                (f"<script>'{right}'</script>{signs}", "Sign in"),
+                (f"<style>{right}</style>{signs}", "Sign in"),
+                (f"<template>{right}</template>{signs}", "Sign in"),
+                (f"<template/>{right}</template>{signs}", "Sign in"),
+                (f"<noscript>{right}</noscript>{signs}", "Sign in"),
+                (f"<textarea>{right}</textarea>{signs}", "Sign in"),
+                (f"<svg><g>{right}</g></svg>{signs}", "Sign in"),
+                (f'<meta content="{right}">{signs}', "Sign in"),
+                (f"{signs}{right}", "Sign in"),
+                (f"{right}<script>document.title = 'Sign in'</script>", "Sign in"),
+                (f"<title></title>{right}", ""),
+                ("<p>none", ""),
+            ):
+                self.assertEqual(read(page.encode()), title, page)
+            browser.close()
 
     def test_large_and_slow(self):
         """An answer without an end costs neither the memory nor the run."""

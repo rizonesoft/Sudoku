@@ -20,7 +20,6 @@ import threading
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urldefrag
 from xml.etree import ElementTree
@@ -165,48 +164,28 @@ def is_picture(kind, body):
 ERROR = re.compile(r"\b(not found|error|unavailable|40\d|50\d)\b", re.IGNORECASE)
 
 
-class Title(HTMLParser):
-    """The title that a browser shows: the first of the page itself, and none of a comment, a script, a drawing or a template."""
-
-    APART = (
-        "svg",
-        "math",
-        "template",
-        "noscript",
-        "textarea",
-        "iframe",
-        "noembed",
-        "noframes",
-        "xmp",
-    )
-
-    def __init__(self):
-        super().__init__()
-        self.apart, self.parts, self.done = [], None, False
-
-    def handle_starttag(self, tag, attrs):
-        if tag in self.APART:
-            self.apart.append(tag)
-        elif tag == "title" and not self.apart and self.parts is None:
-            self.parts = []
-
-    def handle_endtag(self, tag):
-        if tag == "title" and not self.apart and self.parts is not None:
-            self.done = True
-        elif tag in self.apart:
-            while self.apart.pop() != tag:
-                pass
-
-    def handle_data(self, data):
-        if self.parts is not None and not self.done:
-            self.parts.append(data)
+def title_in(browser, body):
+    """The title of a page as a browser shows it: nobody else knows what it makes of the text. Nothing else is fetched."""
+    page = browser.new_page()
+    try:
+        whole = {"content_type": "text/html; charset=utf-8", "body": body}
+        page.route("**/*", lambda route: route.abort())
+        page.route("http://page.invalid/", lambda route: route.fulfill(**whole))
+        page.goto("http://page.invalid/", timeout=30000)
+        return page.title()
+    finally:
+        page.close()
 
 
 def title_of(body):
-    page = Title()
-    page.feed(body.decode("utf-8", "replace"))
-    page.close()
-    return " ".join("".join(page.parts or []).split()) if page.done else ""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as play:
+        browser = play.chromium.launch()
+        try:
+            return title_in(browser, body)
+        finally:
+            browser.close()
 
 
 def badge_says(body):
@@ -218,7 +197,7 @@ def badge_says(body):
     return (found.text or "").strip() if found is not None else ""
 
 
-def look_at_link(url, get=fetch, places=PLACES):
+def look_at_link(url, get=fetch, places=PLACES, read=title_of):
     """(fault, unknown) for one address, which has to be the place that is meant and lead nowhere else."""
     url = urldefrag(url)[0]
     want = places.get(url)
@@ -233,9 +212,16 @@ def look_at_link(url, get=fetch, places=PLACES):
         return f"{url} answers {status}", ""
     if at != url:
         return f"{url} leads to {at}", ""
-    title = title_of(body)
-    if kind != "text/html" or title != want or ERROR.search(title):
-        return f"{url} is {title or kind!r}", ""
+    if kind != "text/html":
+        return f"{url} is {kind!r}", ""
+    from playwright.sync_api import Error
+
+    try:
+        title = read(body)
+    except Error as error:  # a browser that does not start or a page that never ends: not looked at, so not known
+        return "", f"cannot verify {url}: {str(error).splitlines()[0]}"
+    if title != want or ERROR.search(title):
+        return f"{url} is {title!r}", ""
     return "", ""
 
 
