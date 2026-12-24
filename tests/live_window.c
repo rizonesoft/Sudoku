@@ -1828,7 +1828,7 @@ static bool one_device(im_window *win, const im_event *e) {
 }
 /* The commands that this device has given, and those that the page has shown it and would have taken. */
 static uint64_t reached, offered;
-static void look(im_window *win, im_canvas *canvas) {
+static void take_stock(im_window *win, im_canvas *canvas) {
     repaint(win, canvas);
     if (question_shown(&view) || menu_shown(&view))
         return;
@@ -1840,12 +1840,12 @@ static void look(im_window *win, im_canvas *canvas) {
 }
 /* A finger scrolls to the control and taps it. The keyboard goes there with Tab, and then it is in view. */
 static bool use(im_window *win, im_canvas *canvas, int way, Command c) {
-    look(win, canvas);
+    take_stock(win, canvas);
     if (way == 3) {
         for (int i = 0; view.focus != c; i++) {
             if (i == 40 || !type(win, 9))
                 return false;
-            look(win, canvas);
+            take_stock(win, canvas);
         }
     }
     bool pinned = false;
@@ -1855,7 +1855,7 @@ static bool use(im_window *win, im_canvas *canvas, int way, Command c) {
         return false;
     if (!(way == 3 ? type(win, 13) : act(win, way, c)))
         return false;
-    look(win, canvas);
+    take_stock(win, canvas);
     reached |= 1ULL << c;
     return !failed;
 }
@@ -1867,7 +1867,7 @@ static bool square(im_window *win, im_canvas *canvas, int way, int i) {
     // What the last digit had to say waited for a second tap. It is shown after this one, and a finger comes
     // back.
     bool waited = page_waits(&view), there = choose(win, way, i);
-    look(win, canvas);
+    take_stock(win, canvas);
     return there && (in_room(page_box(i)) || (way != 3 && waited && bring(win, canvas, i)));
 }
 /* A tap beside the menu, or Escape. */
@@ -1895,7 +1895,7 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
             if (!type(win, i % 9 == 8 ? 40 : 39) || !in_room(page_box(p->selected)) || been[p->selected])
                 return false;
             been[p->selected] = true;
-            look(win, canvas);
+            take_stock(win, canvas);
         }
     int free = -1;
     for (int i = 80; i >= 0; i--) {
@@ -1952,10 +1952,10 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
     for (int start = 0; start < 2; start++) {
         if (!pick(win, way, DIFFICULTY, PICK_OWN, 0, false))
             return false;
-        look(win, canvas);
+        take_stock(win, canvas);
         if (question_shown(&view) && !reply(win, way, IM_DIALOG_PRIMARY))
             return false;
-        look(win, canvas);
+        take_stock(win, canvas);
         if (!view.entering)
             return false;
         for (int i = 0; i < (start ? 81 : 9); i++) {
@@ -1974,7 +1974,7 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
     memcpy(file.proofs, proofs, sizeof proofs);
     flow_identity(&flow);
     bool back = save_publish(&file) == SAVE_WRITTEN;
-    look(win, canvas);
+    take_stock(win, canvas);
     // All that the page has shown on the way, and every command that the program has for it.
     uint64_t wanted = offered | 1ULL << RESUME;
     for (int c = DIFFICULTY; c < PICK_LEVEL; c++)
