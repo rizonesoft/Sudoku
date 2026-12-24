@@ -902,7 +902,7 @@ class Pictures(unittest.TestCase):
                 exchange(*folders)
                 raise KeyboardInterrupt
 
-            with mock.patch.object(pictures.ctypes, "CDLL") as libc:
+            with mock.patch("tools.whole.ctypes.CDLL") as libc:
                 libc.return_value.renameat2.return_value = -1
                 with self.assertRaises(OSError):
                     pictures.make(kept, ["a", "b"], drawing(blue))

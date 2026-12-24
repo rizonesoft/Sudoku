@@ -52,6 +52,24 @@ The tests open their windows on a private desktop of the SDK, so nothing comes u
 
 `python3 tools/check_native.py` draws each state with the program and compares it with the design's frames. `python3 design/check_design.py` compares the design's page with the same frames. `python3 tools/check_questions.py` does it for the four questions about the saved puzzle: the design has no frame of them, so its own dialog draws them for the comparison. They run in WSL and need Playwright with Chromium, Pillow and NumPy.
 
+## How is a release made?
+
+A release is one archive with the program, its licence, the notices of what is in it and a `README.txt`. The commands run in WSL, in this order, with the name that the first one prints in the place of `ZIP`:
+
+```
+python3 tools/package.py
+python3 tools/soak.py --program build/release/ZIP --json build/soak.json
+python3 tools/measure.py --program build/release/ZIP --json build/measure.json
+python3 tests/clean_windows.py --unrecorded --json build/clean.json
+python3 tools/package.py --record build/soak.json build/measure.json build/clean.json
+```
+
+The first builds from the last commit in a new folder, so nothing that lies in `build/` gets in, and two people get the same bytes. The next three measure just that program: 20 minutes of play, 20 starts, and a clean Windows 11 on which it is unpacked, played and removed. The last writes `docs/releases/<version>.md`, which is committed by itself.
+
+`python3 tools/package.py --check` then fetches the published source of both commits without a password, builds it and compares it with the archive and its page. It fails when the source is not there, or when anything that goes into the archive has changed since.
+
+`tests/clean_windows.py` needs the test machine of Impossible SDK (`tools/winvm/vm.ps1` there).
+
 ## What do the checks of the pages need?
 
 The checks of the window and of these pages run in WSL. They need three Python packages and the browser that Playwright brings. These commands install them in an environment of their own:

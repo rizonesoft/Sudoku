@@ -10,7 +10,6 @@ Sudoku.exe and shows a named state that tests/capture.c holds, and nothing of th
 
 import argparse
 import contextlib
-import ctypes
 import json
 import os
 import shutil
@@ -26,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import check_native
 from tools.readme import verified
+from tools.whole import publish
 
 PICTURES = ROOT / "docs/pictures"
 # Each scene and the section whose work it shows.
@@ -79,18 +79,6 @@ def compare(kept, drawn, names):
             ):
                 wrong.append(f"{name} is not what the program shows")
     return wrong
-
-
-def publish(made, kept):
-    """Put the whole folder `made` in the place of `kept` in one step. What was there is in `made` then."""
-    if not kept.exists():
-        os.rename(made, kept)
-        return
-    exchange = 2
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.renameat2(-100, os.fsencode(made), -100, os.fsencode(kept), exchange):
-        code = ctypes.get_errno()
-        raise OSError(code, os.strerror(code), str(kept))
 
 
 def make(kept, scenes, drawing=draw):

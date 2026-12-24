@@ -5,7 +5,16 @@ include_directories(engine src)
 set(ENGINE engine/engine.c engine/solve.c engine/techniques.c engine/make.c engine/game.c engine/daily.c engine/own.c engine/hint.c engine/store.c)
 set(STYLE src/typeface.c src/colours.c src/surface.c)
 
-impossible_add_program(Sudoku WINDOW TIER 2 SOURCES src/main.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
+# The icon and the version that Windows shows, from app.json.
+set(ABOUT "${CMAKE_BINARY_DIR}/about")
+set(ABOUT_FROM app.json CHANGELOG.md identity/icon.ico tools/make_resource.py)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ABOUT_FROM})
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/make_resource.py" "${ABOUT}" COMMAND_ERROR_IS_FATAL ANY)
+set_source_files_properties("${ABOUT}/Sudoku.rc" PROPERTIES OBJECT_DEPENDS "${ABOUT}/Sudoku.ico")
+
+impossible_add_program(Sudoku WINDOW TIER 2 SOURCES "${ABOUT}/Sudoku.rc" src/main.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
+# What the linker took, which decides whose notices go into the archive (tools/package.py).
+target_link_options(Sudoku PRIVATE "-Wl,-Map,${CMAKE_BINARY_DIR}/Sudoku.map")
 # What the build linked last, so that the tools that measure it refuse any other program of that name.
 add_custom_command(TARGET Sudoku POST_BUILD COMMAND "${CMAKE_COMMAND}" -E sha256sum Sudoku.exe > Sudoku.sha256 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" VERBATIM)
 impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c ${ENGINE})

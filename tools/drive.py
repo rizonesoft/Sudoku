@@ -55,6 +55,31 @@ class Failed(Exception):
     """What a run found wrong, in words for the person who reads it."""
 
 
+class NotMeasured(Exception):
+    """The computer was too busy to tell anything of the program."""
+
+
+def exact_clock():
+    """A sleep of a millisecond is one, and not up to sixteen."""
+    ctypes.WinDLL("winmm").timeBeginPeriod(1)
+
+
+def machine():
+    """What the numbers were measured on, without the name of the machine or of a person."""
+    import winreg
+
+    def value(key, name):
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as opened:
+            return winreg.QueryValueEx(opened, name)[0]
+
+    windows = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+    processor = value(
+        r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"
+    )
+    build = f"{value(windows, 'CurrentBuild')}.{value(windows, 'UBR')}"
+    return f"{processor.strip()}, Windows 11, build {build}"
+
+
 class Memory(ctypes.Structure):
     _fields_ = [("size", w.DWORD), ("faults", w.DWORD)] + [
         (name, ctypes.c_size_t)
@@ -123,13 +148,17 @@ class Sudoku:
 
     def listen(self, client):
         """Start the client that sees the window through UI Automation."""
-        self.reader = subprocess.Popen(
-            [str(client), str(self.window), "behind"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            encoding="utf-8",
-        )
-        if self.reader.stdout.readline().strip() != "ready":
+        for _ in range(3):  # Windows gives up on a window that is slow to answer
+            self.reader = subprocess.Popen(
+                [str(client), str(self.window), "behind"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                encoding="utf-8",
+            )
+            if self.reader.stdout.readline().strip() == "ready":
+                break
+            self.reader.communicate()
+        else:
             raise Failed("UI Automation does not see the window")
 
     def first_frame(self):

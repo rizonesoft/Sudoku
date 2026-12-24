@@ -1,4 +1,4 @@
-/* The released program with a fault, for tests/test_measure.py and the control of tools/soak.py. The name of
+/* The released program with a fault, for tests/test_measure.py, tests/test_soak.py and tools/soak.py --control. The name of
    its file says which: planted-memory.exe loses 4 KB with each frame, planted-handle.exe a handle. */
 #include "../src/accessible.h"
 #include "../src/flow.h"
@@ -66,8 +66,20 @@ static uint32_t restless(const View *v) {
     uint32_t delay = next_frame(v);
     return planted("restless") ? 1 : delay;
 }
+static SaveResult afresh(SaveFile *f, uint32_t seed) { // what was entered before is gone
+    SaveResult result = save_startup(f, seed);
+    (void)save_restart(f);
+    return result;
+}
+static bool late_open(Flow *f, uint32_t wait_ms) {
+    if (planted("fresh"))
+        f->opening.read = afresh;
+    return flow_open(f, wait_ms);
+}
 static bool late_event(View *v, const im_event *e, Command *out) {
     static bool held;
+    if (planted("deaf"))
+        return false;
     held = e->kind == IM_POINTER_DOWN || (held && e->kind != IM_POINTER_UP);
     if ((planted("hover") && e->kind == IM_POINTER_MOVE && !held) ||
         (planted("press") && e->kind == IM_POINTER_DOWN) || (planted("key") && e->kind == IM_KEY_DOWN) ||
@@ -76,6 +88,7 @@ static bool late_event(View *v, const im_event *e, Command *out) {
         wait(60);
     return window_event(v, e, out);
 }
+#define flow_open late_open
 #define render_pieces late_frame
 #define next_frame restless
 #define window_event late_event

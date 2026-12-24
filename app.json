@@ -1,10 +1,12 @@
 {
   "name": "Sudoku",
   "label": "Sudoku",
-  "version": "0.0.0",
+  "version": "0.9.0",
   "tier": 2,
   "opens": [],
   "needs": [],
+  "publisher": "Rizonesoft",
+  "icon": "identity/icon.ico",
   "limits": {
     "hover_ms": 50,
     "press_ms": 50,

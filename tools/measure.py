@@ -3,6 +3,8 @@
 
     python3 tools/measure.py [--program build/linux/Sudoku.exe] [--starts 20] [--json FILE]
 
+--program also takes the archive of a release, and --json writes the numbers for tools/package.py --record.
+
 Twenty starts, half of them with a kept puzzle whose whole history is full, on the SDK's private desktop: from the call that
 makes the process until its window is painted and answers. Ten seconds later its memory, and then ten seconds of rest.
 
@@ -10,6 +12,7 @@ Exit code: 0 when each is within its limit, 1 when one is not, and 2 when it cou
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -28,24 +31,6 @@ PAGE_MS = 2000
 MEMORY = 40 * 1000 * 1000
 REST_SECONDS = 10
 QUIET_WITHIN = 60  # seconds, or it never rests
-
-
-def machine():
-    """What the numbers were measured on, without the name of the machine or of a person."""
-    import winreg
-
-    def value(key, name):
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as opened:
-            return winreg.QueryValueEx(opened, name)[0]
-
-    windows = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
-    processor = value(
-        r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"
-    )
-    return {
-        "processor": processor.strip(),
-        "windows": f"Windows 11, build {value(windows, 'CurrentBuild')}.{value(windows, 'UBR')}",
-    }
 
 
 def one_start(program, client, home, kept):
@@ -117,7 +102,7 @@ def inside(options):
 
     drive.own_pixels()
     mine = drive.persons_file()
-    found = {"starts": [], "pages": [], **machine()}
+    found = {"starts": [], "pages": [], "machine": drive.machine()}
     with tempfile.TemporaryDirectory(
         prefix="sudoku-measure-", ignore_cleanup_errors=True
     ) as folder:
@@ -172,6 +157,22 @@ def judge(found):
     return wrong
 
 
+def rows(found):
+    """What the record of a release says of these numbers."""
+    starts, pages = sorted(found["starts"]), sorted(found["pages"])
+    said = [
+        ["Start to the first picture, slowest but one", f"{starts[-2]:.0f} ms"],
+        ["Start to the puzzle, slowest but one", f"{pages[-2]:.0f} ms"],
+    ]
+    for which, words in (("new", "a new puzzle"), ("kept", "a full history")):
+        for name in ("private bytes", "private working set"):
+            size = found[which][name] / 1e6
+            said.append([f"{name.capitalize()}, {words}", f"{size:.1f} MB"])
+        rest = found[which]["processor seconds at rest"] * 1000
+        said.append([f"Processor in ten seconds of rest, {words}", f"{rest:.0f} ms"])
+    return said
+
+
 def main():
     build = Path(
         os.environ.get(
@@ -202,11 +203,17 @@ def main():
         windows_python,
     )
 
-    if not options.planted and (wrong := released(options.program)):
+    archive = options.program.suffix == ".zip"
+    if not options.planted and not archive and (wrong := released(options.program)):
         print(f"not measured: {wrong}", file=sys.stderr)
         return 2
 
     with tempfile.TemporaryDirectory() as folder:
+        if archive:
+            from tools.package import taken_out
+
+            options.program = taken_out(options.program, Path(folder))
+        digest = hashlib.sha256(options.program.read_bytes()).hexdigest()
         client = build_client(Path(folder))
         command = [
             windows_python(),
@@ -232,10 +239,12 @@ def main():
     except ValueError:
         print("not measured: its answer stops half way", file=sys.stderr)
         return 2
-    if options.json:
-        options.json.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(found, indent=2))
     wrong = judge(found)
+    if options.json:
+        said = {"tool": "measure", "program": digest, "wrong": wrong}
+        said |= {"machine": found["machine"], "rows": rows(found)}
+        options.json.write_text(json.dumps(said, indent=1) + "\n", encoding="utf-8")
     print("\n".join(wrong) or "within every limit")
     return 1 if wrong else 0
 

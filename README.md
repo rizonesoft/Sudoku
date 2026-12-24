@@ -53,7 +53,7 @@ Sudoku for Windows with hints that explain themselves. It is one small program w
 | Settings | Works <!-- D01 T01 §21 --> |
 | Screen readers | Works <!-- D01 T01 §23 --> |
 | Small windows, contrast themes and larger text | Not yet <!-- D01 T01 §24, §25 --> |
-| A release to download | Not yet <!-- D01 T01 §26 --> |
+| A release to download | Not yet <!-- D01 T01 §26, §27 --> |
 
 <!-- /features -->
 

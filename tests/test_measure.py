@@ -188,7 +188,7 @@ class NotMeasured(unittest.TestCase):
             mock.patch("tools.windows_test.run_windows", **result),
             mock.patch("tools.windows_test.build_client", return_value=Path("x")),
             mock.patch("sys.stderr"),
-            mock.patch("sys.argv", [module.__name__, "--program", str(ROOT / "x.exe")]),
+            mock.patch("sys.argv", [module.__name__, "--program", __file__]),
         ):
             return module.main()
 

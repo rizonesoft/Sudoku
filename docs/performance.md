@@ -66,6 +66,15 @@ A busy PC blurs a time, but not a count. `part-tests` counts what an input asks 
 
 A menu draws the whole window, because it lies over the page with a shadow.
 
+## Does it stay as quick after a long game?
+<!-- D01 T01 §26 -->
+
+`tools/soak.py` plays for 20 minutes with keys, mouse and wheel, in an order that it draws from a seed and prints. Two copies of Sudoku run beside each other. One is never closed and is measured each minute in the same state: a new Easy puzzle, nothing open. The other is closed and started again every two minutes, and has to come back with its puzzle.
+
+At the end the first copy may have at most 2 percent, or two, more of each than after five minutes: private bytes, kernel handles, drawing objects and window objects. The lowest tenth of 200 repaints may take 10 percent longer. Of every 20 repaints one may take 50 ms or longer.
+
+`tools/soak.py --control` shows that each of these is noticed. For three minutes each it plays with Sudoku and with three copies that have a fault: one loses 4 KB with each frame, one a handle, and one is 60 ms late with one frame of eight. The numbers of each release stand in its page under `docs/releases/`.
+
 ## What if the PC is too busy to tell?
 <!-- D01 T01 §29 -->
 
