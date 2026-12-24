@@ -370,11 +370,11 @@
     },
     "docs/unattended-prompt.md": {
       "kit": "unattended",
-      "sha256": "c26bba11e2b5e3acfb79ce36cd2ac93d3801fdcf1b4a0afe5062b53968fc32f1"
+      "sha256": "a52b522db6516e449dbfaf6c6ebdab2741140674e4615c86086f10e82d3fb316"
     },
     "docs/unattended-run.md": {
       "kit": "unattended",
-      "sha256": "4e8dd763d23a92de06a29d2dce5fdb2689be421aebcd3864888a281b1915a310"
+      "sha256": "720202106e25928483cdd6b38d7b724948c72915e9c4f90d7fd0d5058310eb24"
     },
     "scripts/campaign-icon.py": {
       "kit": "launchers",
@@ -478,7 +478,7 @@
     },
     "scripts/tests/test_preflight.py": {
       "kit": "unattended",
-      "sha256": "c8843c918856cee771d02c0c55c8a5b810703246a4526f35a923287033a557d9"
+      "sha256": "572e20eca74a83e66f24c91d47aaa673d0ec3209931daca376cd91059c6b9e4a"
     },
     "scripts/tests/test_project_shortcuts.py": {
       "kit": "launchers",
@@ -506,7 +506,7 @@
     },
     "scripts/tests/test_run.py": {
       "kit": "unattended",
-      "sha256": "7a7125d5f4c86bc925af637c0fe51ff791f364067562820c5cf16fa2c0178c11"
+      "sha256": "6f63206b655e911793376a7bbb67e80011f9391b39188a0f1ce2c59ae6a8693f"
     },
     "scripts/tests/test_run_kit_tests.py": {
       "kit": "todo",
@@ -538,11 +538,11 @@
     },
     "scripts/unattended-preflight.py": {
       "kit": "unattended",
-      "sha256": "e03babba088a2d9982799f2bcd777d504ef256db8fa60ef2a5b65e68c6019405"
+      "sha256": "4b26f53a1ec7114f6b4e12d5ef26357278626deac5f981d54d91e253d0ea310c"
     },
     "scripts/unattended-run.py": {
       "kit": "unattended",
-      "sha256": "317ca1d0c8bf29509127f000db7a37eda09ddbac9ec386bafcfc210c48f8760b"
+      "sha256": "bf593bb8a5ba722edde8608371909ef7687c2b023ef30d97b2d333b3451a061f"
     },
     "scripts/unattended-shortcut.ps1": {
       "kit": "unattended",
@@ -621,7 +621,7 @@
         "codex"
       ],
       "host": null,
-      "sdk_commit": "eb3920245d4a91546e254f97a00baa388f41e80d"
+      "sdk_commit": "de3e1d2d91de8df85beb9417634009d3340804c0"
     }
   },
   "schema_version": 1
