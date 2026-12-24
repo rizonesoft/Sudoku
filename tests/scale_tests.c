@@ -322,12 +322,15 @@ static bool symbols(const Element *part, int n) {
     return ok;
 }
 /* Where a square of the grid begins or ends, from its ninths: 1 between two squares, 2 at a box. */
-static int grid_edge(im_fixed origin, int i, bool end) {
+static double grid_units(im_fixed origin, int i, bool end) {
     int64_t n =
         9LL * origin + (int64_t)(view.grid.right - view.grid.left + IM_ONE) * i - (end ? 9LL * IM_ONE : 0);
     if (i == 3 || i == 6)
         n += (end ? -9LL : 9LL) * IM_ONE - (end ? (int64_t)IM_ONE * i - 9LL * IM_ONE : (int64_t)IM_ONE * i);
-    double exact = n / 9.0 / 65536 * (view.scale / 65536.0);
+    return n / 9.0 / 65536;
+}
+static int grid_edge(im_fixed origin, int i, bool end) {
+    double exact = grid_units(origin, i, end) * (view.scale / 65536.0);
     int whole = (int)exact;
     return exact - whole >= 0.5 - 1e-6 ? whole + 1 : whole;
 }
@@ -410,16 +413,27 @@ static bool as_drawn(void) {
         found->used = true;
     }
     const Drawn *board = NULL;
+    int squares = 0;
     for (int i = 0; i < drawn_count; i++) {
         const Drawn *d = &drawn[i];
         if (named(d, "Sudoku grid"))
             board = d;
-        else if (board && !d->over)
+        else if (d->filled && begins(d->name, "Row ")) {
+            // "Row 1, column 1"; the thick line of a box lies over the edges beside it
+            const double edge[] = {d->left, d->top, d->right, d->bottom};
+            for (int k = 0; k < 4; k++) {
+                int line = d->name[k & 1 ? 4 : 14] - '1' + k / 2;
+                double is = grid_units(k & 1 ? view.grid.top : view.grid.left, line, k > 1);
+                if (line != 3 && line != 6 && !near(edge[k], (im_fixed)(is * IM_ONE), 0.03 + wider))
+                    return wrong("a square not where it is drawn", d, (int)(is * 100), k);
+            }
+            squares++;
+        } else if (board && !d->over)
             continue;               // a square, a note or the veil of a pause, which grid() and texts() have
         else if (!d->used && i > 1) // the window and its name
             return wrong("drawn and not there", d, i, 0);
     }
-    return (board && near(board->left, view.grid.left, 0.03 + wider) &&
+    return (board && squares == 81 && near(board->left, view.grid.left, 0.03 + wider) &&
             near(board->right, view.grid.right, 0.03 + wider) && near(board->top, view.grid.top, 0.03) &&
             near(board->bottom, view.grid.bottom, 0.03 + wider)) ||
            fault("the grid", "", view.grid.left / 655, view.grid.top / 655);
