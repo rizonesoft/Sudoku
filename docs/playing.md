@@ -268,4 +268,4 @@ Alt+F4 closes Sudoku from anywhere, and the puzzle is kept. If it cannot be save
 | A button of a question | Presses it |
 | Beside a question | Does nothing |
 
-The mouse wheel turns the months of the calendar and scrolls the words of a question. A finger can drag those words too.
+The mouse wheel turns the months of the calendar and scrolls the words of a question. A finger or a pen can drag those words too.
