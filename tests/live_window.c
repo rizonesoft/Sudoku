@@ -1402,7 +1402,8 @@ static uint32_t behind(im_window *win, im_canvas *canvas) {
     view.question.open = false;
     im_canvas seen = native_paint(win, canvas);
     uint32_t sum = 0;
-    for (int i = seen.width * (scaled(title_height(&view), view.scale) / IM_ONE); i < seen.width * seen.height; i++)
+    for (int i = seen.width * (scaled(title_height(&view), view.scale) / IM_ONE);
+         i < seen.width * seen.height; i++)
         sum = sum * 31 + seen.pixels[i];
     view.question.open = true;
     view.game = real;
@@ -2292,34 +2293,70 @@ static bool set_up(im_window *win, im_canvas *canvas, int moment) {
     stood.at = page_box(81 + DIGIT_1);
     return ok && !failed;
 }
-/* Nothing in the frame is left from before the change. */
-static bool as_new(im_window *win, im_canvas *canvas) {
-    static uint32_t *first;
+/* The first frame after the change is the one of a view that has never drawn another: only what the game, the
+   person and Windows have said is given to it, and what it has laid out, found under the pointer, cut or kept
+   of its own is left out. Both have the same moment, so that the clock and what moves are the same too. */
+static bool as_new(im_window *win, const im_canvas *one) {
+    static View fresh;
+    static uint32_t *pixels;
     static size_t room;
-    for (int i = 0; i < 4; i++) { // the clock may go on between the two
-        im_canvas one = repaint(win, canvas);
-        size_t bytes = (size_t)one.width * one.height * 4;
-        if (bytes > room) {
-            im_free(first);
-            first = im_alloc(room = bytes);
-        }
-        if (!first)
-            return false;
-        memcpy(first, one.pixels, bytes);
-        grid_release(&view.board);
-        one = repaint(win, canvas);
-        if (!memcmp(first, one.pixels, bytes))
-            return true;
+    size_t n = (size_t)one->width * one->height;
+    if (n > room) {
+        im_free(pixels);
+        pixels = im_alloc((room = n) * 4);
     }
-    return false;
+    if (!pixels || !view_init(&fresh, view.game))
+        return false;
+#define GIVE(what) fresh.what = view.what
+    GIVE(check), GIVE(hint), GIVE(feedback), GIVE(hint_cell), GIVE(peers), GIVE(same), GIVE(clashes);
+    GIVE(hide_counts), GIVE(hide_timer), GIVE(title), GIVE(level), GIVE(lock), GIVE(notes), GIVE(entering);
+    GIVE(result), GIVE(vacant), GIVE(best_ms), GIVE(times_said), GIVE(day), GIVE(picked_level),
+        GIVE(picked_day);
+    memcpy(fresh.said, view.said, sizeof view.said);
+    memcpy(fresh.strong, view.strong, sizeof view.strong);
+    GIVE(focus), GIVE(keyboard), GIVE(grid_keyboard), GIVE(focus_lost), GIVE(last_tap), GIVE(last_device);
+    GIVE(down_ms);
+    GIVE(hovers), GIVE(hover_x), GIVE(hover_y), GIVE(hover_contact), GIVE(hover_device);
+    GIVE(native_left), GIVE(native_right), GIVE(now_ms), GIVE(text_scale), GIVE(reduced), GIVE(own_size);
+    GIVE(menus), GIVE(calendar), GIVE(question), GIVE(cards), GIVE(setting), GIVE(setting_to);
+    GIVE(page.offset), GIVE(page.run), GIVE(page.touch), GIVE(page.touched), GIVE(page.moving);
+    GIVE(page.dragged), GIVE(page.contact);
+    GIVE(page.known), GIVE(page.paused), GIVE(page.played), GIVE(page.said), GIVE(page.focus);
+    GIVE(page.square), GIVE(page.seen), GIVE(page.was), GIVE(page.stood); // what it has shown so far
+    memset(fresh.menus.rows, 0, sizeof fresh.menus.rows);
+    fresh.menus.box = fresh.calendar.box = (im_rect){0};
+    fresh.question.laid_for = (im_rect){0};
+    im_appearance system;
+    if (!snapshot(win, &system)) // what this test lets Windows say
+        return false;
+    Style style;
+    Preferences prefs = {0};
+    known_settings(&prefs);
+    appearance(&style, &system, prefs.theme);
+    im_surface s = {.pixels = pixels,
+                    .width = one->width,
+                    .height = one->height,
+                    .stride = one->width,
+                    .scale = (im_fixed)(one->scale * IM_ONE)};
+    // What is pressed was pressed on what stands here, so the view has to have that first.
+    bool active = im_window_is_active(win);
+    bool drawn_once = render(&fresh, &s, &style, active, win->backdrop_active);
+    GIVE(pressed), GIVE(held), GIVE(key), GIVE(contact), GIVE(device), GIVE(target);
+#undef GIVE
+    bool same_frame = drawn_once && render(&fresh, &s, &style, active, win->backdrop_active) &&
+                      !memcmp(pixels, one->pixels, n * 4);
+    view_release(&fresh);
+    return same_frame;
 }
 static bool stands(im_window *win, im_canvas *canvas, int moment, int kind) {
-    repaint(win, canvas);
+    im_canvas first = repaint(win, canvas);
+    if (!as_new(win, &first))
+        return false;
     const Game *g = view.game;
     if (failed || g != stood.game || !same(&g->board, &stood.board) || g->cursor != stood.cursor ||
         g->used != stood.used || g->board.selected != stood.board.selected)
         return false;
-    bool closes = kind == BY_SCALE, moves = moment == MAKING && !view.reduced;
+    bool closes = kind == BY_SCALE;
     im_rect at = page_box(81 + DIGIT_1);
     switch (moment) {
     case HELD:
@@ -2338,7 +2375,6 @@ static bool stands(im_window *win, im_canvas *canvas, int moment, int kind) {
     case RUNNING:
         if (kind >= BY_STILL && view.page.run.active)
             return false;
-        moves = view.page.run.active;
         break;
     case MENU:
     case DAYS:
@@ -2357,7 +2393,7 @@ static bool stands(im_window *win, im_canvas *canvas, int moment, int kind) {
         if (!view.entering || g->clues[40] != 5 || view.focus != DIGIT_9 || !in_room(page_box(81 + DIGIT_9)))
             return false;
     }
-    return (kind == BY_ROOM) == !page_scrolls(&view) && (moves || as_new(win, canvas));
+    return (kind == BY_ROOM) == !page_scrolls(&view);
 }
 static bool put_away(im_window *win, im_canvas *canvas, int moment, bool last) {
     if (moment == HELD) {
@@ -2768,6 +2804,7 @@ static void observe(im_window *win, im_canvas *canvas) {
     }
     if (step == 12) {          // a message comes or goes, whatever size the window has
         view.keyboard = false; // the ring of the keyboard goes with the first press of the mouse
+        native_event(win, &(im_event){.kind = IM_POINTER_LEAVE}); // and no square is under the pointer
         repaint(win, canvas);
         bool shown = message_shown(&view);
         if (!same_grid(canvas, shown)) {

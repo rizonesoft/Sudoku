@@ -1,0 +1,112 @@
+{
+  "ref": "D01 T01 \u00a724",
+  "title": "Small windows and maximise",
+  "implementation_sha": "e9540555fae8682f48c7d1d0cccc875a217da47d",
+  "date": "2026-12-24",
+  "reviews": [
+    {
+      "round": 2,
+      "report": "docs/reviews/01-sudoku/D01-T01-s24.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "python3 ../SDK/tools/prove.py in a clean clone of 817143e -> exit 0, proved on Windows, 56 and 134 tests; GitHub's Build of 19c72bd is green on Windows and Linux; the drawing comparisons at 450, 320 and 756 match"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s24.md",
+    "verdict": "reconciled",
+    "candidate": "e9540555fae8682f48c7d1d0cccc875a217da47d",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 2,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s24.md",
+    "candidate": "5d43da52777068984279b6a816aef229a962661b",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "5d43da52777068984279b6a816aef229a962661b",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-24T06:20:55Z",
+      "candidate": "94c1dc710c5b078b216fb95ed48d3610f1bb4fab",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-24T06:33:04Z",
+      "candidate": "46710dc80cdab67150563ec56e1e126c205e29f3",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-24T08:27:18Z",
+      "candidate": "e9540555fae8682f48c7d1d0cccc875a217da47d",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}
