@@ -2207,7 +2207,8 @@ class Transactions(unittest.TestCase):
         self.assertEqual(paint(17), b"sizes ok\n")
         self.assertEqual(paint(17), b"sizes ok\n")
         # Sized by Windows between two sizes, as by a person who drags the edge. A step is over when its frame is
-        # drawn and given to Windows. A screen of GitHub is smaller, and there the window is as large as that.
+        # drawn and given to Windows. Only 1920 x 1080 is judged. The screen of GitHub is smaller: the steps are
+        # taken there as well, and the test says that this size was not measured. Any other computer has to have it.
         ui.SetWindowPos(hwnd, None, x, y, 0, 0, 0x15)
         large = min(1920, ui.GetSystemMetrics(78)), min(1080, ui.GetSystemMetrics(79))
         self.assertEqual(paint(17), b"counting\n")
@@ -2225,7 +2226,12 @@ class Transactions(unittest.TestCase):
         print(
             f"a step to {large[0]} x {large[1]} takes {median:.1f} ms", file=sys.stderr
         )
-        self.assertLessEqual(median, 50)
+        if large == (1920, 1080):
+            self.assertLessEqual(median, 50)
+        else:
+            github = os.environ.get("GITHUB_ACTIONS") == "true"
+            self.assertTrue(github, "no screen for 1920 x 1080")
+            print("a step to 1920 x 1080 is not measured here", file=sys.stderr)
         # A change of Windows in the middle of something, at 320 x 480, where the page scrolls.
         make(320, 480)
         far = monitors.get(144)  # GitHub has one screen

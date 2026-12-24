@@ -48,9 +48,11 @@ bool page_show(View *v, im_rect box) {
     move_to(v, to);
     return v->page.offset != before;
 }
+static unsigned said_now(const View *v) { return message_shown(v) ? v->times_said + 1 : 0; }
+static Command focus_now(const View *v) { return v->keyboard ? v->focus : NONE; }
 /* Where the focus is, or the chosen square without one; nothing for what always stands in the window. */
 static im_rect watched(View *v) {
-    Command focus = v->keyboard ? v->focus : NONE;
+    Command focus = focus_now(v);
     im_rect box = {0};
     for (int i = 0; focus && i < v->count + v->key_count; i++) {
         const Element *e = element(v, i);
@@ -64,14 +66,28 @@ void page_seen(View *v) {
     v->page.seen = !box.bottom || (box.top >= room.top && box.bottom <= room.bottom);
     v->page.was = room;
 }
+static void seen(View *v) {
+    Scroll *p = &v->page;
+    p->known = true;
+    p->played = false;
+    p->paused = v->game->paused;
+    p->said = said_now(v);
+    p->focus = focus_now(v);
+    p->square = v->game->board.selected;
+}
+/* The player moves the page. What still waited to be shown does not take it back from there. */
+static void turn_to(View *v, int64_t to) {
+    move_to(v, to);
+    seen(v);
+}
 /* What has changed since the last time and wants to be seen: a message, the focus, the square. In another
    room what was seen of the last two stays so. A pause has one button, and that is always seen. Between two
    clicks on a digit its key stays where it is. */
 bool page_follow(View *v) {
     Scroll *p = &v->page;
-    Command focus = v->keyboard ? v->focus : NONE;
+    Command focus = focus_now(v);
     int square = v->game->board.selected;
-    unsigned said = message_shown(v) ? v->times_said + 1 : 0;
+    unsigned said = said_now(v);
     bool paused = v->game->paused, gone = (p->said && !said) || (p->paused && !paused);
     bool now = p->known && page_scrolls(v);
     im_rect box = {0};
@@ -89,12 +105,7 @@ bool page_follow(View *v) {
         box = grid_cell(v->grid, square);
     else if (p->seen && (p->was.top != p->room.top || p->was.bottom != p->room.bottom))
         box = watched(v);
-    p->known = true;
-    p->played = false;
-    p->paused = paused;
-    p->said = said;
-    p->focus = focus;
-    p->square = square;
+    seen(v);
     return now && box.bottom && page_show(v, box);
 }
 
@@ -109,7 +120,7 @@ static void move_bar(View *v, im_fixed y) {
     im_rect room = v->page.room, bar = page_bar(v);
     int64_t way = room.bottom - room.top - (bar.bottom - bar.top);
     if (way > 0)
-        move_to(v, (int64_t)(y - v->page.grip - room.top) * v->page.limit / way);
+        turn_to(v, (int64_t)(y - v->page.grip - room.top) * v->page.limit / way);
 }
 /* It goes on after the finger until it stands still. */
 void page_step(View *v) {
@@ -178,7 +189,7 @@ bool page_event(View *v, const im_event *e) {
         im_fixed before = p->offset;
         p->rest -= (int64_t)e->dy * DIP(NOTCH); // a touch pad sends parts of a notch, and none is lost
         im_scroll_inertia_stop(&p->run);
-        move_to(v, before + p->rest / 120);
+        turn_to(v, before + p->rest / 120);
         p->rest = p->offset == 0 || p->offset == p->limit ? 0 : p->rest - (p->offset - before) * 120;
         if (p->offset != before)
             cancel_press(v);
@@ -188,7 +199,7 @@ bool page_event(View *v, const im_event *e) {
         e->key <= 0x24 && !(e->physical_shift && e->keypad_digit)) { // Shift and a digit locks it
         int64_t page = room.bottom - room.top - DIP(NOTCH);
         page_stop(v);
-        move_to(v, e->key == 0x21   ? p->offset - page
+        turn_to(v, e->key == 0x21   ? p->offset - page
                    : e->key == 0x22 ? p->offset + page
                    : e->key == 0x23 ? p->limit
                                     : 0);
@@ -241,7 +252,7 @@ bool page_event(View *v, const im_event *e) {
     if (p->moving && (out.kind == IM_GESTURE_DRAG_START || out.kind == IM_GESTURE_DRAG_DELTA)) {
         im_fixed before = p->offset;
         p->rest -= out.dy;
-        move_to(v, before + p->rest);
+        turn_to(v, before + p->rest);
         p->rest = p->offset == 0 || p->offset == p->limit ? 0 : p->rest - (p->offset - before);
         cancel_press(v);
         hover_end(v);
