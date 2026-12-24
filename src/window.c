@@ -345,12 +345,10 @@ void layout(View *v) {
         if (v->nodes[i].button == v->tip_owner && (was->left != is->left || was->top != is->top))
             dismiss(v); // the button is elsewhere now, and its tip would be another one's
     }
-    if (v->hovers &&
-        v->page.placed != v->page.offset) { // the pointer stands still, and something else is under it
+    if (v->hovers && !v->pressed) { // the pointer stands still, and what is under it can be another thing now
         v->hover = hit(v, v->hover_x, v->hover_y);
         v->hovered_cell = grid_hit(v, v->hover_x, v->hover_y);
     }
-    v->page.placed = v->page.offset;
     page_seen(v);
 }
 static const im_allocator alloc;
@@ -766,9 +764,9 @@ im_rect text_box(im_rect r, im_fixed scale) {
     return (im_rect){scaled(r.left, scale), b.top, scaled(r.right, scale), b.bottom};
 }
 im_rect symbol_box(im_rect r, im_fixed scale) {
-    im_fixed left = rounded(scaled(r.left, scale)), top = rounded(scaled(r.top, scale));
-    im_fixed size = rounded(scaled(r.right - r.left, scale));
-    return (im_rect){left, top, left + size, top + size};
+    im_rect b = device_box(r, scale);
+    im_fixed wide = b.right - b.left, high = b.bottom - b.top, size = wide < high ? wide : high;
+    return (im_rect){b.left, b.top, b.left + size, b.top + size};
 }
 /* The foot of a line of text in the middle of a box, on a whole pixel, with the letters' height and depth in
    whole pixels as in the design. */
@@ -922,7 +920,7 @@ static bool elements_draw(View *v, im_surface *s, const Style *style, bool pinne
         if (e->owner >= DIGIT_1 && !key_available(v, e->owner)) // the page fades the whole key
             ink = faded(ink);
         if (is)
-            ink = notes_marked(v, style, is, state) ? style->colour[SELECTED_TEXT]
+            ink = notes_marked(v, style, is, state) ? style->colour[state == IM_REST ? SELECTED_TEXT : PICK]
                                                     : button_ink(style, state, ink);
         if (e->fill != ROLE_COUNT || e->button) // a contrast theme draws a line around each button
             b = (im_rect){rounded(b.left), rounded(b.top), rounded(b.right), rounded(b.bottom)};
@@ -1007,13 +1005,16 @@ void view_style(View *v, const Style *style, bool active, bool mica) {
 bool view_step(View *v, int width, int height, im_fixed scale, bool active) {
     if (v->pressed >= TOOL_UNDO && (!active || v->scale != scale))
         cancel_press(v);
-    hold_step(v);
     menu_refresh(v);
     v->scale = scale;
     v->client_width = dip(v, width);
     v->client_height = dip(v, height);
     page_step(v);
     layout(v);
+    int lock = v->lock; // a key locks its digit only where it still stands under the finger
+    hold_step(v);
+    if (v->lock != lock)
+        layout(v);
     v->active = active;
     if (!active || !command_enabled(v, v->tip_owner))
         dismiss(v);

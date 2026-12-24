@@ -66,7 +66,7 @@ typedef struct {
 } Element;
 /* What moves the page, and what was last brought into view. */
 typedef struct Scroll {
-    im_fixed offset, limit, placed; /* `placed` is the offset of the last layout */
+    im_fixed offset, limit;
     im_rect room; /* between the row and the foot, or the end of the window when the foot scrolls too */
     int64_t rest; /* less than a pixel, or in 120ths, that the next event adds to */
     im_scroll_inertia run;
@@ -76,7 +76,8 @@ typedef struct Scroll {
     uint32_t contact;
     bool foot_stays; /* it scrolls with the page where little is left between the row and it */
     bool known, paused, played, seen; /* `seen`: the focus or the square was in view, */
-    im_rect was;                      /* in this room */
+    im_rect was;                      /* in this room, */
+    im_fixed stood;                   /* this far down the page */
     unsigned said;
     Command focus;
     int square;

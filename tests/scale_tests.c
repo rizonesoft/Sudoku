@@ -100,7 +100,9 @@ static bool symbols(const Element *part, int n) {
         const Element *e = &part[i];
         if (!e->icon)
             continue;
-        int l = at(e->box.left), t = at(e->box.top), w = at(e->box.right - e->box.left), h = w, worst = 0;
+        int l = at(e->box.left), t = at(e->box.top), worst = 0;
+        int w = at(e->box.right) - l, h = at(e->box.bottom) - t; // each edge once, and a square between them
+        w = h = w < h ? w : h;
         if (w < 8 || w > 80 || e->box.right - e->box.left != e->box.bottom - e->box.top)
             return fault("symbol size", e->name, w, h);
         for (int k = 0; k < w * h; k++)
@@ -188,7 +190,10 @@ static bool whole(void) {
     ok = grid() && ok;
     return texts() && ok;
 }
-/* The state at this scale has the parts that it has at 100 percent, at the same places. */
+static int64_t gap(int64_t a, int64_t b) { return a > b ? a - b : b - a; }
+/* The state at this scale has the parts that it has at 100 percent, where the drawing has proved them, at the
+   same places: never those of the scale before, or small steps would add up. A window of whole pixels can be
+   a part of one larger, and what stands in its middle goes with it by so much and no more. */
 static bool same_parts(bool first) {
     static struct {
         im_rect box, caption;
@@ -200,16 +205,18 @@ static bool same_parts(bool first) {
     if (!first && n != count)
         return fault("parts", "", n, count);
     count = n;
+    int64_t stray = 655 + gap(view.client_width, 450 * IM_ONE) + gap(view.client_height, DIP(view.height));
     for (int i = 0; i < n; i++) {
         const int32_t *a = (const int32_t *)&was[i].box, *b = (const int32_t *)&part[i].box;
-        for (int k = 0; k < 4 && !first; k++) // a height that whole pixels give can differ by one of them
-            if ((a[k] - b[k]) * (int64_t)view.scale > 3LL * IM_ONE * IM_ONE / 2 ||
-                (b[k] - a[k]) * (int64_t)view.scale > 3LL * IM_ONE * IM_ONE / 2)
+        for (int k = 0; k < 4 && !first; k++)
+            if (gap(a[k], b[k]) > stray)
                 return fault("moved", part[i].name, a[k] / 655, b[k] / 655);
         if (!first && was[i].button != part[i].button)
             return fault("another part", part[i].name, i, 0);
-        was[i].box = part[i].box;
-        was[i].button = part[i].button;
+        if (first) {
+            was[i].box = part[i].box;
+            was[i].button = part[i].button;
+        }
     }
     return true;
 }
