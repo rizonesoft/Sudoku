@@ -146,9 +146,21 @@ def without_place(data):
     return sealed(data)
 
 
+def reading(save, seconds=5):
+    """The bytes of the kept puzzle. Windows refuses the file for the moment in which a save puts a new one in its place."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return save.read_bytes()
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+        time.sleep(0.02)
+
+
 def position(save):
     """The number of steps and the 81 digits of a kept puzzle, as `payload` in engine/store.c writes them."""
-    data = save.read_bytes()
+    data = reading(save)
     at = (
         16 + 45 + LEVELS * 32 + 10 + 81
     )  # header, puzzle and settings, statistics, time, clues
@@ -608,7 +620,7 @@ def check(program, data):
 
     def puzzle():
         """What is kept but for the place of the window, which the title bar is there to change."""
-        return without_place(save.read_bytes())
+        return without_place(reading(save))
 
     def session(walk):
         if save.exists():  # each begins where Windows puts a window, and not where the last one left it
@@ -694,7 +706,7 @@ def check(program, data):
         look("own-puzzle")
         desk.click(*desk.screen(393, 682))
         clues = bytes(map(int, OWN))
-        wait_for(lambda: clues in save.read_bytes(), "the pasted puzzle did not start")
+        wait_for(lambda: clues in reading(save), "the pasted puzzle did not start")
         look("own-puzzle-started")
         close(desk, desk.click)
         print("a puzzle of one's own ok", flush=True)

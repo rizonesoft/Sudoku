@@ -12,6 +12,19 @@ import native_input as native
 SCRIPT = Path(native.__file__).resolve()
 
 
+class Clock:
+    """A clock that only sleeping moves."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
 class NativeInput(unittest.TestCase):
     def test_only_a_hosted_windows_runner_counts(self):
         self.assertTrue(native.hosted(native.HOSTED, "nt"))
@@ -37,17 +50,29 @@ class NativeInput(unittest.TestCase):
         )
         self.assertEqual(run.returncode, native.REFUSED, run.stderr)
 
+    def test_a_save_that_is_being_replaced_is_read_again(self):
+        """Windows refuses the file while a save takes its place; a file that stays refused is still an error."""
+
+        class Save:
+            def __init__(self, refusals):
+                self.refusals = refusals
+
+            def read_bytes(self):
+                if self.refusals:
+                    self.refusals -= 1
+                    raise PermissionError(13, "Permission denied")
+                return b"kept"
+
+        with mock.patch.object(native, "time", Clock()):
+            self.assertEqual(native.reading(Save(3)), b"kept")
+        with mock.patch.object(native, "time", Clock()):
+            self.assertRaises(PermissionError, native.reading, Save(10**6))
+
+    def test_every_read_of_the_save_waits_for_it(self):
+        self.assertEqual(SCRIPT.read_text(encoding="utf-8").count("save.read_bytes()"), 1)
+
     def test_the_front_has_to_stay(self):
         """A window that Windows brings to the front late begins the wait again, wanted or not."""
-
-        class Clock:
-            now = 0.0
-
-            def monotonic(self):
-                return self.now
-
-            def sleep(self, seconds):
-                self.now += seconds
 
         class User:
             def GetForegroundWindow(self):
