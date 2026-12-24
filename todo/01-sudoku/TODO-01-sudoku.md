@@ -55,7 +55,7 @@ title: "TODO-01 -- Sudoku"
 | 21 | §21 | Settings | §8, §19, §20 | [x] |
 | 22 | §22 | The puzzle that waits | §8, §18 | [x] |
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [x] |
-| 24 | §24 | Small windows and maximise | §23 | [ ] |
+| 24 | §24 | Small windows and maximise | §23 | [x] |
 | 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [ ] |
 | 26 | §26 | Endurance, notices and the archive | §23, §25, §29, §32 | [ ] |
 | 27 | §27 | The operator's look | §26 | [ ] |
@@ -1262,9 +1262,12 @@ From a narrow strip to a whole screen.
 - [x] Fit the calendar into 312 of height in `src/calendar.c`. Done when: a month of six weeks and the current month are whole at 320 x 312, months turn, the focus moves, a day of the past is chosen by mouse, touch and keyboard, and a day to come is refused by each. Cheaper substitute: a window that is never so low.
 - [x] Size and maximise the live window in `tests/live_window.c`. Done when: a frame of 1920 x 1080 while sizing takes no more than 50 ms in the median, maximise and restore bring back the same size and place, a message on a screen that is too low scrolls and leaves the page's own size to the next start, an offset at the end follows a page that shrinks, and a digit played meanwhile stands. Cheaper substitute: a capture at each size.
 - [x] Compare the widths 320 and 756 with the drawing in `design/check_design.py`, `tests/capture.c`, `tools/check_native.py` and `tests/test_check_native.py`. Done when: four states pass at both widths in both themes with the limits of the others, and a planted wrong proportion fails. Cheaper substitute: looking at it.
-- [ ] Commit: `window: every size`
+- [x] Commit: `window: every size`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-24 | §24 | e9540555fae8682f48c7d1d0cccc875a217da47d
+> **Review:** `docs/reviews/d01-t01-s24.json`
 
 ## 25. Every scale, contrast and size
 
