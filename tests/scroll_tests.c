@@ -752,6 +752,32 @@ static int moved_alone(void) {
             CHECK(v.page.offset > was);
         }
     CHECK(tried > 60);
+    // The focus of the keyboard stays in view all the same, whoever moves the page.
+    int went = 0;
+    for (int way = 0; way < 2; way++)
+        for (Command c = TOOL_UNDO; c <= DIGIT_9; c++) {
+            fresh();
+            v.text_scale = 100;
+            layout(&v);
+            key(0x23, 0); // the tools and the keys are at the end
+            for (int i = 0; i <= 5; i++, clock_ms += 8)
+                contact(IM_POINTER_KIND_TOUCH, i ? MOVE : DOWN, 3, 160, 130 + 8 * i);
+            if (way)
+                contact(IM_POINTER_KIND_TOUCH, UP, 3, 160, 170);
+            const im_rect *at = place_of(c);
+            if (!command_enabled(&v, c) || !in_view(*at))
+                continue;
+            v.keyboard = true; // as if it had the focus since before the movement
+            v.focus = v.page.focus = c;
+            page_seen(&v);
+            CHECK(way ? v.page.run.active : v.page.moving);
+            im_fixed was = v.page.offset;
+            v.text_scale = 225;
+            layout(&v);
+            CHECK(in_view(*place_of(c)));
+            went += v.page.offset != was;
+        }
+    CHECK(went > 0);
     // A key that goes away in the frame in which its hold would be over has locked nothing.
     for (int moves = 0; moves < 2; moves++) {
         fresh();
