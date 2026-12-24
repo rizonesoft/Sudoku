@@ -660,6 +660,76 @@ static bool paint(int n) {
     im_surface s = {.pixels = pixels[n], .width = 320, .height = 320, .stride = 320, .scale = IM_ONE};
     return render(&v, &s, &style, true, false);
 }
+/* What changes with nobody moving: the width of the window and the text size of Windows. */
+static int moved_alone(void) {
+    for (int focus = 0; focus < 2; focus++) { // a wider window has a larger grid, and all under it goes down
+        fresh();
+        game.board.selected = focus ? 0 : 40;
+        v.keyboard = focus;
+        v.focus = focus ? DIGIT_9 : NONE;
+        layout(&v);
+        const im_rect *key = place_of(DIGIT_9);
+        if (focus) {
+            page_show(&v, *key);
+            layout(&v);
+        }
+        int last = v.page.offset;
+        for (int wide = 320; wide <= 460; wide += 10) {
+            v.client_width = DIP(wide);
+            layout(&v);
+            CHECK(in_view(focus ? *place_of(DIGIT_9) : grid_cell(v.grid, 40)));
+        }
+        CHECK(v.page.offset > last);
+        key = place_of(DIGIT_9);
+        v.keyboard = false; // to let go of the keyboard moves nothing
+        last = v.page.offset;
+        layout(&v);
+        CHECK(v.page.offset == last);
+    }
+    // The pointer stands still, the tools go into two lines, and what is under it now is what it points at.
+    fresh();
+    v.client_height = DIP(1200);
+    layout(&v);
+    CHECK(!page_scrolls(&v));
+    int other = 0;
+    for (int tool = TOOL_UNDO; tool <= TOOL_HINT; tool++) {
+        v.text_scale = 100;
+        layout(&v);
+        im_rect r = *place_of((Command)tool);
+        int x = (r.left + r.right) / (2 * IM_ONE), y = (r.top + r.bottom) / (2 * IM_ONE);
+        contact(IM_POINTER_KIND_MOUSE, MOVE, 1, x, y);
+        CHECK(v.hover == (command_enabled(&v, (Command)tool) ? (Command)tool : NONE));
+        v.text_scale = 225;
+        layout(&v);
+        Command on = NONE;
+        for (int i = 0; i < v.count + v.key_count; i++) {
+            const Element *e = element(&v, i);
+            if (e->button && command_enabled(&v, e->button) && x * IM_ONE >= e->box.left &&
+                x * IM_ONE < e->box.right && y * IM_ONE >= e->box.top && y * IM_ONE < e->box.bottom)
+                on = e->button;
+        }
+        CHECK(v.hover == (on ? on : v.hovered_cell >= 0 ? CELL : NONE));
+        other += on != (Command)tool;
+    }
+    CHECK(other > 0);
+    // A key that goes away in the frame in which its hold would be over has locked nothing.
+    for (int moves = 0; moves < 2; moves++) {
+        fresh();
+        v.text_scale = 100;
+        CHECK(paint(0));
+        key(0x23, 0);
+        im_rect r = *place_of(DIGIT_1 + 4);
+        contact(IM_POINTER_KIND_PEN, DOWN, 2, (r.left + r.right) / (2 * IM_ONE),
+                (r.top + r.bottom) / (2 * IM_ONE));
+        CHECK(v.pressed == DIGIT_1 + 4);
+        clock_ms += 470;
+        v.now_ms = clock_ms;
+        v.text_scale = moves ? 225 : 100;
+        CHECK(paint(0) && v.lock == (moves ? 0 : 5) && v.pressed == (moves ? NONE : DIGIT_1 + 4));
+    }
+    v.text_scale = 100;
+    return 0;
+}
 /* The row, the foot and what lies over the page hide it, also from a press. */
 static int covered(void) {
     fresh();
@@ -1007,16 +1077,16 @@ int im_main(void) {
     appearance(&style, &system, USE_DARK);
     if (!view_init(&v, &game))
         return 2;
-    static int (*const parts[])(void) = {by_wheel,        by_key,     by_bar,     by_finger,
-                                         running_on,      following,  letting_go, as_far_as_it_takes,
-                                         held_then_moved, resumed,    tips,       keys_stop_it,
-                                         two_clicks,      in_between, foot_too,   covered};
+    static int (*const parts[])(void) = {
+        by_wheel,           by_key,          by_bar,  by_finger, running_on,   following,  letting_go,
+        as_far_as_it_takes, held_then_moved, resumed, tips,      keys_stop_it, two_clicks, in_between,
+        foot_too,           moved_alone,     covered};
     enum { PARTS = sizeof parts / sizeof *parts };
     int error = 0;
     for (int scale = 4; scale <= 7 && !error; scale += 3) {
         v.scale = scale * IM_ONE / 4;
         for (int i = 0; i < PARTS && !error; i++) {
-            if (i == PARTS - 1)
+            if (i >= PARTS - 2)
                 v.scale = IM_ONE;
             error = parts[i]();
         }

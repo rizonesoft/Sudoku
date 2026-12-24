@@ -241,6 +241,21 @@ static bool meanings(void) {
     ok = changed("notes on", whole(), 60) && ok;
     view.notes = !view.notes;
     layout(&view);
+    // Also with the pointer on it, and while it is held.
+    for (int held = 0; held < 2; held++) {
+        view.hover = TOOL_NOTES;
+        view.pressed = held ? TOOL_NOTES : NONE;
+        draw();
+        keep();
+        view.notes = !view.notes;
+        im_rect at = {0};
+        for (int i = 0; i < view.key_count; i++)
+            if (view.keys[i].button == TOOL_NOTES)
+                at = view.keys[i].box;
+        ok = changed(held ? "notes on, held" : "notes on, under the pointer", at, 200) && ok;
+        view.notes = !view.notes;
+    }
+    view.hover = view.pressed = NONE;
     // The three colours of a square, against none and against each other.
     int empty = 0;
     while (game.board.grid[empty] || game.board.notes[empty] || game.board.colour[empty] || empty == was)
