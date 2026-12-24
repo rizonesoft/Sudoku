@@ -25,6 +25,7 @@ try:
 finally:
     sys.path.remove(KIT)
 ADDRESS = "https://sudoku.impossibleos.co/"
+SOURCE = "https://github.com/rizonesoft/Sudoku"
 
 
 def git(*words):
@@ -76,6 +77,8 @@ class Site(unittest.TestCase):
                 return other.get("release", 404), b""
             if "api.github.com" in url:
                 return 200, json.dumps({**about, **other.get("about", {})}).encode()
+            if not url.startswith(ADDRESS):  # what the pages lead to elsewhere
+                return other.get("elsewhere", {}).get(url, 200), b""
             name = url.removeprefix(ADDRESS).split("?")[0]
             if name.startswith("nothing-is-here"):
                 status, name = 404, "404.html"
@@ -161,6 +164,7 @@ class Site(unittest.TestCase):
             ({"about": {"homepage": ""}}, "the homepage of rizonesoft/Sudoku"),
             ({"about": {"topics": ["game"]}}, "the topics of rizonesoft/Sudoku"),
             ({"release": 200}, "has the release v"),
+            ({"elsewhere": {SOURCE: 404}}, f"links to {SOURCE}, which is not there"),
             ({"files": {"index.html": b"old"}}, f"{ADDRESS}index.html: is not what"),
             ({"files": {"404.html": b"old"}}, f"{ADDRESS}404.html: is not what"),
         ):
