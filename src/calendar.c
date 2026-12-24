@@ -95,10 +95,15 @@ static void turn(Calendar *c, int by) {
     look_at(c, ordinal((Date){year, month, day < most ? day : most}));
 }
 
-/* Where the menu was that it came from, as far as the window has room now. */
+/* Under the button of its menu, wherever that stands by now, as far as the window has room. */
 void calendar_place(View *v) {
     Calendar *c = &v->calendar;
-    im_fixed left = v->menus.box.left, top = v->menus.box.top;
+    im_fixed left = 0, top = 0;
+    for (int i = 0; i < v->count; i++)
+        if (v->nodes[i].button == DIFFICULTY) {
+            left = v->nodes[i].box.left;
+            top = v->nodes[i].box.bottom + DIP(4);
+        }
     if (left > v->client_width - DIP(WIDTH + 4))
         left = v->client_width - DIP(WIDTH + 4);
     // Six weeks fit into a low window with lower rows.

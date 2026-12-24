@@ -135,8 +135,9 @@ void key_layout(View *v) {
         }
     }
 }
+/* Notes on, in a contrast theme: on the highlight, and the other way round while the pointer has it. */
 bool notes_marked(const View *v, const Style *style, Command c, im_button_state state) {
-    return c == TOOL_NOTES && v->notes && style->palette.theme == IM_CONTRAST && state == IM_REST;
+    return c == TOOL_NOTES && v->notes && style->palette.theme == IM_CONTRAST && state != IM_DISABLED;
 }
 void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b,
                     im_button_state state) {
@@ -145,7 +146,11 @@ void key_background(View *v, im_surface *s, const Style *style, Element *e, im_r
     if (c < DIGIT_1) {
         if (notes_marked(v, style, c, state)) {
             im_fixed r = e->radius * v->scale;
-            im_fill_argb(s, b, (im_radii){r, r, r, r}, style->colour[PICK]);
+            im_radii round = {r, r, r, r};
+            im_fill_argb(s, b, round, style->colour[state == IM_REST ? PICK : SELECTED_TEXT]);
+            im_fixed line = 2 * (v->scale < IM_ONE ? IM_ONE : v->scale / IM_ONE * IM_ONE);
+            if (state != IM_REST)
+                im_stroke_edges_argb(s, b, round, line, line, line, line, style->colour[PICK]);
             return;
         }
         if (c == TOOL_NOTES && v->notes && enabled && !down)
