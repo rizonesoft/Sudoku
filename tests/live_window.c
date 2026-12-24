@@ -2064,7 +2064,7 @@ static bool stands(im_window *win, im_canvas *canvas, int moment, int kind) {
             drag(win, IM_TOUCH_MOVE, 60);
             if (view.page.offset <= was && view.page.offset != view.page.limit)
                 return false;
-        } else if (kind == BY_SCALE && !view.page.over)
+        } else if (kind == BY_SCALE && view.page.touched)
             return false;
         break;
     case RUNNING:
