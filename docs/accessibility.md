@@ -2,7 +2,7 @@
 <!-- D01 T01 §14, §15, §23 -->
 
 <!-- review -->
-In review: Small windows and maximise; Every scale, contrast and size. The program on `main` does it, and its last checks still run.
+In review: Every scale, contrast and size. The program on `main` does it, and its last checks still run.
 <!-- /review -->
 
 You can play with the keyboard alone, by mouse, by touch or by pen. Screen readers such as Narrator read the whole page and can play it.

@@ -65,6 +65,7 @@ void page_seen(View *v) {
     im_rect box = watched(v), room = v->page.room;
     v->page.seen = !box.bottom || (box.top >= room.top && box.bottom <= room.bottom);
     v->page.was = room;
+    v->page.stood = box.top + v->page.offset;
 }
 static void seen(View *v) {
     Scroll *p = &v->page;
@@ -81,8 +82,8 @@ static void turn_to(View *v, int64_t to) {
     seen(v);
 }
 /* What has changed since the last time and wants to be seen: a message, the focus, the square. In another
-   room what was seen of the last two stays so. A pause has one button, and that is always seen. Between two
-   clicks on a digit its key stays where it is. */
+   room, and elsewhere on the page, what was seen of the last two stays so. A pause has one button, and that
+   is always seen. Between two clicks on a digit its key stays where it is. */
 bool page_follow(View *v) {
     Scroll *p = &v->page;
     Command focus = focus_now(v);
@@ -103,8 +104,12 @@ bool page_follow(View *v) {
         box = watched(v);
     else if (square != p->square || gone || p->played)
         box = grid_cell(v->grid, square);
-    else if (p->seen && (p->was.top != p->room.top || p->was.bottom != p->room.bottom))
+    else if (p->seen && focus == p->focus) {
         box = watched(v);
+        if (p->was.top == p->room.top && p->was.bottom == p->room.bottom &&
+            box.top + p->offset == p->stood) // nothing has moved it
+            box = (im_rect){0};
+    }
     seen(v);
     return now && box.bottom && page_show(v, box);
 }
