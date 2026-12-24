@@ -405,6 +405,7 @@ static bool leaves(im_window *win) {
         im_rect b = view.keys[i].box;
         for (int way = 0; way < 6; way++) {
             const im_event_kind *kind = kinds[way / 2 > 0];
+            native_event(win, &(im_event){.kind = IM_POINTER_LEAVE}); // the one before is gone, a pen too
             im_event e = {.kind = kind[0],
                           .pointer_kind = way / 2,
                           .pointer_id = way / 2 ? 23 : 0,
