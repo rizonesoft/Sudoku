@@ -712,6 +712,46 @@ static int moved_alone(void) {
         other += on != (Command)tool;
     }
     CHECK(other > 0);
+    // Whoever moves the page keeps it: larger text does not take it to the chosen square, and the finger goes
+    // on.
+    int tried = 0;
+    for (int way = 0; way < 3; way++)
+        for (int square = 0; square < 81; square++) {
+            fresh();
+            v.text_scale = 100;
+            game.board.selected = square;
+            layout(&v);
+            im_rect bar = page_bar(&v);
+            int x = bar.left / IM_ONE + 1, y = bar.top / IM_ONE + 4;
+            if (way == 2) {
+                contact(IM_POINTER_KIND_MOUSE, DOWN, 3, x, y);
+                contact(IM_POINTER_KIND_MOUSE, MOVE, 3, x, y + 6);
+            } else if (way == 1)
+                fling();
+            else
+                for (int i = 0; i <= 3; i++)
+                    contact(IM_POINTER_KIND_TOUCH, i ? MOVE : DOWN, 3, 160, 230 - 8 * i);
+            im_rect cell = grid_cell(v.grid, square);
+            if (!in_view(cell))
+                continue;
+            im_fixed was = v.page.offset;
+            CHECK(was > 0);
+            v.text_scale = 225;
+            layout(&v);
+            tried++;
+            CHECK(v.page.offset == was);
+            if (way == 1) {
+                CHECK(v.page.run.active);
+                continue;
+            }
+            CHECK(way ? v.page.dragged : v.page.moving);
+            if (way)
+                contact(IM_POINTER_KIND_MOUSE, MOVE, 3, x, 250); // the row above it is higher now
+            else
+                contact(IM_POINTER_KIND_TOUCH, MOVE, 3, 160, 190);
+            CHECK(v.page.offset > was);
+        }
+    CHECK(tried > 60);
     // A key that goes away in the frame in which its hold would be over has locked nothing.
     for (int moves = 0; moves < 2; moves++) {
         fresh();
