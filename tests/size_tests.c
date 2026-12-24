@@ -194,7 +194,7 @@ static int net(void) {
         say(state);
         for (int level = 0; level < 7; level++) {
             v.title = level;
-            for (int w = 320 + level % 3; w <= 460; w += state == SILENT || state == RESULT ? 1 : 3) {
+            for (int w = 320; w <= 460; w++) {
                 int error = one(w, w % 2 ? 312 : 656);
                 if (error)
                     return error;
