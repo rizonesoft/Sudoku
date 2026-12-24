@@ -431,7 +431,7 @@ static bool under(int x, int y, Command on, int square) {
 }
 /* A page that moves takes the pointer's place from under it, and what moves it ends what moved it before. */
 static int letting_go(void) {
-    enum { WHEEL, KEY, FINGER, BAR_DRAG };
+    enum { WHEEL, KEY, FINGER, THUMBDRAG };
     for (int way = 0; way < 4; way++)
         for (int over = 0; over < 2; over++) {
             fresh();
@@ -452,7 +452,7 @@ static int letting_go(void) {
                                .y = PIXEL(140)};
                 v.hovered_cell = over ? -1 : 80;
                 v.hover = over ? TOOL_NOTES : NONE;
-            } else if (way == BAR_DRAG) {
+            } else if (way == THUMBDRAG) {
                 contact(IM_POINTER_KIND_MOUSE, DOWN, 1, 316, page_bar(&v).top / IM_ONE + 5);
                 e = (im_event){.kind = IM_POINTER_MOVE, .pointer_id = 1, .x = PIXEL(316), .y = PIXEL(80)};
                 v.hovered_cell = over ? -1 : 80;
@@ -944,15 +944,73 @@ static int two_clicks(void) {
         }
     return 0;
 }
+/* While the page waits for a second click, the player goes on: scrolls by any means, or presses a square. */
+static int in_between(void) {
+    enum { FINGER, WHEEL, THUMB, KEY, PRESS, WAYS };
+    for (int way = 0; way < WAYS; way++) {
+        fresh();
+        key(0x23, 0);
+        im_rect r = *place_of(DIGIT_1 + 4);
+        int x = (r.left + r.right) / (2 * IM_ONE), y = (r.top + r.bottom) / (2 * IM_ONE);
+        contact(IM_POINTER_KIND_TOUCH, DOWN, 1, x, y);
+        contact(IM_POINTER_KIND_TOUCH, UP, 1, x, y);
+        CHECK(command == DIGIT_1 + 4);
+        message_say(&v, "There is already a digit in that square, and it is one of the puzzle's own.");
+        clock_ms += 100;
+        im_fixed end = v.page.offset;
+        if (way == FINGER) {
+            for (int i = 0; i <= 5; i++)
+                contact(IM_POINTER_KIND_TOUCH, i ? MOVE : DOWN, 1, 160, 100 + 30 * i);
+            clock_ms += 90; // it rests before it leaves, so the page stands
+            contact(IM_POINTER_KIND_TOUCH, MOVE, 1, 160, 250);
+            contact(IM_POINTER_KIND_TOUCH, UP, 1, 160, 250);
+        } else if (way == WHEEL)
+            wheel(240, 0);
+        else if (way == THUMB) {
+            im_rect bar = page_bar(&v);
+            int bx = (bar.left + bar.right) / (2 * IM_ONE), by = (bar.top + bar.bottom) / (2 * IM_ONE);
+            contact(IM_POINTER_KIND_MOUSE, DOWN, 0, bx, by);
+            contact(IM_POINTER_KIND_MOUSE, MOVE, 0, bx, by - 60);
+            contact(IM_POINTER_KIND_MOUSE, UP, 0, bx, by - 60);
+        } else if (way == KEY)
+            key(0x24, 0);
+        im_fixed at = v.page.offset;
+        CHECK(way == PRESS ? at == end : at < end);
+        clock_ms += way == PRESS ? 100 : 600;
+        v.now_ms = clock_ms;
+        layout(&v);
+        CHECK(v.page.offset == at);
+        int square = 0;
+        while (square < 81 && !in_view(grid_cell(v.grid, square)))
+            square++;
+        CHECK(square < 81);
+        r = grid_cell(v.grid, square);
+        x = (r.left + r.right) / (2 * IM_ONE);
+        y = (r.top + r.bottom) / (2 * IM_ONE);
+        contact(IM_POINTER_KIND_TOUCH, DOWN, 1, x, y);
+        CHECK(v.page.offset == at && v.pressed == CELL && v.target == square);
+        contact(IM_POINTER_KIND_TOUCH, UP, 1, x, y);
+        CHECK(command == CELL);
+        if (way == PRESS)
+            CHECK(in_view(v.notice)); // nobody has scrolled, so it still wants to be seen
+        else
+            CHECK(v.page.offset == at);
+        message_say(&v, "Everything is right so far."); // and one that comes later is
+        layout(&v);
+        CHECK(in_view(v.notice));
+    }
+    return 0;
+}
 int im_main(void) {
     im_appearance system;
     im_appearance_defaults(&system);
     appearance(&style, &system, USE_DARK);
     if (!view_init(&v, &game))
         return 2;
-    static int (*const parts[])(void) = {
-        by_wheel,        by_key,  by_bar, by_finger,    running_on, following, letting_go, as_far_as_it_takes,
-        held_then_moved, resumed, tips,   keys_stop_it, two_clicks, foot_too,  covered};
+    static int (*const parts[])(void) = {by_wheel,        by_key,     by_bar,     by_finger,
+                                         running_on,      following,  letting_go, as_far_as_it_takes,
+                                         held_then_moved, resumed,    tips,       keys_stop_it,
+                                         two_clicks,      in_between, foot_too,   covered};
     enum { PARTS = sizeof parts / sizeof *parts };
     int error = 0;
     for (int scale = 4; scale <= 7 && !error; scale += 3) {
