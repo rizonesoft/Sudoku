@@ -284,12 +284,13 @@ int grid_tests(void) {
         view.grid.right = place.right + further * IM_ONE;
         memset(a, 0, bytes);
         memset(b, 0, bytes);
-        if (!grid_draw(&view, &dest, &style, view.allocator) || (width && view.board.image.width != width))
+        const Piece one = {a, dest.stride, dest.width, dest.height, {0, 0, dest.width, dest.height}};
+        Piece fresh = one;
+        if (!grid_draw(&view, &one, &style, view.allocator) || (width && view.board.image.width != width))
             return 80;
         width = view.board.image.width;
         Grid saved = view.board;
         view.board = (Grid){0};
-        im_surface fresh = dest;
         fresh.pixels = b;
         if (!grid_draw(&view, &fresh, &style, view.allocator) || memcmp(a, b, bytes))
             return 81;

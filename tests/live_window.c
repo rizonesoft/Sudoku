@@ -2111,19 +2111,19 @@ static bool reaches(im_window *win, im_canvas *canvas) {
     native_event = any_event;
     return all && !mixed;
 }
-/* The largest frame that Windows asked for since the test began to count, and how often it was drawn. */
+/* The largest frame that Windows asked for since the test began to count, and how often it was frames_of. */
 static struct {
     bool on;
     int width, height, times;
-} drawn;
+} frames_of;
 static void count_frame(const im_canvas *canvas) {
-    if (!drawn.on || canvas->width < drawn.width || canvas->height < drawn.height)
+    if (!frames_of.on || canvas->width < frames_of.width || canvas->height < frames_of.height)
         return;
-    if (canvas->width != drawn.width || canvas->height != drawn.height)
-        drawn.times = 0;
-    drawn.width = canvas->width;
-    drawn.height = canvas->height;
-    drawn.times++;
+    if (canvas->width != frames_of.width || canvas->height != frames_of.height)
+        frames_of.times = 0;
+    frames_of.width = canvas->width;
+    frames_of.height = canvas->height;
+    frames_of.times++;
 }
 /* What the test does with the window comes between the turns. The digit played in the first stands in all. */
 static bool every_size(im_window *win, im_canvas *canvas, int turn) {
@@ -2837,16 +2837,16 @@ static void observe(im_window *win, im_canvas *canvas) {
         im_text line = {0};
         if (turn == 5) { // the test sizes the window now, and asks afterwards what was drawn
             repaint(win, canvas);
-            drawn.on = true;
+            frames_of.on = true;
             im_add(&line, "counting");
         } else if (turn == 6) {
-            drawn.on = false;
+            frames_of.on = false;
             im_add(&line, "drawn ");
-            im_add_number(&line, (unsigned)drawn.width, 1);
+            im_add_number(&line, (unsigned)frames_of.width, 1);
             im_add(&line, " ");
-            im_add_number(&line, (unsigned)drawn.height, 1);
+            im_add_number(&line, (unsigned)frames_of.height, 1);
             im_add(&line, " ");
-            im_add_number(&line, (unsigned)drawn.times, 1);
+            im_add_number(&line, (unsigned)frames_of.times, 1);
         } else
             im_add(&line, every_size(win, canvas,
                                      turn == 4   ? 3
