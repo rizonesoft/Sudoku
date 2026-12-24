@@ -35,6 +35,7 @@ static CRITICAL_SECTION lock;
 static wchar_t heard[32768];
 static volatile LONG events;
 static IUIAutomation *uia;
+static HWND window; // the one that this client looks at
 
 static void hear(const wchar_t *what, const wchar_t *text) {
     EnterCriticalSection(&lock);
@@ -58,11 +59,23 @@ static HRESULT STDMETHODCALLTYPE focus_query(IUIAutomationFocusChangedEventHandl
     *out = ours ? self : NULL;
     return ours ? S_OK : E_NOINTERFACE;
 }
+/* Windows tells of the focus in every program, and of windows of its own that it puts over this one, such as
+   the indicator of the input. What the program draws has its process and no window of its own. */
+static bool in_window(IUIAutomationElement *element) {
+    int process = 0;
+    DWORD wanted = 0;
+    UIA_HWND own = NULL;
+    GetWindowThreadProcessId(window, &wanted);
+    return SUCCEEDED(IUIAutomationElement_get_CachedProcessId(element, &process)) &&
+           SUCCEEDED(IUIAutomationElement_get_CachedNativeWindowHandle(element, &own)) &&
+           (DWORD)process == wanted && (!own || (HWND)own == window);
+}
 static HRESULT STDMETHODCALLTYPE focus_moved(IUIAutomationFocusChangedEventHandler *self,
                                              IUIAutomationElement *element) {
     (void)self;
     BSTR name = NULL;
-    if (element && SUCCEEDED(IUIAutomationElement_get_CachedName(element, &name)) && name)
+    if (element && in_window(element) && SUCCEEDED(IUIAutomationElement_get_CachedName(element, &name)) &&
+        name)
         hear(L"focus ", name);
     SysFreeString(name);
     return S_OK;
@@ -418,7 +431,7 @@ int main(int count, char **args) {
     InitializeCriticalSection(&lock);
     SetProcessDpiAwarenessContext(
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // boxes in pixels of the screen
-    HWND window = count >= 2 ? (HWND)(uintptr_t)strtoull(args[1], NULL, 10) : NULL;
+    window = count >= 2 ? (HWND)(uintptr_t)strtoull(args[1], NULL, 10) : NULL;
     if (!window || FAILED(CoInitializeEx(NULL, COINIT_MULTITHREADED)) ||
         FAILED(CoCreateInstance(&CLSID_CUIAutomation8, NULL, CLSCTX_INPROC_SERVER, &IID_IUIAutomation,
                                 (void **)&uia)) ||
@@ -427,6 +440,8 @@ int main(int count, char **args) {
         // The name comes with the event, for a menu may have closed before this process gets to it.
         FAILED(IUIAutomation_CreateCacheRequest(uia, &with_name)) ||
         FAILED(IUIAutomationCacheRequest_AddProperty(with_name, UIA_NamePropertyId)) ||
+        FAILED(IUIAutomationCacheRequest_AddProperty(with_name, UIA_ProcessIdPropertyId)) ||
+        FAILED(IUIAutomationCacheRequest_AddProperty(with_name, UIA_NativeWindowHandlePropertyId)) ||
         FAILED(IUIAutomation_AddFocusChangedEventHandler(uia, with_name, &focus)) ||
         FAILED(IUIAutomation5_AddNotificationEventHandler(five, root, TreeScope_Subtree, NULL,
                                                           &notifications))) {
