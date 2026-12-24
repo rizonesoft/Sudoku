@@ -49,7 +49,6 @@ static enum im_color_slot contrast(Role role) {
     case PICK:
     case HOT:
     case CYAN:
-    case ORANGE:
         return IM_SLOT_COLOR_HIGHLIGHT;
     case DIALOG_TOP:
     case FLYOUT:
@@ -62,6 +61,7 @@ static enum im_color_slot contrast(Role role) {
     case BASE:
     case CARD:
     case SMOKE:
+    case LINE: // of the bar in the foot, so that what fills it stands out
         return IM_SLOT_COLOR_WINDOW;
     default:
         return IM_SLOT_COLOR_WINDOW_TEXT;

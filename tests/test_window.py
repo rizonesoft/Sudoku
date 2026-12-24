@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,51 @@ class Window(unittest.TestCase):
 
     def test_settings(self):
         run_windows([BUILD / "settings-tests.exe"], check=True)
+
+    def test_scales(self):
+        run_windows([BUILD / "scale-tests.exe"], check=True)
+
+    def test_contrast(self):
+        run_windows([BUILD / "contrast-tests.exe"], check=True)
+
+    def test_contrast_colours_are_those_of_windows(self):
+        """The table that contrast-tests draws with, against the themes on this machine."""
+        windows = Path("C:/Windows" if sys.platform == "win32" else "/mnt/c/Windows")
+        folder = windows / "Resources/Ease of Access Themes"
+        table = re.findall(
+            r'\{"(hc\w+\.theme)", (0x[^}]+)\}',
+            (ROOT / "tests/states.c").read_text(encoding="utf-8"),
+        )
+        self.assertEqual(
+            {path.name for path in folder.glob("hc*.theme")},
+            {name for name, _ in table},
+        )
+        order = [
+            "Window",
+            "WindowText",
+            "HotTrackingColor",
+            "GrayText",
+            "Hilight",
+            "HilightText",
+            "ButtonFace",
+            "ButtonText",
+        ]
+        for name, colours in table:
+            with self.subTest(theme=name):
+                said = dict(
+                    re.findall(
+                        r"^(\w+)=(\d+ \d+ \d+)\s*$",
+                        (folder / name).read_text(encoding="latin-1"),
+                        re.MULTILINE,
+                    )
+                )
+                ours = [
+                    tuple(int(colour, 16).to_bytes(3, "big"))
+                    for colour in colours.split(", ")
+                ]
+                self.assertEqual(
+                    [tuple(map(int, said[key].split())) for key in order], ours
+                )
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "WSL design checker")
     def test_components(self):

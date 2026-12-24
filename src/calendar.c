@@ -312,6 +312,7 @@ bool calendar_draw(View *v, im_surface *s, const Style *style) {
         if (!centred(v, s, two, SEMIBOLD, small.size, b, style->colour[PRIMARY]))
             return false;
     }
+    bool contrast = style->palette.theme == IM_CONTRAST;
     for (int i = 0; i < CELLS; i++) {
         im_rect b = calendar_box(c, i), px = device_box(b, s->scale);
         bool enabled = calendar_enabled(c, i), held = c->pressed == i && c->hover == i;
@@ -329,17 +330,21 @@ bool calendar_draw(View *v, im_surface *s, const Style *style) {
         if (today) {
             im_fill_argb(s, px, radii, style->colour[CYAN]);
             ink = style->colour[SWITCH_KNOB];
+        } else if (contrast && enabled && (c->hover == i || held)) { // the pair that Windows has for it
+            im_fill_argb(s, px, radii, style->colour[SELECTED_TEXT]);
+            ink = style->colour[PICK];
         } else if (enabled && (c->hover == i || held))
             im_fill_argb(s, px, radii, style->colour[held ? SUBTLE_TERTIARY : SUBTLE_SECONDARY]);
         if (i >= FIRST && c->chosen.day && ordinal(d) == ordinal(c->chosen)) {
-            im_stroke_argb(s, px, radii, s->scale, style->colour[CYAN]);
-            ink = today ? ink : style->colour[CYAN];
+            im_stroke_argb(s, px, radii, contrast ? 2 * s->scale : s->scale,
+                           contrast ? ink : style->colour[CYAN]);
+            ink = today || contrast ? ink : style->colour[CYAN];
         }
         if (i < FIRST) {
             im_fixed mx = (b.left + b.right) / 2, my = (b.top + b.bottom) / 2;
             im_surface pixel = *s;
             pixel.scale = IM_ONE;
-            im_rect at = device_box((im_rect){mx - DIP(8), my - DIP(8), mx + DIP(8), my + DIP(8)}, s->scale);
+            im_rect at = symbol_box((im_rect){mx - DIP(8), my - DIP(8), mx + DIP(8), my + DIP(8)}, s->scale);
             if (!im_icon_draw_grid(&pixel, v->allocator,
                                    i == BACK ? IM_ICON_CHEVRON_UP_SMALL : IM_ICON_CHEVRON_DOWN_SMALL,
                                    IM_ICON_REGULAR, IM_ICON_GRID_20, at, ink, ink, false))

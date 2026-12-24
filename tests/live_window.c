@@ -69,6 +69,8 @@ im_result timed_lock_write(im_file_lock *lock, const void *data, size_t length, 
 
 static int sample = -1;
 static bool alone; /* a puzzle is being made, and nobody touches the window */
+static uint32_t text_size; // what Windows says while a test asks for it
+static bool in_contrast, stands_still;
 static void (*program_paint)(im_window *, im_canvas *);
 static im_canvas *asked; /* what Windows gave for this frame */
 static int asked_height; /* and the height that the window had then */
@@ -104,8 +106,13 @@ static bool snapshot(const im_window *win, im_appearance *out) {
     out->transparency_enabled = sample != 4;
     out->reduced_animation = out->reduced_animation || alone;
     out->text_scale_percent = text_size ? text_size : out->text_scale_percent;
+    if (in_contrast)
+        out->palette.theme = IM_CONTRAST;
     if (text)
         out->text_scale_percent = text;
+    if (text_size)
+        out->text_scale_percent = text_size;
+    out->reduced_animation = out->reduced_animation || stands_still || alone;
     return true;
 }
 
@@ -121,6 +128,48 @@ static bool change(im_window *win, const im_event *e) {
 /* A frame in the size that the window has by now, as Windows would ask for. The canvas has that of the paint
    that the step came with, and only the program itself changes it in between. */
 static int came_wide, came_high;
+/* Every button, entry and switch that the page, a menu or a dialog has shown, and by what it was used. */
+static struct {
+    const char *where, *name;
+    unsigned ways;
+} offers[96];
+static void offer(const char *where, const char *name, int way) {
+    if (!name || !*name)
+        return;
+    int i = 0;
+    while (i < 96 && offers[i].name && (!im_equal(offers[i].name, name) || !im_equal(offers[i].where, where)))
+        i++;
+    if (i == 96) {
+        failed = true;
+        return;
+    }
+    offers[i].where = where;
+    offers[i].name = name;
+    if (way >= 0)
+        offers[i].ways |= 1u << way;
+}
+static const char *label(int i) {
+    const Element *e = element(&view, i);
+    static const char *const digits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
+    if (e->button >= DIGIT_1 && e->button <= DIGIT_9)
+        return digits[e->button - DIGIT_1];
+    return e->button ? e->name : NULL;
+}
+static void look(void) {
+    const Question *q = &view.question;
+    const Menus *m = &view.menus;
+    if (question_shown(&view)) {
+        offer(q->ask.title, q->ask.yes, -1);
+        offer(q->ask.title, q->ask.no, -1);
+    }
+    if (menu_shown(&view))
+        for (size_t i = 0; i < m->menu.count; i++)
+            if (m->items[i].kind != IM_MENU_SEPARATOR)
+                offer("menu", m->items[i].label, -1);
+    if (!menu_shown(&view) && !question_shown(&view))
+        for (int i = 0; i < view.count + view.key_count; i++)
+            offer("page", label(i), -1);
+}
 static im_canvas repaint(im_window *win, im_canvas *canvas) {
     static uint32_t *pixels;
     static int room;
@@ -130,6 +179,7 @@ static im_canvas repaint(im_window *win, im_canvas *canvas) {
     now_at.height = (win->height * dpi + 48) / 96;
     if (win->width == came_wide && win->height == came_high) {
         native_paint(win, canvas);
+        look();
         return *canvas;
     }
     if (now_at.width * now_at.height > room) {
@@ -142,6 +192,7 @@ static im_canvas repaint(im_window *win, im_canvas *canvas) {
         native_paint(win, &now_at);
     else
         failed = true;
+    look();
     return now_at;
 }
 
@@ -601,6 +652,7 @@ static bool act(im_window *win, int way, Command c) {
         for (int i = 0; i < view.count + view.key_count; i++) {
             if (element(&view, i)->button != c)
                 continue;
+            offer("page", label(i), way);
             if (!element(&view, i)->pinned && page_show(&view, element(&view, i)->box))
                 layout(&view); // a small window is scrolled to it first
             return press(win, (im_pointer_kind)way, element(&view, i)->box, view.scale);
@@ -611,6 +663,9 @@ static bool act(im_window *win, int way, Command c) {
     for (int i = 0; view.focus != c; i++)
         if (i == 40 || !type(win, 9))
             return false;
+    for (int i = 0; i < view.count + view.key_count; i++)
+        if (element(&view, i)->button == c)
+            offer("page", label(i), way);
     return type(win, turn++ % 2 ? 13 : 32);
 }
 static bool said(im_window *win, const char *text, int height) {
@@ -670,6 +725,7 @@ static bool arrives(int origin, int level) {
         if (!flow_tick(&flow))
             return false;
     }
+    layout(&view); // as the frame does that shows the new puzzle: its title has another width
     const Save *s = &file.current;
     return flow.step == FLOW_REST && !question_shown(&view) && s->origin == origin &&
            (origin == DAILY_PUZZLE || s->level == level) && !s->game.used && !s->game.elapsed &&
@@ -992,6 +1048,10 @@ static bool pick(im_window *win, int way, Command owner, int c, int level, bool 
         i++;
     if (i == m->menu.count || m->owner != (int)owner)
         return false;
+    for (int k = 0; k < view.count; k++)
+        if (view.nodes[k].button == owner)
+            offer("page", label(k), way);
+    offer("menu", m->items[i].label, way);
     if (way == 3) {
         while (m->menu.focus != i)
             if (!type(win, 40))
@@ -1004,6 +1064,8 @@ static bool pick(im_window *win, int way, Command owner, int c, int level, bool 
                  view.scale);
 }
 static bool reply(im_window *win, int way, im_dialog_button b) {
+    const __auto_type *ask = &view.question.ask;
+    offer(ask->title, b == IM_DIALOG_CLOSE ? ask->no : ask->yes, way);
     if (way == 3) {
         while (view.question.dialog.focus != b)
             if (!type(win, 9))
@@ -1011,8 +1073,8 @@ static bool reply(im_window *win, int way, im_dialog_button b) {
         return type(win, 13);
     }
     im_rect r = view.question.dialog.layout.buttons[b];
-    r.top += TITLE_HEIGHT * IM_ONE;
-    r.bottom += TITLE_HEIGHT * IM_ONE;
+    r.top += title_height(&view);
+    r.bottom += title_height(&view);
     return press(win, (im_pointer_kind)way, r, view.scale);
 }
 static bool stocked(int level) {
@@ -1154,7 +1216,7 @@ static uint32_t edge(im_window *win, im_canvas *canvas) {
     im_canvas seen = repaint(win, canvas);
     uint32_t sum = 0; // of what is seen of the page to both sides of the dialog
     int side = scaled(43, view.scale), wide = seen.width;
-    for (int y = scaled(TITLE_HEIGHT, view.scale); y < seen.height; y++)
+    for (int y = scaled(title_height(&view), view.scale) / IM_ONE; y < seen.height; y++)
         for (int x = 0; x < wide; x++)
             if (x < side || x >= wide - side)
                 sum = sum * 31 + seen.pixels[y * seen.width + x];
@@ -1163,8 +1225,7 @@ static uint32_t edge(im_window *win, im_canvas *canvas) {
 static bool control(im_window *win, int way, int i) {
     im_rect r = view.cards.control[i];
     im_fixed x = view.question.dialog.layout.content.left;
-    im_fixed y =
-        view.question.dialog.layout.content.top + TITLE_HEIGHT * IM_ONE - view.question.dialog.offset;
+    im_fixed y = view.question.dialog.layout.content.top + title_height(&view) - view.question.dialog.offset;
     return press(win, (im_pointer_kind)way, (im_rect){r.left + x, r.top + y, r.right + x, r.bottom + y},
                  view.scale);
 }
@@ -1181,7 +1242,7 @@ static uint32_t behind(im_window *win, im_canvas *canvas) {
     view.question.open = false;
     im_canvas seen = native_paint(win, canvas);
     uint32_t sum = 0;
-    for (int i = seen.width * scaled(TITLE_HEIGHT, view.scale); i < seen.width * seen.height; i++)
+    for (int i = seen.width * (scaled(title_height(&view), view.scale) / IM_ONE); i < seen.width * seen.height; i++)
         sum = sum * 31 + seen.pixels[i];
     view.question.open = true;
     view.game = real;
@@ -1230,6 +1291,7 @@ static bool settings(im_window *win, im_canvas *canvas, int way) {
             return false;
         repaint(win, canvas);
         const Menus *m = &view.menus;
+        offer("menu", m->items[next % 3].label, way);
         if (way == 3) {
             while (m->menu.focus != (size_t)(next % 3))
                 if (!type(win, 40))
@@ -1309,7 +1371,7 @@ static bool dragged(im_window *win, im_canvas *canvas) {
                   .pointer_kind = IM_POINTER_KIND_TOUCH,
                   .pointer_id = 7,
                   .x = scaled((b.left + b.right) / (2 * IM_ONE), view.scale),
-                  .y = scaled((b.top + b.bottom) / (2 * IM_ONE) + TITLE_HEIGHT, view.scale)};
+                  .y = scaled((b.top + b.bottom) / (2 * IM_ONE) + title_height(&view) / IM_ONE, view.scale)};
     bool moved = view.question.dialog.layout.limit > 0 && native_event(win, &e);
     e.kind = IM_TOUCH_MOVE;
     e.y--;
@@ -1354,6 +1416,7 @@ static bool step_to(im_window *win, im_canvas *canvas, int way, FlowStep step) {
     if (way == 3 && !type(win, 9))
         return false;
     repaint(win, canvas);
+    offer(view.question.ask.title, view.question.ask.yes, way);
     return (way == 3 ? type(win, step == FLOW_RESET ? 32 : 13) : reply(win, way, IM_DIALOG_PRIMARY)) &&
            flow.step == step;
 }
@@ -1367,8 +1430,8 @@ static bool cleared(im_window *win, im_canvas *canvas, int way) {
         return false;
     repaint(win, canvas);
     im_rect place = view.question.dialog.layout.buttons[IM_DIALOG_PRIMARY];
-    place.top += TITLE_HEIGHT * IM_ONE;
-    place.bottom += TITLE_HEIGHT * IM_ONE;
+    place.top += title_height(&view);
+    place.bottom += title_height(&view);
     if (!step_to(win, canvas, way, FLOW_RESET))
         return false;
     repaint(win, canvas);
@@ -1543,6 +1606,43 @@ static bool dismissed(im_window *win, int way) {
     return true;
 }
 // One way each paint, so that a question has its place before it is answered.
+/* Each control of the page, one after the other, and what comes of it. */
+static bool controls(im_window *win, im_canvas *canvas, int way) {
+    Game *g = view.game;
+    static uint8_t clues[81];
+    memcpy(clues, g->clues, sizeof clues);
+    if (game_init(g, clues) != SOLVE_UNIQUE)
+        return false;
+    settle(win);
+    int a = 0;
+    while (clues[a])
+        a++;
+    if (!choose(win, 3, a))
+        return false;
+    repaint(win, canvas);
+    const uint8_t *in = &g->board.grid[a];
+    for (int d = 1; d <= 9; d++) {
+        Command digit = (Command)(DIGIT_1 + d - 1);
+        if (!act(win, way, digit) || *in != d || !act(win, way, TOOL_UNDO) || *in)
+            return false;
+        if (d == 9 && (!act(win, way, TOOL_REDO) || *in != d || !act(win, way, TOOL_ERASE) || *in))
+            return false;
+        if (d == 9 && (!act(win, way, TOOL_NOTES) || !view.notes || !act(win, way, digit) ||
+                       g->board.notes[a] != 1u << d || !act(win, way, TOOL_NOTES) || view.notes ||
+                       !act(win, way, TOOL_ERASE) || g->board.notes[a]))
+            return false;
+    }
+    if (!act(win, way, TOOL_CHECK) || !message_shown(&view))
+        return false;
+    repaint(win, canvas);
+    if (!act(win, way, SAY_CLOSE) || message_shown(&view))
+        return false;
+    repaint(win, canvas);
+    if (!act(win, way, PAUSE) || !g->paused)
+        return false;
+    repaint(win, canvas);
+    return act(win, way, RESUME) && !g->paused;
+}
 static bool menus(im_window *win, im_canvas *canvas, int way) {
     Game *g = view.game;
     Position *p = &g->board;
@@ -1681,12 +1781,12 @@ static im_rect page_box(int i) {
     return (im_rect){0};
 }
 static bool in_room(im_rect r) {
-    im_rect room = page_room(&view);
+    im_rect room = view.page.room;
     return r.bottom && r.top >= room.top && r.bottom <= room.bottom;
 }
 static bool bring(im_window *win, im_canvas *canvas, int i) {
     for (int n = 0; n < 12 && !in_room(page_box(i)); n++) {
-        int way = page_box(i).top < page_room(&view).top ? 8 : -8;
+        int way = page_box(i).top < view.page.room.top ? 8 : -8;
         im_event e = {.kind = IM_TOUCH_DOWN,
                       .pointer_kind = IM_POINTER_KIND_TOUCH,
                       .pointer_id = 7,
@@ -1840,6 +1940,338 @@ static bool every_size(im_window *win, im_canvas *canvas, int turn) {
     low_screen = false;
     return ok && win->height == 656 && !page_scrolls(&view) && own_size && !failed;
 }
+/* A change of Windows in the middle of something. The next frame is the one that a new page would have, and
+   what was typed, played or being made is as before. */
+enum { HELD, FINGER, RUNNING, MENU, DAYS, DIALOG, MAKING, TYPING, MOMENTS };
+enum { BY_TEXT, BY_CONTRAST, BY_STILL, BY_SCALE, BY_ROOM };
+static struct {
+    Game *game;
+    Position board;
+    unsigned cursor, used;
+    im_rect at;
+} stood;
+static im_event finger;
+static void drag(im_window *win, im_event_kind kind, int up) {
+    finger.kind = kind;
+    finger.pointer_kind = IM_POINTER_KIND_TOUCH;
+    finger.pointer_id = 7;
+    finger.x = (int)(160LL * view.scale / IM_ONE);
+    finger.y = (int)((int64_t)(300 - up) * view.scale / IM_ONE);
+    finger.timestamp_ms = (uint32_t)now();
+    native_event(win, &finger);
+}
+static bool set_up(im_window *win, im_canvas *canvas, int moment) {
+    Game *g = view.game;
+    int a = 0;
+    while (g->clues[a])
+        a++;
+    if (moment <= RUNNING)
+        native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = moment == HELD ? 0x23 : 0x24});
+    else if (!choose(win, 3, a) || (!g->board.grid[a] && !type(win, '0' + g->answer[a])))
+        return false; // a game that has begun is asked for
+    repaint(win, canvas);
+    bool ok = true;
+    if (moment == HELD) {
+        im_rect b = page_box(81 + DIGIT_1);
+        im_event e = {.kind = IM_POINTER_DOWN, .pointer_kind = IM_POINTER_KIND_PEN, .pointer_id = 7};
+        e.x = (int)((int64_t)(b.left + b.right) / 2 * view.scale / IM_ONE / IM_ONE);
+        e.y = (int)((int64_t)(b.top + b.bottom) / 2 * view.scale / IM_ONE / IM_ONE);
+        ok = native_event(win, &e) && view.pressed == DIGIT_1;
+    } else if (moment <= RUNNING) {
+        drag(win, IM_TOUCH_DOWN, 0);
+        for (int i = 1; i <= 5; i++) {
+            im_thread_sleep_ms(8);
+            drag(win, IM_TOUCH_MOVE, 8 * i);
+        }
+        ok = view.page.moving && view.page.offset > 0;
+        if (moment == RUNNING) {
+            drag(win, IM_TOUCH_UP, 40);
+            ok = ok && view.page.run.active;
+        }
+    } else if (moment == MENU)
+        ok = act(win, 1, DIFFICULTY) && menu_shown(&view);
+    else if (moment == DAYS) {
+        local = (im_local_date){2026, 12, 17};
+        ok = pick(win, 1, DIFFICULTY, PICK_DAY, 0, true) && view.calendar.open;
+    } else if (moment == TYPING) {
+        ok = pick(win, 3, DIFFICULTY, PICK_OWN, 0, false);
+        repaint(win, canvas);
+        ok = ok && (!question_shown(&view) || reply(win, 3, IM_DIALOG_PRIMARY)) && view.entering &&
+             choose(win, 3, 40) && type(win, '5') && view.game->clues[40] == 5;
+        while (ok && view.focus != DIGIT_9)
+            ok = type(win, 9);
+    } else {
+        im_mutex_lock(&flow.maker.lock);
+        flow.maker.fill = slow_fill;
+        slow = moment == MAKING;
+        im_mutex_unlock(&flow.maker.lock);
+        ok = pick(win, 3, DIFFICULTY, PICK_LEVEL, MASTER, false) && question_shown(&view);
+        repaint(win, canvas);
+        for (int i = 0; i < 40 && moment == MAKING; i++) { // what was still being made may have come
+            im_mutex_lock(&flow.maker.lock);
+            flow.maker.stock.count[MASTER] = 0;
+            im_mutex_unlock(&flow.maker.lock);
+            im_thread_sleep_ms(5);
+        }
+        if (moment == MAKING)
+            ok = ok && reply(win, 3, IM_DIALOG_PRIMARY) && flow.step == FLOW_MAKING;
+    }
+    repaint(win, canvas);
+    stood.game = view.game;
+    stood.board = view.game->board;
+    stood.cursor = view.game->cursor;
+    stood.used = view.game->used;
+    stood.at = page_box(81 + DIGIT_1);
+    return ok && !failed;
+}
+/* Nothing in the frame is left from before the change. */
+static bool as_new(im_window *win, im_canvas *canvas) {
+    static uint32_t *first;
+    static size_t room;
+    for (int i = 0; i < 4; i++) { // the clock may go on between the two
+        im_canvas one = repaint(win, canvas);
+        size_t bytes = (size_t)one.width * one.height * 4;
+        if (bytes > room) {
+            im_free(first);
+            first = im_alloc(room = bytes);
+        }
+        if (!first)
+            return false;
+        memcpy(first, one.pixels, bytes);
+        grid_release(&view.board);
+        one = repaint(win, canvas);
+        if (!memcmp(first, one.pixels, bytes))
+            return true;
+    }
+    return false;
+}
+static bool stands(im_window *win, im_canvas *canvas, int moment, int kind) {
+    repaint(win, canvas);
+    const Game *g = view.game;
+    if (failed || g != stood.game || !same(&g->board, &stood.board) || g->cursor != stood.cursor ||
+        g->used != stood.used || g->board.selected != stood.board.selected)
+        return false;
+    bool closes = kind == BY_SCALE, moves = moment == MAKING && !view.reduced;
+    im_rect at = page_box(81 + DIGIT_1);
+    switch (moment) {
+    case HELD:
+        if ((view.pressed == DIGIT_1) != (!closes && !memcmp(&at, &stood.at, sizeof at)))
+            return false;
+        break;
+    case FINGER:
+        if (kind < BY_SCALE) { // the finger goes on
+            im_fixed was = view.page.offset;
+            drag(win, IM_TOUCH_MOVE, 60);
+            if (view.page.offset <= was && view.page.offset != view.page.limit)
+                return false;
+        } else if (kind == BY_SCALE && !view.page.over)
+            return false;
+        break;
+    case RUNNING:
+        if (kind >= BY_STILL && view.page.run.active)
+            return false;
+        moves = view.page.run.active;
+        break;
+    case MENU:
+    case DAYS:
+        if ((moment == MENU ? menu_shown(&view) : view.calendar.open) == closes)
+            return false;
+        break;
+    case DIALOG:
+        if (!question_shown(&view) || view.question.ask.moving)
+            return false;
+        break;
+    case MAKING:
+        if (!question_shown(&view) || !view.question.ask.moving || flow.step != FLOW_MAKING)
+            return false;
+        break;
+    case TYPING:
+        if (!view.entering || g->clues[40] != 5 || view.focus != DIGIT_9 || !in_room(page_box(81 + DIGIT_9)))
+            return false;
+    }
+    return (kind == BY_ROOM) == !page_scrolls(&view) && (moves || as_new(win, canvas));
+}
+static bool put_away(im_window *win, im_canvas *canvas, int moment, bool last) {
+    if (moment == HELD) {
+        native_event(
+            win,
+            &(im_event){.kind = IM_POINTER_CANCEL, .pointer_kind = IM_POINTER_KIND_PEN, .pointer_id = 7});
+    } else if (moment == FINGER)
+        drag(win, IM_TOUCH_CANCEL, 60);
+    else if (moment == RUNNING)
+        native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 0x24});
+    else if (moment == MENU || moment == DAYS) {
+        for (int i = 0; i < 2 && (menu_shown(&view) || view.calendar.open); i++)
+            type(win, 27); // the calendar goes back to its menu
+    } else if (moment == TYPING) {
+        if (!act(win, 3, OWN_CANCEL) || view.entering)
+            return false;
+    } else if (moment == MAKING && last) { // it ends once, with its puzzle
+        slow = false;
+        if (!arrives(GENERATED, MASTER))
+            return false;
+    } else if (!reply(win, 3, IM_DIALOG_CLOSE))
+        return false;
+    slow = false;
+    repaint(win, canvas);
+    return !menu_shown(&view) && !view.calendar.open && !question_shown(&view) && !view.pressed && !failed;
+}
+/* Three of the changes are made here. The other two are made by the test between the phases. */
+static bool amid(im_window *win, im_canvas *canvas, int moment, int phase) {
+    if (phase == 0) {
+        for (int kind = BY_TEXT; kind <= BY_STILL; kind++) {
+            if (!set_up(win, canvas, moment))
+                return false;
+            for (int back = 0; back < 2; back++) {
+                text_size = kind == BY_TEXT && !back ? 200 : 0;
+                in_contrast = kind == BY_CONTRAST && !back;
+                stands_still = kind == BY_STILL && !back;
+                native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
+                if (!stands(win, canvas, moment, kind == BY_STILL && back ? BY_CONTRAST : kind))
+                    return false;
+                if (moment == HELD && !view.pressed)
+                    stood.at = (im_rect){0}; // it was given up, and does not come back
+            }
+            if (!put_away(win, canvas, moment, false))
+                return false;
+        }
+        return set_up(win, canvas, moment);
+    }
+    if (phase == 2)
+        return set_up(win, canvas, moment);
+    return stands(win, canvas, moment, phase == 1 ? BY_SCALE : BY_ROOM) &&
+           put_away(win, canvas, moment, phase == 3);
+}
+/* From a new game to each of the 14 states of the design, by input alone. */
+static bool start_level(im_window *win, im_canvas *canvas, int level) {
+    if (!stocked(level) || !pick(win, 3, DIFFICULTY, PICK_LEVEL, level, false))
+        return false;
+    repaint(win, canvas);
+    if (question_shown(&view) && !reply(win, 3, IM_DIALOG_PRIMARY))
+        return false;
+    bool ok = arrives(GENERATED, level) && !message_shown(&view);
+    repaint(win, canvas);
+    return ok;
+}
+static bool reach(im_window *win, im_canvas *canvas, int state) {
+    Game *g = view.game;
+    Position *p = &g->board;
+    if (!start_level(win, canvas, state == 1 || state == 2 ? MEDIUM : EASY))
+        return false;
+    int empty[81], n = 0, i = 0;
+    for (; i < 81; i++)
+        if (!g->clues[i])
+            empty[n++] = i;
+    if (!choose(win, 3, empty[1]) || !type(win, '0' + g->answer[empty[1]]) || !g->started)
+        return false;
+    switch (state) {
+    case 0: // three notes in a square, and a chosen square with its number
+        if (!choose(win, 0, empty[0]) || !act(win, 0, TOOL_NOTES) || !act(win, 1, DIGIT_1) ||
+            !act(win, 2, (Command)(DIGIT_1 + 1)) || !act(win, 0, TOOL_NOTES) || p->notes[empty[0]] != 6)
+            return false;
+        return choose(win, 1, empty[1]) && p->grid[p->selected] == g->answer[empty[1]];
+    case 1:
+        if (!pick(win, 0, MORE, FILL_CELLS, 0, false))
+            return false;
+        for (i = 0; i < n; i++)
+            if (!p->notes[empty[i]] != (i == 1))
+                return false;
+        return true;
+    case 2:
+        return act(win, 1, TOOL_HINT) && view.hint_cell >= 0 && p->selected == view.hint_cell &&
+               act(win, 0, SAY_NEXT) && view.hint_cell >= 0 && message_shown(&view);
+    case 3: { // a digit that its own row has already
+        int row = empty[0] / 9, k = row * 9;
+        while (!g->clues[k] || !key_enabled(&view, DIGIT_1 + g->clues[k] - 1))
+            k++;
+        if (!choose(win, 2, empty[0]) || !type(win, '0' + g->clues[k]) || !act(win, 0, TOOL_CHECK))
+            return false;
+        return grid_clash(&view, empty[0]) >= 0 && message_shown(&view);
+    }
+    case 4:
+        for (i = 0; i < n; i++)
+            if (i != 1 && (!choose(win, 3, empty[i]) || !type(win, '0' + g->answer[empty[i]])))
+                return false;
+        return p->solved && view.result && message_shown(&view);
+    case 5:
+        return act(win, 0, PAUSE) && g->paused;
+    case 6:
+        if (!pick(win, 1, DIFFICULTY, PICK_OWN, 0, false))
+            return false;
+        repaint(win, canvas);
+        return reply(win, 1, IM_DIALOG_PRIMARY) && view.entering && choose(win, 0, 1) && type(win, '3') &&
+               choose(win, 0, 2) && type(win, '4') && view.game->clues[1] == 3 && view.game->clues[2] == 4;
+    case 7:
+        for (i = 0; i < 3; i++) {
+            if (!choose(win, 0, empty[2 + i]))
+                return false;
+            for (int k = 0; k <= i; k++)
+                if (!type(win, 'C'))
+                    return false;
+        }
+        for (i = 0; !key_enabled(&view, DIGIT_1 + i);)
+            i++;
+        native_event(
+            win,
+            &(im_event){.kind = IM_KEY_DOWN, .key = '1' + i, .mods = IM_MOD_SHIFT, .physical_shift = true});
+        return view.lock == i + 1 && p->colour[empty[2]] == 1 && p->colour[empty[3]] == 2 &&
+               p->colour[empty[4]] == 3;
+    case 8:
+        return act(win, 0, NEW_GAME) && question_shown(&view) && !g->started;
+    case 9:
+    case 10:
+        return act(win, 1, state == 9 ? DIFFICULTY : MORE) && menu_shown(&view) &&
+               view.menus.owner == (state == 9 ? DIFFICULTY : MORE);
+    default:
+        return pick(win, 2, MORE,
+                    state == 11   ? PICK_STATISTICS
+                    : state == 12 ? PICK_HELP
+                                  : PICK_SETTINGS,
+                    0, false) &&
+               question_shown(&view) && !g->started;
+    }
+}
+/* The switches as the drawing has them, by input as well. */
+static bool as_drawn(im_window *win, im_canvas *canvas) {
+    if (!pick(win, 0, MORE, PICK_SETTINGS, 0, false))
+        return false;
+    repaint(win, canvas);
+    for (int i = SET_CLASHES; i < SETTINGS; i++)
+        if (view.cards.switches[i].is_on != (i != SET_CHECK) &&
+            (!control(win, 0, i) || view.cards.switches[i].is_on != (i != SET_CHECK)))
+            return false;
+    return reply(win, 0, IM_DIALOG_CLOSE);
+}
+/* What the state shows, for the test to compare with the design. */
+static void show(im_window *win, im_canvas *canvas, int state) {
+    static Element over[MENU_NODES + 1 + QUESTION_NODES];
+    im_text line = {0};
+    bool ok = (state || as_drawn(win, canvas)) && reach(win, canvas, state);
+    repaint(win, canvas);
+    if (ok && !failed) {
+        int n = menu_elements(&view, over);
+        n += question_elements(&view, over + n);
+        for (int i = 0; i < view.count + view.key_count; i++) {
+            im_add(&line, element(&view, i)->name);
+            im_add(&line, "\t");
+        }
+        for (int i = 0; i < n; i++) {
+            im_add(&line, over[i].name);
+            im_add(&line, "\t");
+        }
+    }
+    im_add(&line, "\n");
+    im_print(line.data);
+    im_text_free(&line);
+    // And back to the game, in which the next one begins.
+    for (int i = 0; i < 2; i++)
+        if (menu_shown(&view) || question_shown(&view) || view.game->paused)
+            type(win, 27);
+    if (view.entering)
+        act(win, 0, OWN_CANCEL);
+    view.lock = 0;
+    repaint(win, canvas);
+}
 static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     local = (im_local_date){2024, 2, 29};
     Date day = {2024, 2, 29};
@@ -1989,7 +2421,7 @@ static bool same_grid(const im_canvas *canvas, bool shown) {
     // The background shows through the round corners, and it goes with the height of the window.
     int round = device(8 * IM_ONE, canvas->scale) + 1;
     // A window sized by hand has no room for both, and its page scrolls: only what is in sight is compared.
-    im_rect room = page_room(&view);
+    im_rect room = view.page.room;
     int from = device(room.top, canvas->scale) + 1 - top, to = device(room.bottom, canvas->scale) - 1 - top;
     if (to < wide / 2 || from > wide / 2)
         return false;
@@ -2169,6 +2601,15 @@ static void observe(im_window *win, im_canvas *canvas) {
         win->backdrop_active = mica;
         return;
     }
+    if (step == 20) {
+        static int way;
+        repaint(win, canvas);
+        im_print(controls(win, canvas, way++) ? "controls ok\n" : "controls failed\n");
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
     if (step == 17) {
         static int turn;
         im_text line = {0};
@@ -2186,6 +2627,41 @@ static void observe(im_window *win, im_canvas *canvas) {
         im_print(line.data);
         im_text_free(&line);
         turn++;
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
+    if (step == 18) {
+        static int turn;
+        repaint(win, canvas);
+        im_print(amid(win, canvas, turn / 4, turn % 4) ? "change ok\n" : "change failed\n");
+        turn++;
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
+    if (step == 19) {
+        static int state;
+        repaint(win, canvas);
+        if (state < 14)
+            show(win, canvas, state++);
+        else { // what was shown, with a sign for each way that has not used it
+            im_text line = {0};
+            for (int i = 0; i < 96 && offers[i].name; i++)
+                if (offers[i].ways != 15) {
+                    im_add(&line, offers[i].where);
+                    im_add(&line, ": ");
+                    im_add(&line, offers[i].name);
+                    for (int way = 0; way < 4; way++)
+                        im_add(&line, offers[i].ways >> way & 1 ? " +" : " -");
+                    im_add(&line, "\t");
+                }
+            im_add(&line, "\n");
+            im_print(line.data);
+            im_text_free(&line);
+        }
         sample = -1;
         win->active = active;
         win->backdrop_active = mica;

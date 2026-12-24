@@ -90,7 +90,7 @@ static const im_rect *place_of(Command c) {
     return NULL;
 }
 static bool in_view(im_rect r) {
-    im_rect room = page_room(&v);
+    im_rect room = v.page.room;
     return r.top >= room.top && r.bottom <= room.bottom;
 }
 
@@ -157,7 +157,7 @@ static int by_key(void) {
 }
 static int by_bar(void) {
     fresh();
-    im_rect bar = page_bar(&v), room = page_room(&v);
+    im_rect bar = page_bar(&v), room = v.page.room;
     CHECK(bar.top == room.top && bar.right <= DIP(320) && bar.bottom < room.bottom);
     int y = bar.top / IM_ONE + 5;
     contact(IM_POINTER_KIND_MOUSE, DOWN, 1, 316, y);
@@ -414,7 +414,7 @@ static bool under(int x, int y, Command on, int square) {
     int found = -1;
     Command control = NONE;
     im_fixed at_x = dip(&v, PIXEL(x)), at_y = dip(&v, PIXEL(y));
-    im_rect room = page_room(&v);
+    im_rect room = v.page.room;
     bool inside = at_y >= room.top && at_y < room.bottom;
     for (int i = 0; inside && i < 81; i++) {
         im_rect r = grid_cell(v.grid, i);
@@ -598,6 +598,59 @@ static int as_far_as_it_takes(void) {
     CHECK(v.page.offset > at);
     wheel(12000, 0);
     CHECK(!v.page.offset && v.focus == DIGIT_9);
+    return 0;
+}
+
+/* With the largest text a small window has too little left between the row and the foot. Then the foot goes
+   with the page and is a part of it in everything. */
+static int foot_too(void) {
+    int seen = 0;
+    static im_rect boxes[2][2];
+    for (int turn = 0; turn < 2; turn++)
+        for (int k = 0; k < 160; k++) {
+            int high = 312 + (turn ? 159 - k : k);
+            fresh();
+            v.text_scale = 225;
+            v.client_height = DIP(high);
+            layout(&v);
+            const Scroll *p = &v.page;
+            CHECK(p->room.bottom - p->room.top >= DIP(160) && p->foot_stays == (p->room.bottom < DIP(high)));
+            seen |= 1 << p->foot_stays;
+            if (!k || k == 159) { // coming back gives what was there
+                im_rect *was = boxes[high == 312], now[2] = {*place_of(MORE), v.nodes[v.count - 1].box};
+                CHECK(!turn || !memcmp(was, now, sizeof now));
+                memcpy(was, now, sizeof now);
+            }
+        }
+    CHECK(seen == 3 && !v.page.foot_stays);
+    // It is at the end of the page, whole, and nothing is under it.
+    const Element *foot = &v.nodes[v.count - 1];
+    CHECK(!foot->pinned && !in_view(foot->box));
+    key(0x23, 0);
+    foot = &v.nodes[v.count - 1];
+    CHECK(in_view(foot->box) && foot->box.bottom > DIP(296) && foot->box.top >= v.digits.bottom);
+    // What is seen of the focus or the square stays seen in a window or with a text of another size.
+    for (int focus = 0; focus < 2; focus++)
+        for (int large = 0; large < 2; large++) {
+            fresh();
+            v.text_scale = 100;
+            v.client_height = DIP(620);
+            game.board.selected = 80;
+            v.keyboard = focus;
+            v.focus = focus ? DIGIT_9 : NONE;
+            layout(&v);
+            CHECK(!v.page.limit || in_view(focus ? *place_of(DIGIT_9) : grid_cell(v.grid, 80)));
+            v.client_height = DIP(320);
+            v.text_scale = large ? 225 : 100;
+            layout(&v);
+            CHECK(v.page.offset && in_view(focus ? *place_of(DIGIT_9) : grid_cell(v.grid, 80)));
+            key(0x24, 0); // what was scrolled away stays away
+            CHECK(!in_view(focus ? *place_of(DIGIT_9) : grid_cell(v.grid, 80)));
+            v.client_height = DIP(330);
+            layout(&v);
+            CHECK(!v.page.offset);
+        }
+    v.text_scale = 100;
     return 0;
 }
 
@@ -802,7 +855,7 @@ static int tips(void) {
     for (int edge = 0; edge < 2; edge++) {
         fresh();
         wheel(-40, 0); // 16 of the page's 48
-        im_rect room = page_room(&v);
+        im_rect room = v.page.room;
         im_fixed line = edge ? room.bottom : room.top;
         int cell = -1;
         for (int i = 4; i < 81; i += 9) {
@@ -898,8 +951,8 @@ int im_main(void) {
     if (!view_init(&v, &game))
         return 2;
     static int (*const parts[])(void) = {
-        by_wheel,           by_key,          by_bar,  by_finger, running_on,   following,  letting_go,
-        as_far_as_it_takes, held_then_moved, resumed, tips,      keys_stop_it, two_clicks, covered};
+        by_wheel,        by_key,  by_bar, by_finger,    running_on, following, letting_go, as_far_as_it_takes,
+        held_then_moved, resumed, tips,   keys_stop_it, two_clicks, foot_too,  covered};
     enum { PARTS = sizeof parts / sizeof *parts };
     int error = 0;
     for (int scale = 4; scale <= 7 && !error; scale += 3) {

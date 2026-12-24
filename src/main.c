@@ -150,6 +150,7 @@ static void paint(im_window *win, im_canvas *canvas) {
     flow_idle(&flow);
 }
 static void follow(im_window *win);
+static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned dpi);
 static bool frame_theme(im_window *win);
 static void tick(im_window *win) {
     if (!housed) {
@@ -286,7 +287,18 @@ static void menu_action(im_window *win, Command command) {
         failed = true;
 }
 
+/* Our title bar is as high as Windows' text makes it, and Windows moves the window by all of it. */
+static bool caption(im_window *win) {
+    static int has; // set first, because Windows sends events before the call is back
+    int high = title_height(&view) / IM_ONE;
+    if (high == has)
+        return true;
+    has = high;
+    return im_window_set_caption(win, high, caption_hit);
+}
 static void follow(im_window *win) {
+    if (housed && !caption(win))
+        display_failure(win);
     if (view.height == fitted && too_tall) {
         too_tall = 0; // the next message may come on another screen
         view.own_size = at_page_size;
@@ -402,7 +414,7 @@ static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned d
    client taller by it, so the design's size is set again. A screen too small for it keeps
    the opened size. Any other refusal is a failure. */
 static bool host_title(im_window *win, bool sized) {
-    if (!im_window_set_caption(win, TITLE_HEIGHT, caption_hit))
+    if (!caption(win))
         return false;
     fitted = view.height;
     if (sized)
@@ -438,6 +450,9 @@ int im_main(void) {
     file.place = keep_place;
     if (!flow_open(&flow, OPENING_MS))
         return 1;
+    im_appearance system; // the first frame has the size that it stays in
+    if (im_appearance_read(&system))
+        view.text_scale = system.text_scale_percent;
     layout(&view);
     im_window win = {.title = L"Sudoku",
                      .width = 450,

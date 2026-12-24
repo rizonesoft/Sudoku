@@ -164,7 +164,11 @@ The grid is empty, all squares take clues, tools are off and the clock stands at
 
 ## Scale and contrast
 
-Right from 100 to 300 percent, on screens of unlike scale and in all four Windows contrast themes. A box is its measure times the scale, rounded once at its edges, so that neighbours never overlap or part. Lines stay at least one real pixel. Text is laid out at its real size and never stretched. Larger text in Windows makes rows grow; nothing is cut.
+Right from 100 to 300 percent, on screens of unlike scale and in all four Windows contrast themes. A box is its measure times the scale, rounded once at its edges, so that neighbours never overlap or part. Lines stay at least one real pixel. Text is laid out at its real size and never stretched. Nothing is cut.
+
+Larger text in Windows, up to 225 percent, makes what is written larger and the title bar, rows, tools, keys, message, menus and dialogs grow with it. The digits and notes of the grid and the digits of the keys follow the width of the grid alone. Where the width does not suffice the level stands over the time and the buttons, the tools stand in two lines, and each key has the number that is left without the word. The foot scrolls with the page where less than 160 would be left for the grid.
+
+In a contrast theme a button has the colours that Windows gives it at rest, under the pointer, held and switched off. A given digit is bold and one's own is regular. Notes on stands on the highlight. In a pause every control but Resume is grey. The bar in the foot has no track.
 
 ## Keeping
 

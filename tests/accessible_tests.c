@@ -670,13 +670,13 @@ static int settings(void) {
     im_peer_get_info(&reader.tree, last, &info);
     const im_dialog_layout *l = &view.question.dialog.layout;
     CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) &&
-          info.bounds.bottom <= TITLE_HEIGHT * IM_ONE + l->commands.top &&
-          info.bounds.top >= TITLE_HEIGHT * IM_ONE + l->content.top);
+          info.bounds.bottom <= title_height(&view) + l->commands.top &&
+          info.bounds.top >= title_height(&view) + l->content.top);
     im_peer_id first = look("App theme");
     CHECK(im_peer_scroll_into_view(&reader.tree, first) == IM_PEER_OK && frame());
     im_peer_get_info(&reader.tree, first, &info);
     CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) &&
-          info.bounds.top >= TITLE_HEIGHT * IM_ONE + l->content.top);
+          info.bounds.top >= title_height(&view) + l->content.top);
     CHECK(accessible_focus(&reader, last) == false || view.cards.at == SET_TIMER);
     view.client_height = 656 * IM_ONE;
     view.text_scale = 100;
@@ -722,12 +722,12 @@ static int small_window(void) {
     im_peer_id hint = look("Hint"), first = square(0);
     CHECK(im_peer_scroll_into_view(&reader.tree, hint) == IM_PEER_OK && frame());
     im_peer_get_info(&reader.tree, hint, &info);
-    CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) && info.bounds.bottom <= page_room(&view).bottom);
+    CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) && info.bounds.bottom <= view.page.room.bottom);
     im_peer_get_info(&reader.tree, first, &info);
     CHECK(info.state_flags & IM_PEER_STATE_OFFSCREEN);
     CHECK(im_peer_scroll_into_view(&reader.tree, first) == IM_PEER_OK && frame());
     im_peer_get_info(&reader.tree, first, &info);
-    CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) && info.bounds.top >= page_room(&view).top);
+    CHECK(!(info.state_flags & IM_PEER_STATE_OFFSCREEN) && info.bounds.top >= view.page.room.top);
     CHECK(!memcmp(&before, &view.game->board, sizeof before));
     view.client_width = 450 * IM_ONE;
     view.client_height = 656 * IM_ONE;
@@ -1636,7 +1636,7 @@ static int low_window(void) {
         view.question.dialog.offset = 0;
         CHECK(frame() && d->layout.limit > 60 * IM_ONE);
         int x = (d->layout.content.left + d->layout.content.right) / (2 * IM_ONE);
-        int y = TITLE_HEIGHT + d->layout.content.bottom / IM_ONE - 8;
+        int y = (title_height(&view) + d->layout.content.bottom) / IM_ONE - 8;
         CHECK(touches(IM_TOUCH_DOWN, device, x, y));
         CHECK(touches(IM_TOUCH_MOVE, device, x, y - 60) && d->offset == 60 * IM_ONE);
         CHECK(touches(IM_TOUCH_UP, device, x, y - 60));
@@ -1654,7 +1654,7 @@ static int low_window(void) {
         if (g->parts[i].role == IM_ROLE_TEXT && im_equal(g->parts[i].name, "Reset statistics?"))
             title = reader.pages[reader.now].ids[i];
     CHECK(warning && title && d->layout.limit > 0);
-    im_fixed from = TITLE_HEIGHT * IM_ONE, to = from + d->layout.commands.top;
+    im_fixed from = title_height(&view), to = from + d->layout.commands.top;
     CHECK(out_of_sight(title) && im_peer_scroll_into_view(t, title) == IM_PEER_OK && frame());
     CHECK(in_sight(title, from, to) && out_of_sight(warning));
     CHECK(im_peer_scroll_into_view(t, warning) == IM_PEER_OK && frame() && !out_of_sight(warning));
