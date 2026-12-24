@@ -127,6 +127,7 @@ static int types(void) {
         CHECK(!typed() && !g->elapsed && im_equal(view.clock, "00:00") && im_equal(view.said, first_words));
         CHECK(im_equal(view.place, "Your own puzzle") && im_equal(view.left, "0 numbers") && !view.focus);
         CHECK(view.title == HARD && view.height == 752);
+        unsigned times = view.times_said; // the words still stand there, and are not told for each number
         for (int cell = 0; cell < 81; cell += 40)
             for (int digit = 9; digit > 0; digit -= 4) {
                 if (way < 3)
@@ -148,7 +149,7 @@ static int types(void) {
                     CHECK(!typed());
                 }
             }
-        CHECK(!g->used && !g->started && untouched());
+        CHECK(!g->used && !g->started && untouched() && view.times_said == times);
     }
     // Two quick clicks or taps lock a digit in play. Here they give the same number twice.
     for (int device = 0; device < 3; device++) {
