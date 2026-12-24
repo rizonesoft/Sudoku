@@ -1705,6 +1705,13 @@ static bool bring(im_window *win, im_canvas *canvas, int i) {
         if (!native_event(win, &e) || view.pressed)
             return false;
         repaint(win, canvas);
+        // A tap on a page that still glides only stops it, so the next one comes when it stands.
+        for (int k = 0; view.page.run.active; k++) {
+            if (k == 500)
+                return false;
+            im_thread_sleep_ms(5);
+            repaint(win, canvas);
+        }
     }
     return in_room(page_box(i)) && !failed;
 }
@@ -1719,15 +1726,26 @@ static bool one_device(im_window *win, const im_event *e) {
     mixed = mixed || !(only == 3 ? key : finger);
     return any_event(win, e);
 }
-static uint64_t reached; /* the commands that this device has given */
+/* The commands that this device has given, and those that the page has shown it and would have taken. */
+static uint64_t reached, offered;
+static void look(im_window *win, im_canvas *canvas) {
+    repaint(win, canvas);
+    if (question_shown(&view) || menu_shown(&view))
+        return;
+    for (int i = 0; i < view.count + view.key_count; i++) {
+        Command c = element(&view, i)->button;
+        if (c && c != CELL && command_enabled(&view, c))
+            offered |= 1ULL << c;
+    }
+}
 /* A finger scrolls to the control and taps it. The keyboard goes there with Tab, and then it is in view. */
 static bool use(im_window *win, im_canvas *canvas, int way, Command c) {
-    repaint(win, canvas);
+    look(win, canvas);
     if (way == 3) {
         for (int i = 0; view.focus != c; i++) {
             if (i == 40 || !type(win, 9))
                 return false;
-            repaint(win, canvas);
+            look(win, canvas);
         }
     }
     bool pinned = false;
@@ -1737,14 +1755,20 @@ static bool use(im_window *win, im_canvas *canvas, int way, Command c) {
         return false;
     if (!(way == 3 ? type(win, 13) : act(win, way, c)))
         return false;
-    repaint(win, canvas);
+    look(win, canvas);
     reached |= 1ULL << c;
     return !failed;
 }
 static bool square(im_window *win, im_canvas *canvas, int way, int i) {
-    bool there = (way == 3 || bring(win, canvas, i)) && choose(win, way, i);
-    repaint(win, canvas);
-    return there && in_room(page_box(i));
+    if (way != 3 && !bring(win, canvas, i))
+        return false;
+    if (way == 3 && view.game->board.selected == i && !type(win, i % 9 == 8 ? 37 : 39))
+        return false; // it is chosen already, and keys show the square that they come to
+    // What the last digit had to say waited for a second tap. It is shown after this one, and a finger comes
+    // back.
+    bool waited = page_waits(&view), there = choose(win, way, i);
+    look(win, canvas);
+    return there && (in_room(page_box(i)) || (way != 3 && waited && bring(win, canvas, i)));
 }
 /* A tap beside the menu, or Escape. */
 static bool leave_menu(im_window *win, int way) {
@@ -1764,14 +1788,14 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
     static Proof proofs[2];
     Game *g = view.game;
     Position *p = &g->board;
-    reached = 0;
+    reached = offered = 0;
     bool been[81] = {0};
     if (way == 3) // the arrows through every square: 81 different ones are all of them
         for (int i = 0; i < 81; i++) {
             if (!type(win, i % 9 == 8 ? 40 : 39) || !in_room(page_box(p->selected)) || been[p->selected])
                 return false;
             been[p->selected] = true;
-            repaint(win, canvas);
+            look(win, canvas);
         }
     int free = -1;
     for (int i = 80; i >= 0; i--) {
@@ -1781,10 +1805,6 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
     }
     if (free < 0 || !square(win, canvas, way, free) || (p->grid[free] && !use(win, canvas, way, TOOL_ERASE)))
         return false;
-    uint64_t wanted = 0;
-    for (int c = DIFFICULTY; c <= SAY_NEW; c++)
-        if (c < LOCK_CELL ? c < DIGIT_1 || key_enabled(&view, c) : c >= SAY_CLOSE)
-            wanted |= 1ULL << c;
     for (int d = 1; d <= 9; d++)
         if (key_enabled(&view, DIGIT_1 + d - 1) &&
             (!use(win, canvas, way, DIGIT_1 + d - 1) || p->grid[free] != d))
@@ -1828,12 +1848,39 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
         !reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || !use(win, canvas, way, SAY_NEW) ||
         !arrives(GENERATED, level))
         return false;
+    // A puzzle of one's own: every digit and Cancel, and then the clues of the first puzzle and Start.
+    for (int start = 0; start < 2; start++) {
+        if (!pick(win, way, DIFFICULTY, PICK_OWN, 0, false))
+            return false;
+        look(win, canvas);
+        if (question_shown(&view) && !reply(win, way, IM_DIALOG_PRIMARY))
+            return false;
+        look(win, canvas);
+        if (!view.entering)
+            return false;
+        for (int i = 0; i < (start ? 81 : 9); i++) {
+            int d = start ? save.game.clues[i] : i + 1;
+            if (d && (!square(win, canvas, way, i) || !use(win, canvas, way, DIGIT_1 + d - 1) ||
+                      view.game->clues[i] != d))
+                return false;
+        }
+        if (!use(win, canvas, way, start ? OWN_START : OWN_CANCEL) || view.entering)
+            return false;
+    }
+    if (!arrives(OWN_PUZZLE, file.current.level) || memcmp(g->clues, save.game.clues, 81) ||
+        !use(win, canvas, way, SAY_CLOSE))
+        return false;
     file.current = save;
     memcpy(file.proofs, proofs, sizeof proofs);
     flow_identity(&flow);
     bool back = save_publish(&file) == SAVE_WRITTEN;
-    repaint(win, canvas);
-    return back && !failed && (reached & wanted) == wanted;
+    look(win, canvas);
+    // All that the page has shown on the way, and every command that the program has for it.
+    uint64_t wanted = offered | 1ULL << RESUME;
+    for (int c = DIFFICULTY; c < PICK_LEVEL; c++)
+        if (c != LOCK_CELL && c != CELL && c != COLOUR_CELL) // what is done to a square, and not controls
+            wanted |= 1ULL << c;
+    return back && !failed && !(wanted & ~reached);
 }
 static bool reaches(im_window *win, im_canvas *canvas) {
     settle(win);
