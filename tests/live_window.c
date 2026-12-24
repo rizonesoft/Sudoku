@@ -2053,13 +2053,87 @@ static bool every_size(im_window *win, im_canvas *canvas, int turn) {
    what was typed, played or being made is as before. */
 enum { HELD, FINGER, RUNNING, MENU, DAYS, DIALOG, MAKING, TYPING, MOMENTS };
 enum { BY_TEXT, BY_CONTRAST, BY_STILL, BY_SCALE, BY_ROOM };
+/* What the person has done and been told, copied before the change. The page that is drawn anew to compare
+   gets these from the window itself, so it cannot tell that the change has lost one. */
+typedef struct {
+    Game *at, game; /* with its whole history */
+    int lock, title, level, hint_cell;
+    bool notes, result, entering;
+    char said[sizeof view.said], strong[sizeof view.strong];
+    Hint hint;
+} Play;
 static struct {
-    Game *game;
-    Position board;
-    unsigned cursor, used;
+    Play play, now; /* before the moment, and in it */
+    Command focus;
+    FlowStep step;
+    int owner, row, year, month, answer, picked_level;
+    Date chosen, picked_day;
+    const char *question;
     im_rect at;
 } stood;
+static void keep_play(Play *p) {
+    memset(p, 0, sizeof *p);
+    p->at = view.game;
+    memcpy(&p->game, view.game, sizeof p->game);
+    p->game.elapsed = p->game.last = 0; // the clock goes on
+    p->lock = view.lock;
+    p->title = view.title;
+    p->level = view.level;
+    p->hint_cell = view.hint_cell;
+    p->notes = view.notes;
+    p->result = view.result;
+    p->entering = view.entering;
+    memcpy(p->said, view.said, sizeof p->said);
+    memcpy(p->strong, view.strong, sizeof p->strong);
+    memcpy(&p->hint, &view.hint, sizeof p->hint);
+}
+static const char *lost; /* what the change has taken, for the message of the test */
+static bool stays(bool ok, const char *what) {
+    if (!ok && !lost)
+        lost = what;
+    return ok;
+}
+static bool play_stands(const Play *before) {
+    static Play is;
+    keep_play(&is);
+    // A digit held for half a second locks, change or no change.
+    if (view.hold_locked && view.lock == view.lock_held && view.lock_before == before->lock)
+        is.lock = before->lock;
+    return stays(is.at == before->at && !memcmp(&is.game, &before->game, sizeof is.game), "the game") &&
+           stays(is.notes == before->notes, "notes") && stays(is.lock == before->lock, "the lock") &&
+           stays(!memcmp(is.said, before->said, sizeof is.said), "the message") &&
+           stays(!memcmp(&is.hint, &before->hint, sizeof is.hint) && is.hint_cell == before->hint_cell,
+                 "the hint") &&
+           stays(!memcmp(&is, before, sizeof is), "the rest of the play");
+}
+/* A number played, a hint that is told, notes on and a digit locked. Without `told` the page has its own
+ * height. */
+static bool in_play(im_window *win, bool told) {
+    Game *g = view.game;
+    int a = 0, n = 1;
+    while (g->clues[a])
+        a++;
+    for (int i = 0; i < HISTORY && game_check(g).wrong; i++)
+        if (!stays(chord(win, 'Z', IM_MOD_CTRL), "undo before it"))
+            return false;
+    if (!stays(choose(win, 3, a), "the square before it"))
+        return false;
+    if ((view.notes && !type(win, 'N')) || (!g->board.grid[a] && !type(win, '0' + g->answer[a])) ||
+        !type(win, 'N') || !view.notes)
+        return stays(false, "notes before it"); // a game that has begun is asked for
+    while (n < 9 && !key_enabled(&view, DIGIT_1 + n))
+        n++;
+    im_event lock = {.kind = IM_KEY_DOWN, .key = '1' + n, .mods = IM_MOD_SHIFT, .physical_shift = true};
+    if (view.lock != n + 1 && !native_event(win, &lock))
+        return stays(false, "the lock before it");
+    if (told ? !type(win, 'H') : message_shown(&view) && !act(win, 3, SAY_CLOSE))
+        return stays(false, "the message before it");
+    return stays(view.lock == n + 1 && g->cursor && message_shown(&view) == told &&
+                     (view.hint_cell >= 0) == told,
+                 "the play before it");
+}
 static im_event finger;
+static int pulled; /* how far the finger has come */
 static void drag(im_window *win, im_event_kind kind, int up) {
     finger.kind = kind;
     finger.pointer_kind = IM_POINTER_KIND_TOUCH;
@@ -2069,15 +2143,13 @@ static void drag(im_window *win, im_event_kind kind, int up) {
     finger.timestamp_ms = (uint32_t)now();
     native_event(win, &finger);
 }
-static bool set_up(im_window *win, im_canvas *canvas, int moment) {
-    Game *g = view.game;
-    int a = 0;
-    while (g->clues[a])
-        a++;
+static bool set_up(im_window *win, im_canvas *canvas, int moment, bool told) {
+    if (!in_play(win, told))
+        return false;
+    repaint(win, canvas);
+    keep_play(&stood.play);
     if (moment <= RUNNING)
         native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = moment == HELD ? 0x23 : 0x24});
-    else if (!choose(win, 3, a) || (!g->board.grid[a] && !type(win, '0' + g->answer[a])))
-        return false; // a game that has begun is asked for
     repaint(win, canvas);
     bool ok = true;
     if (moment == HELD) {
@@ -2088,6 +2160,7 @@ static bool set_up(im_window *win, im_canvas *canvas, int moment) {
         ok = native_event(win, &e) && view.pressed == DIGIT_1;
     } else if (moment <= RUNNING) {
         drag(win, IM_TOUCH_DOWN, 0);
+        pulled = 40;
         for (int i = 1; i <= 5; i++) {
             im_thread_sleep_ms(8);
             drag(win, IM_TOUCH_MOVE, 8 * i);
@@ -2126,10 +2199,18 @@ static bool set_up(im_window *win, im_canvas *canvas, int moment) {
             ok = ok && reply(win, 3, IM_DIALOG_PRIMARY) && flow.step == FLOW_MAKING;
     }
     repaint(win, canvas);
-    stood.game = view.game;
-    stood.board = view.game->board;
-    stood.cursor = view.game->cursor;
-    stood.used = view.game->used;
+    keep_play(&stood.now);
+    stood.focus = view.focus;
+    stood.step = flow.step;
+    stood.owner = view.menus.owner;
+    stood.row = view.menus.chosen;
+    stood.year = view.calendar.year;
+    stood.month = view.calendar.month;
+    stood.chosen = view.calendar.focus;
+    stood.question = view.question.ask.title;
+    stood.answer = view.question.dialog.focus;
+    stood.picked_level = view.picked_level;
+    stood.picked_day = view.picked_day;
     stood.at = page_box(81 + DIGIT_1);
     return ok && !failed;
 }
@@ -2190,50 +2271,64 @@ static bool as_new(im_window *win, const im_canvas *one) {
 }
 static bool stands(im_window *win, im_canvas *canvas, int moment, int kind) {
     im_canvas first = repaint(win, canvas);
-    if (!as_new(win, &first))
+    if (!stays(as_new(win, &first), "the frame of a new page"))
         return false;
-    const Game *g = view.game;
-    if (failed || g != stood.game || !same(&g->board, &stood.board) || g->cursor != stood.cursor ||
-        g->used != stood.used || g->board.selected != stood.board.selected)
+    bool closes = kind == BY_SCALE, menu = moment == MENU || moment == DAYS;
+    bool asked = moment == DIALOG || moment == MAKING;
+    const Calendar *days = &view.calendar;
+    if (failed || !play_stands(&stood.now) || !stays(flow.step == stood.step, "the step") ||
+        !stays(view.picked_level == stood.picked_level &&
+                   !memcmp(&view.picked_day, &stood.picked_day, sizeof stood.picked_day),
+               "what was picked") ||
+        !stays((menu && closes) || view.focus == stood.focus, "the focus") ||
+        !stays(!menu || closes || (view.menus.owner == stood.owner && view.menus.chosen == stood.row),
+               "the menu") ||
+        !stays(moment != DAYS || closes ||
+                   (days->year == stood.year && days->month == stood.month &&
+                    !memcmp(&days->focus, &stood.chosen, sizeof stood.chosen)),
+               "the calendar") ||
+        !stays(!asked || (view.question.ask.title == stood.question &&
+                          (int)view.question.dialog.focus == stood.answer),
+               "the question"))
         return false;
-    bool closes = kind == BY_SCALE;
     im_rect at = page_box(81 + DIGIT_1);
     switch (moment) {
     case HELD:
         if ((view.pressed == DIGIT_1) != (!closes && !memcmp(&at, &stood.at, sizeof at)))
-            return false;
+            return stays(false, "the moment");
         break;
     case FINGER:
         if (kind < BY_SCALE) { // the finger goes on
             im_fixed was = view.page.offset;
-            drag(win, IM_TOUCH_MOVE, 60);
+            drag(win, IM_TOUCH_MOVE, pulled += 10);
             if (view.page.offset <= was && view.page.offset != view.page.limit)
-                return false;
+                return stays(false, "the moment");
         } else if (kind == BY_SCALE && view.page.touched)
-            return false;
+            return stays(false, "the moment");
         break;
     case RUNNING:
         if (kind >= BY_STILL && view.page.run.active)
-            return false;
+            return stays(false, "the moment");
         break;
     case MENU:
     case DAYS:
         if ((moment == MENU ? menu_shown(&view) : view.calendar.open) == closes)
-            return false;
+            return stays(false, "the moment");
         break;
     case DIALOG:
         if (!question_shown(&view) || view.question.ask.moving)
-            return false;
+            return stays(false, "the moment");
         break;
     case MAKING:
         if (!question_shown(&view) || !view.question.ask.moving || flow.step != FLOW_MAKING)
-            return false;
+            return stays(false, "the moment");
         break;
     case TYPING:
-        if (!view.entering || g->clues[40] != 5 || view.focus != DIGIT_9 || !in_room(page_box(81 + DIGIT_9)))
-            return false;
+        if (!view.entering || view.game->clues[40] != 5 || view.focus != DIGIT_9 ||
+            !in_room(page_box(81 + DIGIT_9)))
+            return stays(false, "the moment");
     }
-    return (kind == BY_ROOM) == !page_scrolls(&view);
+    return stays((kind == BY_ROOM) == !page_scrolls(&view), "the height");
 }
 static bool put_away(im_window *win, im_canvas *canvas, int moment, bool last) {
     if (moment == HELD) {
@@ -2241,7 +2336,7 @@ static bool put_away(im_window *win, im_canvas *canvas, int moment, bool last) {
             win,
             &(im_event){.kind = IM_POINTER_CANCEL, .pointer_kind = IM_POINTER_KIND_PEN, .pointer_id = 7});
     } else if (moment == FINGER)
-        drag(win, IM_TOUCH_CANCEL, 60);
+        drag(win, IM_TOUCH_CANCEL, pulled);
     else if (moment == RUNNING)
         native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 0x24});
     else if (moment == MENU || moment == DAYS) {
@@ -2258,13 +2353,17 @@ static bool put_away(im_window *win, im_canvas *canvas, int moment, bool last) {
         return false;
     slow = false;
     repaint(win, canvas);
-    return !menu_shown(&view) && !view.calendar.open && !question_shown(&view) && !view.pressed && !failed;
+    if (!(moment == MAKING && last) && !play_stands(&stood.play))
+        return false; // what was put aside has come back whole
+    return stays(!menu_shown(&view) && !view.calendar.open && !question_shown(&view) && !view.pressed,
+                 "the page after it") &&
+           !failed;
 }
 /* Three of the changes are made here. The other two are made by the test between the phases. */
 static bool amid(im_window *win, im_canvas *canvas, int moment, int phase) {
     if (phase == 0) {
         for (int kind = BY_TEXT; kind <= BY_STILL; kind++) {
-            if (!set_up(win, canvas, moment))
+            if (!set_up(win, canvas, moment, true))
                 return false;
             for (int back = 0; back < 2; back++) {
                 text_size = kind == BY_TEXT && !back ? 200 : 0;
@@ -2279,10 +2378,10 @@ static bool amid(im_window *win, im_canvas *canvas, int moment, int phase) {
             if (!put_away(win, canvas, moment, false))
                 return false;
         }
-        return set_up(win, canvas, moment);
+        return set_up(win, canvas, moment, true);
     }
-    if (phase == 2)
-        return set_up(win, canvas, moment);
+    if (phase == 2) // in a window as high as the page without a message
+        return set_up(win, canvas, moment, false);
     return stands(win, canvas, moment, phase == 1 ? BY_SCALE : BY_ROOM) &&
            put_away(win, canvas, moment, phase == 3);
 }
@@ -2790,7 +2889,11 @@ static void observe(im_window *win, im_canvas *canvas) {
     if (step == 18) {
         static int turn;
         repaint(win, canvas);
-        im_print(amid(win, canvas, turn / 4, turn % 4) ? "change ok\n" : "change failed\n");
+        lost = NULL;
+        bool ok = amid(win, canvas, turn / 4, turn % 4);
+        im_print(ok ? "change ok" : lost ? "change took " : "change failed");
+        im_print(!ok && lost ? lost : "");
+        im_print("\n");
         turn++;
         sample = -1;
         win->active = active;
