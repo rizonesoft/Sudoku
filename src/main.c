@@ -152,6 +152,16 @@ static void paint(im_window *win, im_canvas *canvas) {
 static void follow(im_window *win);
 static im_caption_hit caption_hit(const im_window *win, int x, int y, unsigned dpi);
 static bool frame_theme(im_window *win);
+/* Windows paints no minimised window, and what could not be saved is tried again when it is painted. So while
+   it is minimised that is done here, and the timer comes back for the next try. */
+static void save_unseen(im_window *win) {
+    if (im_window_get_state(win) != IM_WINDOW_MINIMIZED)
+        return;
+    flow_news(&flow);
+    uint32_t again = flow_delay(&flow);
+    if (again && !im_window_request_frame(win, again))
+        display_failure(win);
+}
 static void tick(im_window *win) {
     if (!housed) {
         house(win);
@@ -161,6 +171,7 @@ static void tick(im_window *win) {
         }
     }
     follow(win);
+    save_unseen(win);
     if (!im_window_invalidate(win, 0, 0, win->last_width, win->last_height)) {
         display_failure(win);
     }
@@ -382,6 +393,7 @@ static bool event(im_window *win, const im_event *e) {
         layout(&view);
         accessible_update(&reader);
     }
+    save_unseen(win);
     return taken;
 }
 

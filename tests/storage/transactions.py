@@ -967,7 +967,10 @@ class Transactions(unittest.TestCase):
         self.assertNotEqual(*seen)
 
     def test_time_is_kept(self):
-        """Hidden, paused or asked to end, the time is in the file before the process is ended."""
+        """Hidden, paused or asked to end, the time is in the file before the process is ended.
+
+        Play never waits for the file (design/SPEC.md): one that somebody holds just then, a virus scanner too, gets
+        the time of the pause at the next try, five seconds later. Only the end of the session waits for it."""
         self.call("save", 1)
         original = self.path.read_bytes()
 
@@ -983,8 +986,14 @@ class Transactions(unittest.TestCase):
         def lock(ui, hwnd):
             self.assertTrue(ui.SendMessageTimeoutW(hwnd, 0x2B1, 7, 0, 2, 15000, None))
 
-        for hide in (minimise, end, pause, lock):
-            with self.subTest(hide=hide.__name__):
+        for hide, held in (
+            (minimise, False),
+            (end, False),
+            (pause, False),
+            (lock, False),
+            (minimise, True),
+        ):
+            with self.subTest(hide=hide.__name__, held=held):
                 self.path.write_bytes(original)
                 ui, windows, app = self.open_window(APP)
                 time.sleep(0.3)
@@ -993,8 +1002,16 @@ class Transactions(unittest.TestCase):
                 started = self.elapsed()
                 self.assertLess(started, 200)
                 time.sleep(1.2)
+                release = self.hold(self.path) if held else None
                 hide(ui, windows[0])
+                if held:
+                    release()
+                    self.assertEqual(self.elapsed(), started)
                 kept = self.elapsed()
+                tries = time.monotonic() + (0 if hide is end else 8)
+                while kept == started and time.monotonic() < tries:
+                    time.sleep(0.05)
+                    kept = self.elapsed()
                 self.assertGreater(kept, started + 1100)
                 self.assertLess(kept, started + 4000)
                 if hide is not end:
