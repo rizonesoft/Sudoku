@@ -1934,6 +1934,23 @@ class Transactions(unittest.TestCase):
         self.assertEqual(answer(), "ready")
         return do
 
+    def test_client_hears_this_program_alone(self):
+        """Windows tells a client of the focus in every program, and in windows of its own that it puts over one."""
+        self.call("save", 1)
+        clients = []
+        for name in ("one", "other"):
+            folder = self.root / name
+            folder.mkdir()
+            self.env = dict(self.env, LOCALAPPDATA=str(folder))
+            _, windows, _ = self.open_window(APP)
+            clients.append(self.reader(windows[0]))
+        one, other = clients
+        for do in clients:
+            do("heard")
+        self.assertEqual(other("expand Difficulty"), "done")
+        self.assertEqual(other("heard").split("|")[-1], "focus Easy")
+        self.assertEqual(one("heard"), "")
+
     def test_live_paints(self):
         from ctypes import wintypes as w
 
