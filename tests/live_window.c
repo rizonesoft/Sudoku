@@ -1968,101 +1968,162 @@ static bool bring(im_window *win, im_canvas *canvas, int i) {
     }
     return in_room(page_box(i)) && !failed;
 }
-/* Every square and control of a window of 320 x 480, by touch alone and then by the keyboard alone. */
+/* While one device has the window, an event of any other is a fault of the test. */
+static bool (*any_event)(im_window *, const im_event *);
+static int only;
+static bool mixed;
+static bool one_device(im_window *win, const im_event *e) {
+    bool key = e->kind == IM_KEY_DOWN || e->kind == IM_KEY_UP;
+    bool finger = (e->kind == IM_TOUCH_DOWN || e->kind == IM_TOUCH_MOVE || e->kind == IM_TOUCH_UP) &&
+                  e->pointer_kind == IM_POINTER_KIND_TOUCH;
+    mixed = mixed || !(only == 3 ? key : finger);
+    return any_event(win, e);
+}
+static uint64_t reached; /* the commands that this device has given */
+/* A finger scrolls to the control and taps it. The keyboard goes there with Tab, and then it is in view. */
+static bool use(im_window *win, im_canvas *canvas, int way, Command c) {
+    repaint(win, canvas);
+    if (way == 3) {
+        for (int i = 0; view.focus != c; i++) {
+            if (i == 40 || !type(win, 9))
+                return false;
+            repaint(win, canvas);
+        }
+    }
+    bool pinned = false;
+    for (int i = 0; i < view.count; i++)
+        pinned = pinned || (view.nodes[i].button == c && view.nodes[i].pinned);
+    if (!pinned && !(way == 3 ? in_room(page_box(81 + c)) : bring(win, canvas, 81 + c)))
+        return false;
+    if (!(way == 3 ? type(win, 13) : act(win, way, c)))
+        return false;
+    repaint(win, canvas);
+    reached |= 1ULL << c;
+    return !failed;
+}
+static bool square(im_window *win, im_canvas *canvas, int way, int i) {
+    bool there = (way == 3 || bring(win, canvas, i)) && choose(win, way, i);
+    repaint(win, canvas);
+    return there && in_room(page_box(i));
+}
+/* A tap beside the menu, or Escape. */
+static bool leave_menu(im_window *win, int way) {
+    if (way == 3)
+        return type(win, 27);
+    im_rect m = view.menus.box, r = {4 * IM_ONE, view.client_height - 12 * IM_ONE, 12 * IM_ONE, 0};
+    if (m.bottom > r.top && m.left < r.right)
+        r.top = title_height(&view) + 2 * IM_ONE;
+    r.bottom = r.top + 8 * IM_ONE;
+    return !(m.bottom > r.top && m.top < r.bottom && m.left < r.right) &&
+           press(win, IM_POINTER_KIND_TOUCH, r, view.scale);
+}
+/* Each command that the page can show, given by one device and nothing else, in a window of 320 x 480. */
+static bool every_control(im_window *win, im_canvas *canvas, int way) {
+    static const Command tools[] = {TOOL_UNDO, TOOL_REDO, TOOL_ERASE, TOOL_NOTES, TOOL_NOTES};
+    static Save save;
+    static Proof proofs[2];
+    Game *g = view.game;
+    Position *p = &g->board;
+    reached = 0;
+    bool been[81] = {0};
+    if (way == 3) // the arrows through every square: 81 different ones are all of them
+        for (int i = 0; i < 81; i++) {
+            if (!type(win, i % 9 == 8 ? 40 : 39) || !in_room(page_box(p->selected)) || been[p->selected])
+                return false;
+            been[p->selected] = true;
+            repaint(win, canvas);
+        }
+    int free = -1;
+    for (int i = 80; i >= 0; i--) {
+        if (way != 3 && !square(win, canvas, way, i))
+            return false;
+        free = g->clues[i] ? free : i;
+    }
+    if (free < 0 || !square(win, canvas, way, free) || (p->grid[free] && !use(win, canvas, way, TOOL_ERASE)))
+        return false;
+    uint64_t wanted = 0;
+    for (int c = DIFFICULTY; c <= SAY_NEW; c++)
+        if (c < LOCK_CELL ? c < DIGIT_1 || key_enabled(&view, c) : c >= SAY_CLOSE)
+            wanted |= 1ULL << c;
+    for (int d = 1; d <= 9; d++)
+        if (key_enabled(&view, DIGIT_1 + d - 1) &&
+            (!use(win, canvas, way, DIGIT_1 + d - 1) || p->grid[free] != d))
+            return false;
+    for (int i = 0; i < 5; i++)
+        if (!use(win, canvas, way, tools[i]) || view.feedback != tools[i])
+            return false;
+    if (p->grid[free] || view.notes)
+        return false;
+    // A message and each of its buttons: Close, and the next step of a hint.
+    if (!use(win, canvas, way, TOOL_CHECK) || !message_shown(&view) || !use(win, canvas, way, SAY_CLOSE) ||
+        message_shown(&view) || !use(win, canvas, way, TOOL_HINT) || view.hint.stage != HINT_WHERE ||
+        !use(win, canvas, way, SAY_NEXT) || view.hint.stage != HINT_WHY ||
+        !use(win, canvas, way, SAY_CLOSE) || message_shown(&view))
+        return false;
+    // New puzzle asks first, and Cancel keeps this one.
+    if (!use(win, canvas, way, NEW_GAME) || !question_shown(&view) || !reply(win, way, IM_DIALOG_CLOSE) ||
+        question_shown(&view))
+        return false;
+    static const Command rows[] = {DIFFICULTY, MORE};
+    for (int i = 0; i < 2; i++)
+        if (!use(win, canvas, way, rows[i]) || !menu_shown(&view) || !leave_menu(win, way) ||
+            menu_shown(&view))
+            return false;
+    if (!use(win, canvas, way, PAUSE) || !g->paused || !in_room(page_box(81 + RESUME)) ||
+        !use(win, canvas, way, RESUME) || g->paused)
+        return false;
+    // To the end, for the two buttons of the result. The puzzle comes back for what follows.
+    save = file.current;
+    memcpy(proofs, file.proofs, sizeof proofs);
+    for (int i = 0; i < 81; i++) {
+        int d = g->answer[i];
+        if (g->clues[i] || p->grid[i] == d)
+            continue;
+        if (!square(win, canvas, way, i) ||
+            !(way == 3 ? type(win, '0' + d) : use(win, canvas, way, DIGIT_1 + d - 1)) || p->grid[i] != d)
+            return false;
+    }
+    int level = file.current.origin == GENERATED ? file.current.level : EASY;
+    if (!view.result || !use(win, canvas, way, SAY_STATISTICS) || !question_shown(&view) ||
+        !reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || !use(win, canvas, way, SAY_NEW) ||
+        !arrives(GENERATED, level))
+        return false;
+    file.current = save;
+    memcpy(file.proofs, proofs, sizeof proofs);
+    flow_identity(&flow);
+    bool back = save_publish(&file) == SAVE_WRITTEN;
+    repaint(win, canvas);
+    return back && !failed && (reached & wanted) == wanted;
+}
 static bool reaches(im_window *win, im_canvas *canvas) {
-    Position *p = &view.game->board;
     settle(win);
     repaint(win, canvas);
     if (canvas->width != 320 || canvas->height != 480 || !page_scrolls(&view))
         return false;
-    int free = -1;
-    for (int i = 0; i < 81; i++) {
-        if (!bring(win, canvas, i) || !choose(win, 1, i))
-            return false;
-        if (free < 0 && !view.game->clues[i])
-            free = i;
+    any_event = native_event;
+    native_event = one_device;
+    mixed = false;
+    bool all = true;
+    for (int i = 0; i < 2 && all; i++) {
+        only = i ? 3 : IM_POINTER_KIND_TOUCH;
+        all = every_control(win, canvas, only);
     }
-    if (!bring(win, canvas, free) || !choose(win, 1, free))
-        return false;
-    if (p->grid[free] && (!bring(win, canvas, 81 + TOOL_ERASE) || !act(win, 1, TOOL_ERASE) || p->grid[free]))
-        return false;
-    for (int d = 1; d <= 9; d++)
-        if (key_enabled(&view, DIGIT_1 + d - 1) && (!bring(win, canvas, 81 + DIGIT_1 + d - 1) ||
-                                                    !act(win, 1, DIGIT_1 + d - 1) || p->grid[free] != d))
-            return false;
-    static const Command tools[] = {TOOL_UNDO, TOOL_REDO, TOOL_ERASE, TOOL_NOTES, TOOL_NOTES};
-    for (int i = 0; i < 5; i++)
-        if (!bring(win, canvas, 81 + tools[i]) || !act(win, 1, tools[i]) || view.feedback != tools[i])
-            return false;
-    static const Command says[] = {TOOL_CHECK, TOOL_HINT};
-    for (int i = 0; i < 2; i++) {
-        if (!bring(win, canvas, 81 + says[i]) || !act(win, 1, says[i]) || !message_shown(&view))
-            return false;
-        repaint(win, canvas);
-        if (!bring(win, canvas, 81 + SAY_CLOSE) || !act(win, 1, SAY_CLOSE) || message_shown(&view))
-            return false;
-        repaint(win, canvas);
-    }
-    static const Command rows[] = {DIFFICULTY, MORE};
-    for (int i = 0; i < 2; i++) {
-        if (!act(win, 1, rows[i]) || !menu_shown(&view) || !type(win, 27) || menu_shown(&view))
-            return false;
-        repaint(win, canvas);
-    }
-    if (!act(win, 1, PAUSE) || !view.game->paused)
-        return false;
-    repaint(win, canvas);
-    if (!in_room(page_box(81 + RESUME)) || !act(win, 1, RESUME) || view.game->paused)
-        return false;
-    repaint(win, canvas);
-    // The arrows through every square, and Tab through every control and back to the first.
-    bool been[81] = {0};
-    for (int i = 0; i < 81; i++) {
-        if (!type(win, i % 9 == 8 ? 40 : 39) || !in_room(page_box(p->selected)) || been[p->selected])
-            return false; // 81 different ones are all of them
-        been[p->selected] = true;
-        repaint(win, canvas);
-    }
-    if (!type(win, 'C') && !type(win, 'H'))
-        return false;
-    uint64_t seen = 0, wanted = 0;
-    for (int c = 1; c < 64; c++)
-        if (c <= DIGIT_9 && command_enabled(&view, c))
-            wanted |= 1ULL << c;
-    for (int i = 0; i < 40; i++) {
-        if (!type(win, 9))
-            return false;
-        repaint(win, canvas);
-        if (view.focus > MORE && !in_room(page_box(81 + view.focus)))
-            return false;
-        seen |= 1ULL << view.focus;
-    }
-    return (seen & wanted) == wanted && !failed;
+    native_event = any_event;
+    return all && !mixed;
 }
-/* The median of what a frame takes while a window of 1920 x 1080 is sized. */
-static int sizing(im_window *win, im_canvas *canvas) {
-    enum { FRAMES = 41 };
-    uint32_t *pixels = im_alloc(1920 * 1080 * 4);
-    uint64_t took[FRAMES];
-    if (!pixels)
-        return -1;
-    for (int i = 0; i < FRAMES; i++) {
-        im_canvas big = *canvas;
-        big.pixels = pixels;
-        big.width = 1920 - i % 2 * 40;
-        big.height = 1080 - i % 2 * 40;
-        uint64_t before = now(), n;
-        native_paint(win, &big);
-        n = now() - before;
-        int k = i;
-        for (; k && took[k - 1] > n; k--)
-            took[k] = took[k - 1];
-        took[k] = n;
-    }
-    bool large = view.grid.right - view.grid.left > 600 * IM_ONE;
-    im_free(pixels);
-    repaint(win, canvas);
-    return failed || !large ? -1 : (int)took[FRAMES / 2];
+/* The largest frame that Windows asked for since the test began to count, and how often it was drawn. */
+static struct {
+    bool on;
+    int width, height, times;
+} drawn;
+static void count_frame(const im_canvas *canvas) {
+    if (!drawn.on || canvas->width < drawn.width || canvas->height < drawn.height)
+        return;
+    if (canvas->width != drawn.width || canvas->height != drawn.height)
+        drawn.times = 0;
+    drawn.width = canvas->width;
+    drawn.height = canvas->height;
+    drawn.times++;
 }
 /* What the test does with the window comes between the turns. The digit played in the first stands in all. */
 static bool every_size(im_window *win, im_canvas *canvas, int turn) {
@@ -2224,7 +2285,7 @@ static bool stands(im_window *win, im_canvas *canvas, int moment, int kind) {
             drag(win, IM_TOUCH_MOVE, 60);
             if (view.page.offset <= was && view.page.offset != view.page.limit)
                 return false;
-        } else if (kind == BY_SCALE && !view.page.over)
+        } else if (kind == BY_SCALE && view.page.touched)
             return false;
         break;
     case RUNNING:
@@ -2601,6 +2662,7 @@ static void observe(im_window *win, im_canvas *canvas) {
     asked_height = win->height;
     if (sample < 0) {
         native_paint(win, canvas);
+        count_frame(canvas);
         if (alone && flow.step != FLOW_MAKING) {
             alone = false;
             im_print(flow.step == FLOW_UNMADE && question_shown(&view)                   ? "not made\n"
@@ -2773,9 +2835,18 @@ static void observe(im_window *win, im_canvas *canvas) {
     if (step == 17) {
         static int turn;
         im_text line = {0};
-        if (turn == 5) {
-            im_add(&line, "ms ");
-            im_add_number(&line, (unsigned)sizing(win, canvas), 1);
+        if (turn == 5) { // the test sizes the window now, and asks afterwards what was drawn
+            repaint(win, canvas);
+            drawn.on = true;
+            im_add(&line, "counting");
+        } else if (turn == 6) {
+            drawn.on = false;
+            im_add(&line, "drawn ");
+            im_add_number(&line, (unsigned)drawn.width, 1);
+            im_add(&line, " ");
+            im_add_number(&line, (unsigned)drawn.height, 1);
+            im_add(&line, " ");
+            im_add_number(&line, (unsigned)drawn.times, 1);
         } else
             im_add(&line, every_size(win, canvas,
                                      turn == 4   ? 3

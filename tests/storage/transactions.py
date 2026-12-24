@@ -12,6 +12,7 @@ import random
 import re
 import runpy
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -88,7 +89,9 @@ class Transactions(unittest.TestCase):
         p.stdout.close()
         p.stdin.close()
 
-    def line(self, p, limit=60):  # a busy machine is slow, and one that hangs is still found
+    def line(
+        self, p, limit=60
+    ):  # a busy machine is slow, and one that hangs is still found
         deadline = time.monotonic() + limit
         os.set_blocking(p.stdout.fileno(), False)
         try:
@@ -2170,7 +2173,8 @@ class Transactions(unittest.TestCase):
         self.assertEqual(size(), (320, 320))
         make(320, 480)
         self.assertEqual(size(), (320, 480))
-        self.assertEqual(paint(17), b"sizes ok\n")
+        # Every control by a finger alone and by the keyboard alone, up to a solved puzzle and a new one.
+        self.assertEqual(paint(17, 90), b"sizes ok\n")
         make(320, 500)
         self.assertEqual(paint(17), b"sizes ok\n")
         ui.ShowWindow(hwnd, 3)
@@ -2180,10 +2184,26 @@ class Transactions(unittest.TestCase):
         make(450, 656)
         self.assertEqual(paint(17), b"sizes ok\n")
         self.assertEqual(paint(17), b"sizes ok\n")
-        name, median = paint(17).split()
-        self.assertEqual(name, b"ms")
-        print(f"a frame of 1920 x 1080 takes {median.decode()} ms", file=sys.stderr)
-        self.assertLessEqual(int(median), 50)
+        # Sized by Windows between two sizes, as by a person who drags the edge. A step is over when its frame is
+        # drawn and given to Windows. A screen of GitHub is smaller, and there the window is as large as that.
+        ui.SetWindowPos(hwnd, None, x, y, 0, 0, 0x15)
+        large = min(1920, ui.GetSystemMetrics(78)), min(1080, ui.GetSystemMetrics(79))
+        self.assertEqual(paint(17), b"counting\n")
+        took, times = [], 21
+        for i in range(2 * times):
+            wide, high = (large[0] - 40, large[1] - 40) if i % 2 else large
+            start = time.perf_counter()
+            make(wide, high)
+            self.assertTrue(ui.UpdateWindow(hwnd))
+            if not i % 2:
+                took.append(1000 * (time.perf_counter() - start))
+                self.assertEqual(size(), large)
+        self.assertEqual(paint(17), b"drawn %d %d %d\n" % (*large, times))
+        median = statistics.median(took)
+        print(
+            f"a step to {large[0]} x {large[1]} takes {median:.1f} ms", file=sys.stderr
+        )
+        self.assertLessEqual(median, 50)
         # A change of Windows in the middle of something, at 320 x 480, where the page scrolls.
         make(320, 480)
         far = monitors.get(144)  # GitHub has one screen
