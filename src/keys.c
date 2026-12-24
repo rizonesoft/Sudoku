@@ -58,23 +58,41 @@ static im_rect centered(const im_font *font, const char *text, im_fixed size, im
         width += advance(font, *p, size, false);
     return (im_rect){x - width / 2, y, x + width / 2, y + h};
 }
+static const char *const names[] = {"Undo", "Redo", "Erase", "Notes", "Check", "Hint"};
+/* The six tools in one line, or in two of three where a word has no room in a sixth. */
+bool tools_fit(View *v, im_fixed width) {
+    im_fixed most = 0;
+    for (int i = 0; i < 6; i++) {
+        im_fixed w = text_width(v, names[i], REGULAR, 12);
+        most = w > most ? w : most;
+    }
+    return most + DIP(4) <= width / 6;
+}
+im_fixed tools_height(const View *v, int lines) {
+    return lines * (DIP(36) + grown(v, 16)) + (lines - 1) * DIP(4);
+}
+/* What a key is higher for the larger text under its digit. */
+im_fixed digit_extra(const View *v) { return v->hide_counts || v->entering ? 0 : grown(v, 11) - DIP(11); }
 void key_layout(View *v) {
-    static const char *names[] = {"Undo", "Redo", "Erase", "Notes", "Check", "Hint"};
     static const im_icon_id icons[] = {IM_ICON_UNDO, IM_ICON_REDO,      IM_ICON_DELETE,
                                        IM_ICON_EDIT, IM_ICON_CHECKMARK, IM_ICON_LIGHTBULB};
     v->key_count = 0;
     im_fixed width = v->tools.right - v->tools.left;
+    int row = tools_fit(v, width) ? 6 : 3;
+    im_fixed high = tools_height(v, 1);
     for (int i = 0; i < 6; i++) {
         Command c = TOOL_UNDO + i;
         im_rect r = v->tools;
-        r.left += width * i / 6;
-        r.right = v->tools.left + width * (i + 1) / 6;
+        r.left += width * (i % row) / row;
+        r.right = v->tools.left + width * (i % row + 1) / row;
+        r.top += i / row * (high + DIP(4));
+        r.bottom = r.top + high;
         im_fixed x = (r.left + r.right) / 2, y = r.top + DIP(13) / 2;
         bool on = c == TOOL_NOTES && v->notes;
         Role ink = !key_available(v, c) ? DISABLED : on ? CYAN : c == TOOL_HINT ? ORANGE : PRIMARY;
         Element *e = add(v, c, names[i], r, ink);
         e->size = 12;
-        e->caption = centered(&v->fonts.face[REGULAR], e->name, DIP(12), x, y + DIP(23), DIP(16));
+        e->caption = centered(&v->fonts.face[REGULAR], e->name, grown(v, 12), x, y + DIP(23), grown(v, 16));
         e->button = c;
         e->radius = 4;
         if (on)
@@ -82,7 +100,10 @@ void key_layout(View *v) {
         add(v, c, "symbol", (im_rect){x - DIP(10), y, x + DIP(10), y + DIP(20)}, ink)->icon = icons[i];
     }
     width = v->digits.right - v->digits.left;
-    im_fixed gap = width / 100, size = (int64_t)width * 58 / 1000;
+    im_fixed gap = width / 100, size = (int64_t)width * 58 / 1000, below = grown(v, 11);
+    // "9 left" where it has room in each key, or the number alone. The name of the key always says it whole.
+    im_rect most = centered(&v->fonts.face[REGULAR], "8 left", below, 0, 0, 0);
+    bool whole = most.right - most.left + DIP(4) <= (width + gap) / 9 - gap;
     for (int i = 0; i < 9; i++) {
         Command c = DIGIT_1 + i;
         im_rect r = v->digits;
@@ -95,7 +116,7 @@ void key_layout(View *v) {
         im_fixed x = (r.left + r.right) / 2, y = (r.top + r.bottom - size -
                                                   (v->entering      ? DIP(3)
                                                    : v->hide_counts ? 0
-                                                                    : DIP(14))) /
+                                                                    : below + DIP(3))) /
                                                  2;
         char *number = v->digits_text[i];
         number[0] = '1' + i;
@@ -106,19 +127,27 @@ void key_layout(View *v) {
             char *text = v->remaining[i];
             text[0] = '0' + remaining(v->game, i + 1);
             memcpy(text + 1, " left", 6);
-            add(v, c, text, centered(&v->fonts.face[REGULAR], text, DIP(11), x, y + size + DIP(3), DIP(11)),
+            static const char *const alone[] = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+            const char *seen = whole ? text : alone[text[0] - '0'];
+            add(v, c, seen, centered(&v->fonts.face[REGULAR], seen, below, x, y + size + DIP(3), below),
                 SECONDARY)
                 ->size = 11;
         }
     }
 }
-void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b) {
+bool notes_marked(const View *v, const Style *style, Command c, im_button_state state) {
+    return c == TOOL_NOTES && v->notes && style->palette.theme == IM_CONTRAST && state == IM_REST;
+}
+void key_background(View *v, im_surface *s, const Style *style, Element *e, im_rect b,
+                    im_button_state state) {
     Command c = e->button;
-    bool enabled = key_available(v, c);
-    bool hot = enabled && v->hover == c;
-    bool down = enabled && v->pressed == c && (v->key || hot);
-    im_button_state state = !enabled ? IM_DISABLED : down ? IM_PRESSED : hot ? IM_HOVER : IM_REST;
+    bool enabled = state != IM_DISABLED, down = state == IM_PRESSED, hot = enabled && v->hover == c;
     if (c < DIGIT_1) {
+        if (notes_marked(v, style, c, state)) {
+            im_fixed r = e->radius * v->scale;
+            im_fill_argb(s, b, (im_radii){r, r, r, r}, style->colour[PICK]);
+            return;
+        }
         if (c == TOOL_NOTES && v->notes && enabled && !down)
             state = IM_HOVER;
         im_draw_button(s, b, IM_BUTTON_SUBTLE, state);
@@ -130,6 +159,8 @@ void key_background(View *v, im_surface *s, const Style *style, Element *e, im_r
         b.right -= dx;
         b.top += dy;
         b.bottom -= dy;
+        if (style->palette.theme == IM_CONTRAST) // there it has a line around it
+            b = (im_rect){rounded(b.left), rounded(b.top), rounded(b.right), rounded(b.bottom)};
     }
     im_fixed radius = e->radius * v->scale;
     im_radii radii = {radius, radius, radius, radius};

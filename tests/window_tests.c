@@ -34,6 +34,16 @@ static int hover_tests(im_surface *dest, Style *style) {
         v.now_ms++;
         if (!render(&v, dest, style, true, false) || !v.tip.is_open || next_frame(&v) != 16)
             return 44;
+        // Without Windows' animations it stands in the next frame as it does at the end.
+        static uint32_t stands[450 * 900];
+        size_t bytes = (size_t)dest->stride * dest->height * 4;
+        im_tooltip_set_reduced_motion(&v.tip, true);
+        if (bytes > sizeof stands || !render(&v, dest, style, true, false) || next_frame(&v))
+            return 51;
+        memcpy(stands, dest->pixels, bytes);
+        im_tooltip_set_reduced_motion(&v.tip, false);
+        if (!render(&v, dest, style, true, false) || !memcmp(stands, dest->pixels, bytes))
+            return 52;
         im_rect b = v.tip.placed_rect;
         int x = (b.left + b.right) / (2 * IM_ONE), y = (b.top + b.bottom) / (2 * IM_ONE);
         if (x < 0 || x >= dest->width || y < 70 || y >= dest->height)
@@ -41,7 +51,7 @@ static int hover_tests(im_surface *dest, Style *style) {
         uint32_t before = dest->pixels[y * dest->stride + x];
         v.now_ms += 300;
         if (!render(&v, dest, style, true, false) || next_frame(&v) ||
-            dest->pixels[y * dest->stride + x] == before)
+            dest->pixels[y * dest->stride + x] == before || memcmp(stands, dest->pixels, bytes))
             return 46;
         handle(&v, &(im_event){.kind = IM_POINTER_MOVE, .x = x, .y = y});
         if (!v.tip.is_open)
@@ -128,7 +138,7 @@ static bool caption(im_surface *s, const Style *style, int dpi) {
            full[1] > 40 && (contrast || ink[1][1] < ink[0][1] * 3 / 4);
 #undef AT
 }
-/* Windows' larger text fits in the bar, a narrow window keeps a valid one, and measured buttons move its end.
+/* The bar grows with Windows' text, a narrow window keeps a valid one, and measured buttons move its end.
  */
 static bool caption_limits(im_surface *s, const Style *style) {
     im_caption_metrics left = {.left_inset = 207, .dpi = 144};
@@ -136,9 +146,10 @@ static bool caption_limits(im_surface *s, const Style *style) {
     for (unsigned percent = 100; percent <= 225; percent += 25) {
         v.text_scale = percent;
         im_rect *name = &v.caption.layout.parts[IM_TITLE_TEXT];
-        if (!render(&v, s, style, true, false) || v.caption.layout.height != 32 * IM_ONE || name->top < 0 ||
-            name->bottom - name->top != 16 * IM_ONE * (percent < 200 ? percent : 200) / 100)
-            return false;
+        im_fixed line = 16 * IM_ONE * (int)percent / 100, high = line > 32 * IM_ONE ? line : 32 * IM_ONE;
+        if (!render(&v, s, style, true, false) || v.caption.layout.height != high || name->top < 0 ||
+            name->bottom - name->top != line || title_height(&v) != high || v.nodes[0].box.top < high)
+            return false; // the page begins under it
     }
     v.text_scale = 100;
     title_reserve(&v, &left);

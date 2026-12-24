@@ -56,12 +56,9 @@ KEPT = {
 # Lines that say nothing of what Sudoku does; the words above bind them all the same.
 ABOUT = {"## How do you build it?", "## License"}
 NO_CLAIM = {
-    "d4a042a08d65 [How to play](docs/playing.md) · [Impossible SDK",  # the family
+    "d4a042a08d65 [How to play](docs/playing.md) · [Impossible SDK",
     '97d977f7e4fc "Works" means that it is on `main` and its secti',
-    "764fcf4d818a | Missing | Section |",
-    "843b59be4fc8 These are sections of the [roadmap](../todo/impl",
 }
-OPEN = {23: "Screen readers", 24: "Small windows", 25: "Contrast themes"}
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Alt": 18, "Escape": 27, "Space": 32, "Page Up": 33,
     "Page Down": 34, "End": 35, "Home": 36, "Left": 37, "Up": 38, "Right": 39, "Down": 40,
@@ -586,15 +583,6 @@ class Readme(unittest.TestCase):
         names = re.search(r"names\[\] = \{(.*?)\};", source, re.DOTALL)[1]
         part = guide("docs/playing.md").split("## What can you set?")[1]
         self.assertEqual([r[0] for r in rows(part)], re.findall(r'"(.*?)"', names))
-
-    def test_open_sections(self):
-        listed = dict(
-            rows(guide("docs/accessibility.md").split("## What does not work yet?")[1])
-        )
-        found = {int(section[1:]): what for what, section in listed.items()}
-        self.assertEqual(set(found), set(OPEN) - readme.built())
-        for n, what in found.items():
-            self.assertTrue(what.startswith(OPEN[n]))
 
     @needs_windows
     def test_keys(self):

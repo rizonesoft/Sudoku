@@ -407,8 +407,8 @@ static void dialog_parts(Accessible *a, Page *g, uint32_t reach) {
     Element parts[QUESTION_NODES];
     int n = question_elements(v, parts), whole = g->count, line = 0, setting = 0;
     const im_dialog_layout *l = &q->dialog.layout;
-    im_rect room = {l->bounds.left, DIP(TITLE_HEIGHT) + l->content.top, l->bounds.right,
-                    DIP(TITLE_HEIGHT) + l->commands.top};
+    im_rect room = {l->bounds.left, title_height(v) + l->content.top, l->bounds.right,
+                    title_height(v) + l->commands.top};
     bool all = !q->ask.reading && !q->ask.settings;
     Part *d = part(g, 0, KEY(IS_DIALOG, q->opening, 0), IM_ROLE_WINDOW, q->ask.title, parts[1].box,
                    HERE | IM_PEER_STATE_MODAL, IM_PAT_WINDOW);
@@ -466,12 +466,13 @@ static void dialog_parts(Accessible *a, Page *g, uint32_t reach) {
     }
 }
 
-/* The level, the time and the buttons above the page, and the place and the count under it. */
-static bool pinned(const Part *p) {
+/* The level, the time and the buttons above the page, and the place and the count under it while they stay.
+ */
+static bool pinned(const View *v, const Part *p) {
     unsigned kind = p->key >> 56, which = p->key & ((1 << 24) - 1);
-    return kind == IS_COMMAND
-               ? which <= MORE
-               : kind == IS_TEXT && (which == CLOCK || which == PLACE_TEXT || which == LEFT_TEXT);
+    if (kind == IS_COMMAND || which == CLOCK)
+        return kind == IS_COMMAND ? which <= MORE : kind == IS_TEXT;
+    return kind == IS_TEXT && (which == PLACE_TEXT || which == LEFT_TEXT) && v->page.foot_stays;
 }
 const Page *accessible_page(Accessible *a) {
     View *v = a->view;
@@ -485,13 +486,14 @@ const Page *accessible_page(Accessible *a) {
          (im_rect){0, 0, v->client_width, v->client_height}, HERE, 0);
     int page = g->count;
     page_parts(a, g, dialog ? IM_PEER_STATE_KEYBOARD_FOCUSABLE : over ? ~IM_PEER_STATE_ENABLED : ~0u);
-    // What the page has scrolled out of the window can be brought back. The row and the foot stay.
+    // What the page has scrolled out of the window can be brought back. The row and the foot stay while they
+    // can.
     for (int i = page; page_scrolls(v) && i < g->count; i++) {
         Part *p = &g->parts[i];
-        if (pinned(p))
+        if (pinned(v, p))
             continue;
         p->patterns |= IM_PAT_SCROLL_ITEM;
-        if (cut(p->box, page_room(v)))
+        if (cut(p->box, v->page.room))
             p->states |= IM_PEER_STATE_OFFSCREEN;
     }
     if (dialog)
@@ -896,8 +898,8 @@ static im_peer_result scroll_to(im_peer_tree *tree, im_peer_id id, void *context
         return IM_PEER_OK;
     }
     im_content_dialog *d = &a->view->question.dialog;
-    im_fixed top = DIP(TITLE_HEIGHT) + d->layout.content.top,
-             bottom = DIP(TITLE_HEIGHT) + d->layout.commands.top;
+    im_fixed top = title_height(a->view) + d->layout.content.top,
+             bottom = title_height(a->view) + d->layout.commands.top;
     im_fixed to = d->offset;
     if (p->box.bottom > bottom)
         to += p->box.bottom - bottom + DIP(8);

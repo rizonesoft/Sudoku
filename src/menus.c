@@ -506,6 +506,7 @@ bool menu_draw(View *v, im_surface *s, const Style *style) {
     if (!im_layer_push_clip_rect(s->layers, device_box(view, s->scale)))
         return false;
     bool ok = true;
+    im_button_state states[MENU_ROWS];
     for (size_t i = 0; i < m->menu.count && ok; i++) {
         im_rect r = device_box(moved(m->rows[i].bounds, m->box.left, m->box.top - m->menu.offset), s->scale);
         if (m->items[i].kind == IM_MENU_SEPARATOR) {
@@ -515,11 +516,12 @@ bool menu_draw(View *v, im_surface *s, const Style *style) {
             continue;
         }
         bool held = m->menu.pressed == i && (m->menu.pressed_key || m->menu.hover == i);
-        im_draw_button(s, r, IM_BUTTON_SUBTLE,
-                       m->items[i].disabled ? IM_DISABLED
-                       : held               ? IM_PRESSED
-                       : m->menu.hover == i ? IM_HOVER
-                                            : IM_REST);
+        im_button_state state = m->items[i].disabled ? IM_DISABLED
+                                : held               ? IM_PRESSED
+                                : m->menu.hover == i ? IM_HOVER
+                                                     : IM_REST;
+        im_draw_button(s, r, IM_BUTTON_SUBTLE, state);
+        states[i] = state;
         if (m->menu.keyboard && m->menu.focus == i && v->active) {
             im_rect f = moved(m->rows[i].bounds, m->box.left, m->box.top - m->menu.offset);
             im_node focus = {.kind = IM_ELEM_BUTTON,
@@ -532,18 +534,22 @@ bool menu_draw(View *v, im_surface *s, const Style *style) {
     }
     Element parts[MENU_NODES + 1];
     int n = menu_elements(v, parts);
-    for (int i = 1; i < n && ok; i++) {
+    for (int i = 1, row = -1; i < n && ok; i++) {
         const Element *e = &parts[i];
+        if (e->button) // the first of each row
+            do
+                row++;
+            while (m->items[row].kind == IM_MENU_SEPARATOR);
+        uint32_t ink = button_ink(style, states[row], style->colour[e->ink]);
         im_surface pixel = *s;
         pixel.scale = IM_ONE; // the approved symbols use the 20 grid in a pixel-aligned box
         if (e->icon)
             ok = im_icon_draw_grid(&pixel, v->allocator, e->icon, IM_ICON_REGULAR, IM_ICON_GRID_20,
-                                   device_box(e->box, s->scale), style->colour[e->ink], style->colour[CYAN],
-                                   false);
+                                   symbol_box(e->box, s->scale), ink, style->colour[CYAN], false);
         else if (e->size == body.size && e->box.bottom - e->box.top > grown(v, body.line_height))
-            ok = text_lines(v, s, e->name, &body, device_box(e->box, s->scale), style->colour[e->ink]) >= 0;
+            ok = text_lines(v, s, e->name, &body, text_box(e->box, s->scale), ink) >= 0;
         else if (e->size)
-            ok = element_text(v, s, e, grown(v, e->size), style->colour[e->ink]);
+            ok = element_text(v, s, e, grown(v, e->size), ink);
     }
     if (ok && m->menu.offset > 0)
         ok = arrow(v, s, style, false);

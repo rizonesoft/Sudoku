@@ -44,7 +44,7 @@ im_rect grid_focus(const View *v, int index) {
 }
 int grid_hit(const View *v, int x, int y) {
     int col = -1, row = -1;
-    if (page_scrolls(v) && (dip(v, y) < page_room(v).top || dip(v, y) >= page_room(v).bottom))
+    if (page_scrolls(v) && (dip(v, y) < v->page.room.top || dip(v, y) >= v->page.room.bottom))
         return -1;
     for (int i = 0; i < 9; i++) {
         im_rect r = grid_focus(v, i * 10);
@@ -175,12 +175,14 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
         left = c.notes & (1 << 9);
     if (c.digit) {
         im_fixed size = scale((int64_t)width * 62 / 1000, v->scale);
-        if (!digit(&s, alloc, &v->fonts.face[SEMIBOLD], c.digit, size,
+        // Without a colour of its own, a number that the person wrote is told from a given one by its weight.
+        Face face = !g->contrast ? SEMIBOLD : c.fixed ? BOLD : REGULAR;
+        if (!digit(&s, alloc, &v->fonts.face[face], c.digit, size,
                    scale((b.left + b.right) / 2, v->scale) - DIP(r.left),
                    scale((b.top + b.bottom) / 2, v->scale) - DIP(r.top), ink))
             return false;
         if (c.clash) {
-            int w = pixel(advance(&v->fonts.face[SEMIBOLD], '0' + c.digit, size, true), IM_ONE);
+            int w = pixel(advance(&v->fonts.face[face], '0' + c.digit, size, true), IM_ONE);
             fill(&s, (s.width - w) / 2, s.height / 2 + pixel(DIP(3) + width * 9 / 418, v->scale), w, 2 * unit,
                  ink);
         }
@@ -228,8 +230,8 @@ bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc
         return false;
     int from = 0, to = dest->height; // the lines between the row and the foot
     if (page_scrolls(v)) {
-        from = pixel(page_room(v).top, v->scale);
-        to = pixel(page_room(v).bottom, v->scale);
+        from = pixel(v->page.room.top, v->scale);
+        to = pixel(v->page.room.bottom, v->scale);
     }
     bool contrast = style->palette.theme == IM_CONTRAST;
     if (g->scale != v->scale || g->image.width != w || g->image.height != h) {

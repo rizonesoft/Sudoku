@@ -4,13 +4,10 @@
 #include <input.h>
 
 #define DIP(n) ((n) * IM_ONE)
-enum { NOTCH = 48, BAR = 12, ROW = 72, FOOT = 40, APART = 8 };
+enum { NOTCH = 48, BAR = 12, APART = 8 };
 
 /* A place in the window, from device pixels. */
 im_fixed dip(const View *v, int pixels) { return (im_fixed)((int64_t)pixels * IM_ONE * IM_ONE / v->scale); }
-im_rect page_room(const View *v) {
-    return (im_rect){0, DIP(ROW), v->client_width, v->client_height - DIP(FOOT)};
-}
 bool page_scrolls(const View *v) { return v->page.limit > 0; }
 /* Whether something covers the page or hides it. Then it stays where it is. */
 static bool held(const View *v) {
@@ -40,7 +37,7 @@ void page_limit(View *v, im_fixed limit) {
 }
 /* Just as far as it takes. What is higher than the room shows its beginning. */
 bool page_show(View *v, im_rect box) {
-    im_rect room = page_room(v);
+    im_rect room = v->page.room;
     im_fixed before = v->page.offset;
     int64_t to = before;
     if (box.bottom + DIP(APART) > room.bottom)
@@ -53,6 +50,22 @@ bool page_show(View *v, im_rect box) {
 }
 static unsigned said_now(const View *v) { return message_shown(v) ? v->times_said + 1 : 0; }
 static Command focus_now(const View *v) { return v->keyboard ? v->focus : NONE; }
+/* Where the focus is, or the chosen square without one; nothing for what always stands in the window. */
+static im_rect watched(View *v) {
+    Command focus = focus_now(v);
+    im_rect box = {0};
+    for (int i = 0; focus && i < v->count + v->key_count; i++) {
+        const Element *e = element(v, i);
+        if (e->button == focus && !e->pinned)
+            box = e->box;
+    }
+    return focus ? box : grid_cell(v->grid, v->game->board.selected);
+}
+void page_seen(View *v) {
+    im_rect box = watched(v), room = v->page.room;
+    v->page.seen = !box.bottom || (box.top >= room.top && box.bottom <= room.bottom);
+    v->page.was = room;
+}
 static void seen(View *v) {
     Scroll *p = &v->page;
     p->known = true;
@@ -67,8 +80,9 @@ static void turn_to(View *v, int64_t to) {
     move_to(v, to);
     seen(v);
 }
-/* What has changed since the last time and wants to be seen: a message, the focus, the square. A pause has
-   one button, and that is always seen. Between two clicks on a digit its key stays where it is. */
+/* What has changed since the last time and wants to be seen: a message, the focus, the square. In another
+   room what was seen of the last two stays so. A pause has one button, and that is always seen. Between two
+   clicks on a digit its key stays where it is. */
 bool page_follow(View *v) {
     Scroll *p = &v->page;
     Command focus = focus_now(v);
@@ -85,27 +99,25 @@ bool page_follow(View *v) {
                 box = v->nodes[i].box;
     } else if (said && said != p->said)
         box = v->notice;
-    else if (focus && (focus != p->focus || gone)) {
-        for (int i = 0; i < v->count + v->key_count; i++) {
-            const Element *e = element(v, i);
-            if (e->button == focus && !e->pinned)
-                box = e->box;
-        }
-    } else if (square != p->square || gone || p->played)
+    else if (focus && (focus != p->focus || gone))
+        box = watched(v);
+    else if (square != p->square || gone || p->played)
         box = grid_cell(v->grid, square);
+    else if (p->seen && (p->was.top != p->room.top || p->was.bottom != p->room.bottom))
+        box = watched(v);
     seen(v);
     return now && box.bottom && page_show(v, box);
 }
 
 im_rect page_bar(const View *v) {
-    im_rect room = page_room(v);
+    im_rect room = v->page.room;
     int64_t high = room.bottom - room.top, thumb = high * high / (high + v->page.limit);
     thumb = thumb < DIP(24) ? DIP(24) : thumb;
     im_fixed at = room.top + (im_fixed)((high - thumb) * v->page.offset / v->page.limit);
     return (im_rect){room.right - DIP(6), at, room.right - DIP(3), at + (im_fixed)thumb};
 }
 static void move_bar(View *v, im_fixed y) {
-    im_rect room = page_room(v), bar = page_bar(v);
+    im_rect room = v->page.room, bar = page_bar(v);
     int64_t way = room.bottom - room.top - (bar.bottom - bar.top);
     if (way > 0)
         turn_to(v, (int64_t)(y - v->page.grip - room.top) * v->page.limit / way);
@@ -168,7 +180,7 @@ bool page_event(View *v, const im_event *e) {
     }
     if (!page_scrolls(v) || held(v))
         return mine && move;
-    im_rect room = page_room(v);
+    im_rect room = v->page.room;
     im_fixed x = dip(v, e->x), y = dip(v, e->y);
     bool inside = y >= room.top && y < room.bottom;
     if (e->kind == IM_POINTER_WHEEL) {

@@ -1,6 +1,10 @@
 # Accessibility
 <!-- D01 T01 §14, §15, §23 -->
 
+<!-- review -->
+In review: Every scale, contrast and size. The program on `main` does it, and its last checks still run.
+<!-- /review -->
+
 You can play with the keyboard alone, by mouse, by touch or by pen. Screen readers such as Narrator read the whole page and can play it.
 
 ## What works?
@@ -32,15 +36,9 @@ Nothing is told by colour alone. A digit of yours that stands twice is underline
 
 Sudoku follows the light or dark theme of Windows. App theme in Settings keeps it light or dark instead.
 
-### Larger words in menus and questions
-<!-- D01 T01 §17 -->
+### Larger text and contrast themes
+<!-- D01 T01 §17, §25 -->
 
-The words of the two menus, the calendar and a question grow with the text size of Windows, up to 225 percent, and scroll where they need more room.
+All words follow the text size of Windows, up to 225 percent, and scroll where they need more room. The digits of the grid follow the size of the window instead. In a contrast theme Sudoku uses the eight colours of that theme and no other.
 
-## What does not work yet?
-
-| Missing | Section |
-| ------- | ------- |
-| Contrast themes and larger text on the whole page | §25 |
-
-These are sections of the [roadmap](../todo/implementation-plan.md). A line leaves this table when its section is verified.
+Sudoku moves nothing when you switch animations off in Windows.

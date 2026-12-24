@@ -91,7 +91,7 @@
     "9b93436e5baa Make the window as small as 320 by 320 or as lar": [24],
     "8eda41ef70b1 Nothing is told by colour alone. A digit of your": [13],
     "9a7a367b6b9b Sudoku follows the light or dark theme of Window": [11, 21],
-    "2568507c3e26 The words of the two menus, the calendar and a q": [17],
-    "2da641e8cc42 | Contrast themes and larger text on the whole p": [-25]
+    "133d79409455 All words follow the text size of Windows, up to": [17, 25],
+    "078f2cec328a Sudoku moves nothing when you switch animations ": [17, 25]
   }
 }
