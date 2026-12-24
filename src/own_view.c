@@ -1,4 +1,5 @@
 #include "own_view.h"
+#include <impossible/text.h>
 
 void own_open(Own *o, View *v, uint64_t now) {
     Game *g = &o->draft; // the clock of the saved game stands: it runs only once the question was asked
@@ -88,7 +89,8 @@ void own_command(Own *o, View *v, Command c) {
     if (c != TOOL_ERASE && (c < DIGIT_1 || c > DIGIT_9))
         return;
     g->clues[i] = g->board.grid[i] = c == TOOL_ERASE ? 0 : c - DIGIT_1 + 1;
-    message_say(v, own_message(OWN_PARSED));
+    if (!im_equal(v->said, own_message(OWN_PARSED))) // words that still stand there are not said again
+        message_say(v, own_message(OWN_PARSED));
 }
 
 bool own_typed(const Own *o) {
