@@ -8,6 +8,7 @@
 #include <controls/tooltip.h>
 #include <icon.h>
 #include <gesture.h>
+#include <dirty.h>
 #include <impossible/window.h>
 
 typedef enum {
@@ -135,6 +136,7 @@ typedef struct View {
     im_tooltip tip;
     Command tip_owner;
     im_palette palette;
+    uint64_t ground;                      /* another number for each set of colours */
     im_fixed client_width, client_height; /* of the window as last drawn, in 16.16 DIPs */
     bool own_size;                        /* the window has the page's own size and follows it */
     Scroll page;
@@ -179,7 +181,32 @@ im_rect page_bar(const View *v);
 void cancel_press(View *v);
 void track_square(View *v, const im_event *e, im_pointer_kind device);
 void hover_end(View *v);
+/* What the time and the window's new size do to the page. It is laid out after that. */
+bool view_step(View *v, int width, int height, im_fixed scale, bool active);
+/* The colours that the next pictures have. */
+void view_style(View *v, const Style *style, bool active, bool mica);
+/* Draw the whole window, or pieces of it. When it fails `dest` keeps its pixels. */
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica);
+bool render_pieces(View *v, im_surface *dest, const Style *style, bool active, bool mica,
+                   const im_dirty_list *pieces);
+/* How each part of the window looks and where it is, as it was last drawn or as it is now. */
+typedef struct {
+    im_irect box; /* with its ring, its shadow and its line, in device pixels */
+    uint64_t look;
+} Patch;
+enum { PATCHES = 81 + 61 + 8 };
+typedef struct Picture {
+    uint64_t whole; /* what every pixel may depend on, and 0 before the first */
+    int width, height, count;
+    Patch parts[PATCHES];
+} Picture;
+uint64_t look_more(uint64_t look, const void *bytes, size_t n);
+void picture_take(View *v, Picture *out, int width, int height);
+/* Add where the two differ: the box that was and the box that is, or all of it. */
+void picture_changes(const Picture *was, const Picture *is, im_dirty_list *out);
+/* Element `index` of the page as it is drawn: the command that it belongs to, and with that its look. */
+uint64_t element_look(View *v, int index, Command *last);
+im_rect element_reach(const View *v, const Element *e); /* all that it draws, in device pixels */
 void key_layout(View *v);
 bool tools_fit(View *v, im_fixed width);
 im_fixed tools_height(const View *v, int lines);
@@ -256,6 +283,8 @@ void menu_focus(View *v, size_t row);
 bool menu_event(View *v, const im_event *e, Command *out);
 uint32_t menu_frame(const View *v);
 int menu_elements(const View *v, Element *out);
+/* Put what is open where it belongs in the window as it is now. */
+bool menu_step(View *v);
 bool menu_draw(View *v, im_surface *s, const Style *style);
 void flyout_draw(im_surface *s, const Style *style, im_rect box);
 /* Every event of the window. False leaves it to Windows. The command is for the program. */
@@ -263,6 +292,7 @@ bool window_event(View *v, const im_event *e, Command *out);
 bool calendar_open(View *v);
 void calendar_close(View *v);
 void calendar_refresh(View *v);
+void calendar_place(View *v);
 bool calendar_focus(View *v, uint32_t ordinal_day);
 Command calendar_pointer(View *v, const im_event *e, const im_input_event *in);
 Command calendar_keys(View *v, const im_input_event *in);

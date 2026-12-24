@@ -213,22 +213,43 @@ static bool draw_cell(View *v, int i, Square c, im_allocator alloc) {
     return true;
 }
 
+uint64_t grid_look(const View *v, int i) {
+    Square c = describe(v, i);
+    return (uint64_t)c.fill | (uint64_t)c.ink << 8 | (uint64_t)c.notes << 16 | (uint64_t)c.bold << 32 |
+           (uint64_t)c.digit << 48 | (uint64_t)c.tint << 52 | (uint64_t)c.fixed << 56 |
+           (uint64_t)c.clash << 57 | (uint64_t)c.hint << 58 | (uint64_t)c.hover << 59;
+}
+/* The keyboard's ring lies over the squares beside its own. Empty while there is none. */
+im_rect grid_ring(const View *v) {
+    if (v->game->paused || !v->grid_keyboard || !v->keyboard || !v->active || v->focus_lost)
+        return (im_rect){0};
+    im_rect r = grid_focus(v, v->game->board.selected);
+    int pad = pixel(DIP(3), v->scale);
+    return (im_rect){r.left - pad, r.top - pad, r.right + pad, r.bottom + pad};
+}
+
 static bool same_square(Square a, Square b) {
     return a.fill == b.fill && a.ink == b.ink && a.digit == b.digit && a.notes == b.notes &&
            a.bold == b.bold && a.tint == b.tint && a.clash == b.clash && a.hint == b.hint &&
            a.hover == b.hover && a.fixed == b.fixed;
 }
 
-bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc) {
+static void piece_fill(const Piece *p, int x, int y, int n, uint32_t colour) {
+    uint32_t *line = piece_line(p, x, y, &n);
+    for (int i = 0; i < n; i++)
+        line[i] = colour;
+}
+
+bool grid_draw(View *v, const Piece *piece, const Style *style, im_allocator alloc) {
     Grid *g = &v->board;
-    if (!dest->pixels || dest->width <= 0 || dest->height <= 0 || dest->stride < dest->width ||
-        v->scale < IM_ONE || v->scale > 5 * IM_ONE)
+    if (!piece->pixels || piece->width <= 0 || piece->height <= 0 ||
+        piece->stride < piece->box.right - piece->box.left || v->scale < IM_ONE || v->scale > 5 * IM_ONE)
         return false;
     im_rect first = grid_focus(v, 0), last = grid_focus(v, 80);
     int left = first.left, top = first.top, w = last.right - left, h = last.bottom - top;
     if (w < 200 || h < 200 || w > 4096 || h > 4096 || left < 0)
         return false;
-    int from = 0, to = dest->height; // the lines between the row and the foot
+    int from = 0, to = piece->height; // the lines between the row and the foot
     if (page_scrolls(v)) {
         from = pixel(v->page.room.top, v->scale);
         to = pixel(v->page.room.bottom, v->scale);
@@ -293,35 +314,35 @@ bool grid_draw(View *v, im_surface *dest, const Style *style, im_allocator alloc
         while (outer < radius &&
                (radius - outer) * (radius - outer) + dy * dy > (radius + edge_width) * (radius + edge_width))
             outer++;
-        uint32_t *line = dest->pixels + (size_t)(top + j) * dest->stride;
         bool border = j < 0 || j >= h;
         for (int x = outer; x < w - outer; x++) {
             if (!border && x == inset) {
                 x = w - inset - 1;
                 continue;
             }
-            if (left + x >= 0 && left + x < dest->width)
-                line[left + x] = mix(line[left + x], g->colours[GRID_LINE]);
+            int one = 1;
+            uint32_t *p = piece_line(piece, left + x, top + j, &one);
+            if (one)
+                *p = mix(*p, g->colours[GRID_LINE]);
         }
-        int end = w - inset;
-        if (end > dest->width - left)
-            end = dest->width - left;
-        if (!border && end > inset && v->game->paused) // no digit gets into the frame
-            fill(dest, left + inset, top + j, end - inset, 1, style->colour[BASE]);
-        else if (!border && end > inset)
-            memcpy(line + left + inset, g->image.pixels + j * w + inset,
-                   (size_t)(end - inset) * sizeof(uint32_t));
+        int n = w - 2 * inset;
+        if (border || n <= 0)
+            continue;
+        uint32_t *line = piece_line(piece, left + inset, top + j, &n);
+        if (n && v->game->paused) // no digit gets into the frame
+            piece_fill(piece, left + inset, top + j, w - 2 * inset, style->colour[BASE]);
+        else if (n) {
+            int x = piece->box.left - left > inset ? piece->box.left - left : inset;
+            memcpy(line, g->image.pixels + j * w + x, (size_t)n * sizeof(uint32_t));
+        }
     }
-    if (!v->game->paused && v->grid_keyboard && v->keyboard && v->active && !v->focus_lost) {
-        im_rect r = grid_focus(v, v->game->board.selected);
-        int pad = pixel(DIP(3), v->scale), wide = pixel(DIP(2), v->scale);
-        r = (im_rect){r.left - pad, r.top - pad, r.right + pad, r.bottom + pad};
-        if (r.left >= 0 && r.right <= dest->width)
-            for (int y = r.top < from ? from : r.top; y < r.bottom && y < to; y++) {
-                bool end = y < r.top + wide || y >= r.bottom - wide;
-                fill(dest, r.left, y, end ? r.right - r.left : wide, 1, style->colour[PRIMARY]);
-                fill(dest, r.right - wide, y, wide, 1, style->colour[PRIMARY]);
-            }
-    }
+    im_rect r = grid_ring(v);
+    int wide = pixel(DIP(2), v->scale);
+    if (r.left >= 0 && r.right <= piece->width)
+        for (int y = r.top < from ? from : r.top; y < r.bottom && y < to; y++) {
+            bool end = y < r.top + wide || y >= r.bottom - wide;
+            piece_fill(piece, r.left, y, end ? r.right - r.left : wide, style->colour[PRIMARY]);
+            piece_fill(piece, r.right - wide, y, wide, style->colour[PRIMARY]);
+        }
     return true;
 }

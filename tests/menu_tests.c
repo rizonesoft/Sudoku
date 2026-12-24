@@ -1261,6 +1261,19 @@ static bool question_fits(void) {
     }
     return true;
 }
+static bool nothing(const Piece *piece, const Style *style, void *context) {
+    (void)piece;
+    (void)style;
+    (void)context;
+    return true;
+}
+/* All of a window, in one piece. */
+static bool foreground(im_surface *s, const Style *style, im_allocator alloc, Draw *draw) {
+    im_dirty_list all;
+    im_dirty_init(&all, s->width, s->height);
+    im_dirty_add(&all, (im_irect){0, 0, s->width, s->height});
+    return surface_pieces(s, style, alloc, &all, nothing, draw, NULL);
+}
 static bool lone_shadow(im_surface *s, const Style *style, void *context) {
     (void)style;
     (void)context;
@@ -1275,7 +1288,7 @@ static bool under_the_flyout(void) {
     im_appearance_defaults(&system);
     appearance(&style, &system, USE_LIGHT);
     im_surface s = {.pixels = pixels, .stride = 200, .width = 200, .height = 200, .scale = IM_ONE};
-    return surface_foreground(&s, &style, v.allocator, lone_shadow, NULL) && !pixels[100 * 200 + 100] &&
+    return foreground(&s, &style, v.allocator, lone_shadow) && !pixels[100 * 200 + 100] &&
            !pixels[62 * 200 + 100] && !pixels[100 * 200 + 61] && pixels[61 * 200 + 61] &&
            pixels[100 * 200 + 57] && pixels[145 * 200 + 100];
 }
@@ -1395,15 +1408,15 @@ static bool failures(void) {
         v.allocator.realloc = sparing_more;
         left = -1;
         used = 0;
-        ok = ok && surface_foreground(&s, &style, usual, parts, NULL);
+        ok = ok && foreground(&s, &style, usual, parts);
         int steps = used;
         ok = ok && steps > 0;
         for (int i = 0; i < steps && ok; i++) {
             left = i;
-            ok = !(surface_foreground(&s, &style, usual, parts, NULL));
+            ok = !(foreground(&s, &style, usual, parts));
         }
         left = -1;
-        ok = ok && surface_foreground(&s, &style, usual, parts, NULL);
+        ok = ok && foreground(&s, &style, usual, parts);
         used = 0;
         if (ok && part < 2) { // and opening it
             ok = menu_open(&v, part ? MORE : DIFFICULTY, false, true);

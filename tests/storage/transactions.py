@@ -3,6 +3,7 @@
 import contextlib
 import ctypes
 import errno
+import ctypes.wintypes
 import hashlib
 import itertools
 import json
@@ -1933,6 +1934,11 @@ class Transactions(unittest.TestCase):
         from ctypes import wintypes as w
 
         ui = ctypes.WinDLL("user32", use_last_error=True)
+        ui.CreateWindowExW.argtypes = [ctypes.wintypes.DWORD, ctypes.wintypes.LPCWSTR, ctypes.wintypes.LPCWSTR]
+        ui.CreateWindowExW.argtypes += [ctypes.wintypes.DWORD] + [ctypes.c_int] * 4
+        ui.CreateWindowExW.argtypes += [ctypes.wintypes.HWND] + [ctypes.c_void_p] * 3
+        ui.CreateWindowExW.restype = ctypes.wintypes.HWND
+        ui.UpdateWindow.argtypes = ui.DestroyWindow.argtypes = [ctypes.wintypes.HWND]
         ui.SetThreadDpiAwarenessContext.restype = w.HANDLE
         old = ui.SetThreadDpiAwarenessContext(w.HANDLE(-4))
         self.assertTrue(old)
@@ -2019,6 +2025,22 @@ class Transactions(unittest.TestCase):
                 ):
                     self.assertTrue(expected == actual, f"{theme} differs at {dpi} DPI")
             self.assertEqual(paint(7), b"grid recovered and repainted\n")
+            # On this screen, then once it was minimised, and once another window had covered it.
+            self.assertEqual(paint(25), b"parts ok\n")
+            ui.ShowWindow(hwnd, 6)
+            self.assertTrue(ui.IsIconic(hwnd))
+            ui.ShowWindow(hwnd, 9)
+            self.assertEqual(paint(25), b"parts ok\n")
+            over = ctypes.wintypes.RECT()
+            self.assertTrue(ui.GetWindowRect(hwnd, ctypes.byref(over)))
+            cover = ui.CreateWindowExW(
+                *(8, "STATIC", None, 0x90000000, over.left + 40, over.top + 60),
+                *(200, 300, None, None, None, None),
+            )
+            self.assertTrue(cover)
+            self.assertTrue(ui.UpdateWindow(cover))
+            self.assertTrue(ui.DestroyWindow(cover))
+            self.assertEqual(paint(25), b"parts ok\n")
             verified.add(dpi)
             print(
                 f"live window {dpi} DPI, six paints, capture process reported {dpi} DPI for both matching themes",

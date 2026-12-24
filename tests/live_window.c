@@ -25,7 +25,35 @@ static bool size_window(im_window *win, int width, int height) {
     win->last_error = IM_WINDOW_ERR_INVALID_SIZE;
     return false;
 }
+/* Windows can refuse to have a part drawn again, or to say when the next frame is due. */
+static struct {
+    unsigned refuse; /* a bit for each of the next requests */
+    int asked, frames;
+    bool no_frame, closed;
+    int64_t pixels;
+    im_irect last;
+} wishes;
+static bool ask_probe(im_window *win, int left, int top, int right, int bottom) {
+    bool refused = wishes.refuse & 1;
+    wishes.refuse >>= 1;
+    wishes.asked++;
+    wishes.last = (im_irect){left, top, right, bottom};
+    if (!refused)
+        wishes.pixels += (int64_t)(right - left) * (bottom - top);
+    return !refused && im_window_invalidate(win, left, top, right, bottom);
+}
+static bool frame_probe(im_window *win, uint32_t ms) {
+    wishes.frames++;
+    return !wishes.no_frame && im_window_request_frame(win, ms);
+}
+static bool close_probe(im_window *win) {
+    wishes.closed = true;
+    return wishes.no_frame || im_window_close(win);
+}
 #define im_window_set_client_size size_window
+#define im_window_invalidate ask_probe
+#define im_window_request_frame frame_probe
+#define im_window_close close_probe
 #define im_window_open open_probe
 #define im_appearance_read_window snapshot
 /* The program gives every hint the whole budget. A test can give it less, to see the search run out. */
@@ -54,6 +82,9 @@ static char **own_name(int *count) {
 #undef im_appearance_read_window
 #undef im_window_open
 #undef im_window_set_client_size
+#undef im_window_invalidate
+#undef im_window_request_frame
+#undef im_window_close
 #undef im_clock_local_date
 
 /* The one call that waits for the disk. CMakeLists.txt puts this in its place in the save of this program, so
@@ -68,7 +99,7 @@ im_result timed_lock_write(im_file_lock *lock, const void *data, size_t length, 
 }
 
 static int sample = -1;
-static bool alone; /* a puzzle is being made, and nobody touches the window */
+static bool alone;         /* a puzzle is being made, and nobody touches the window */
 static uint32_t text_size; // what Windows says while a test asks for it
 static bool in_contrast, stands_still;
 static void (*program_paint)(im_window *, im_canvas *);
@@ -118,7 +149,7 @@ static bool snapshot(const im_window *win, im_appearance *out) {
 
 static bool change(im_window *win, const im_event *e) {
     // Whatever is held: Windows reads that from the real keyboard.
-    if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 15) {
+    if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 16) {
         sample = e->key - '0';
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
@@ -192,30 +223,79 @@ static im_canvas repaint(im_window *win, im_canvas *canvas) {
         native_paint(win, &now_at);
     else
         failed = true;
+    drawn.whole = 0; // the window itself has not got that picture
     look();
     return now_at;
 }
 
-static int faults, painted_before_fault;
+static int refusals, painted_before_fault;
 static void *fault(void *ctx, size_t bytes) {
     (void)ctx;
-    if (faults > 0) {
+    if (refusals > 0) {
         painted_before_fault = view.board.repainted;
-        faults--;
+        refusals--;
         return NULL;
     }
     return im_alloc(bytes);
 }
-static bool grid_probe(im_window *win, im_canvas *canvas) {
-    Position before = view.game->board;
+/* A frame in which memory is refused, once or twice. The squares are begun anew after the first time. After
+   the second one the window keeps the picture that it had, and another frame draws all of it. */
+static bool repaint_failing(int times, im_window *win, im_canvas *canvas) {
     im_allocator saved = view.allocator;
-    native_event(win, &(im_event){.kind = IM_POINTER_LEAVE});
+    size_t bytes = (size_t)canvas->width * canvas->height * 4;
+    uint32_t *picture = im_alloc(bytes);
+    if (!picture)
+        return false;
+    memcpy(picture, canvas->pixels, bytes);
     view.allocator.alloc = fault;
-    faults = 1;
-    grid_release(&view.board);
+    refusals = times;
+    if (times > 1)
+        grid_release(&view.board); // so that its first memory is asked for twice
     repaint(win, canvas);
     view.allocator = saved;
-    if (failed || faults || view.board.repainted != 81 || memcmp(&before, &view.game->board, sizeof before))
+    bool ok = !failed && !refusals && !drawn.whole == (times > 1);
+    if (times > 1) {
+        ok = ok && !memcmp(picture, canvas->pixels, bytes);
+        repaint(win, canvas);
+    }
+    im_free(picture);
+    return ok && !failed && drawn.whole;
+}
+/* Whether the window has the pixels of all of it drawn at once, with squares of its own. */
+static bool as_whole(im_window *win, const im_canvas *canvas) {
+    static Grid other;
+    im_appearance system;
+    Style style;
+    snapshot(win, &system);
+    appearance(&style, &system, file.current.prefs.theme);
+    size_t bytes = (size_t)canvas->width * canvas->height * 4;
+    uint32_t *pixels = im_alloc(bytes);
+    im_surface s = {.pixels = pixels,
+                    .width = canvas->width,
+                    .height = canvas->height,
+                    .stride = canvas->width,
+                    .scale = view.scale};
+    Grid mine = view.board;
+    view.board = other;
+    bool same = pixels &&
+                render_pieces(&view, &s, &style, im_window_is_active(win), win->backdrop_active,
+                              &(im_dirty_list){.rects = {{0, 0, s.width, s.height}},
+                                               .count = 1,
+                                               .width = s.width,
+                                               .height = s.height}) &&
+                !memcmp(pixels, canvas->pixels, bytes);
+    other = view.board;
+    view.board = mine;
+    im_free(pixels);
+    return same;
+}
+static bool grid_probe(im_window *win, im_canvas *canvas) {
+    Position before = view.game->board;
+    native_event(win, &(im_event){.kind = IM_POINTER_LEAVE});
+    repaint(win, canvas);
+    grid_release(&view.board);
+    if (!repaint_failing(1, win, canvas) || view.board.repainted != 81 ||
+        memcmp(&before, &view.game->board, sizeof before))
         return false;
     im_rect first = grid_focus(&view, 0), second = grid_focus(&view, 1);
     im_event events[] = {{.kind = IM_POINTER_MOVE, .x = first.left + 10, .y = first.top + 10},
@@ -248,12 +328,11 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     view.game->board.grid[80] = before.grid[80] % 9 + 1;
     Position edited = view.game->board;
     im_glyph_cache_clear(&view.board.glyphs);
-    view.allocator.alloc = fault;
-    faults = 1;
-    repaint(win, canvas);
-    view.allocator = saved;
-    if (failed || faults || painted_before_fault < 1 || view.board.repainted != 81 ||
+    if (!repaint_failing(1, win, canvas) || painted_before_fault < 1 || view.board.repainted != 81 ||
         memcmp(&edited, &view.game->board, sizeof edited))
+        return false;
+    view.game->board.colour[41] = (before.colour[41] + 1) % 4;
+    if (!repaint_failing(2, win, canvas) || view.board.repainted != 81)
         return false;
     view.game->board.colour[40] = (before.colour[40] + 1) % 4;
     repaint(win, canvas);
@@ -676,6 +755,79 @@ static bool said(im_window *win, const char *text, int height) {
 static bool same(const Position *a, const Position *b) {
     return !memcmp(a->grid, b->grid, 81) && !memcmp(a->notes, b->notes, sizeof a->notes) &&
            !memcmp(a->excluded, b->excluded, sizeof a->excluded);
+}
+/* A canvas of which Windows wants nothing drawn, so that only what changed is. */
+static im_canvas quiet(im_canvas canvas) {
+    canvas.full_redraw = false;
+    canvas.dirty_count = 0;
+    canvas.dirty = (im_dirty_rect){0, 0, canvas.width, canvas.height};
+    return canvas;
+}
+static bool moved_to(im_window *win, int cell) {
+    im_rect at = grid_focus(&view, cell);
+    wishes.asked = wishes.frames = 0;
+    wishes.pixels = 0;
+    return native_event(win, &(im_event){.kind = IM_POINTER_MOVE, .x = at.left + 9, .y = at.top + 9});
+}
+/* Which line failed, or 0. */
+static int parts_probe(im_window *win, im_canvas *canvas) {
+#define EXPECT(x)                                                                                            \
+    if (!(x))                                                                                                \
+    return __LINE__
+    int64_t all = (int64_t)canvas->width * canvas->height;
+    wishes.refuse = 0;
+    repaint(win, canvas);
+    EXPECT(!failed && as_whole(win, canvas));
+    im_canvas part = quiet(*canvas);
+    // Two squares far apart are asked for, and nothing else, also when several events come before a frame.
+    EXPECT(moved_to(win, 0) && wishes.asked == 1);
+    native_paint(win, &part);
+    EXPECT(as_whole(win, &part));
+    EXPECT(moved_to(win, 80) && wishes.asked == 2 && wishes.pixels < all / 10);
+    EXPECT(moved_to(win, 40) && moved_to(win, 8) && wishes.asked == 2);
+    native_paint(win, &part);
+    EXPECT(as_whole(win, &part));
+    // One of the two is refused: all of the window is asked for. When that is refused too, a frame is.
+    wishes.refuse = 2;
+    EXPECT(moved_to(win, 72) && wishes.asked == 3 && wishes.last.right == win->last_width &&
+           wishes.last.bottom == win->last_height && !wishes.last.left && !wishes.last.top && !wishes.frames);
+    native_paint(win, &part);
+    EXPECT(as_whole(win, &part));
+    wishes.refuse = 7;
+    EXPECT(moved_to(win, 0) && wishes.frames == 1 && !failed);
+    wishes.refuse = 0;
+    native_paint(win, &part);
+    EXPECT(as_whole(win, &part));
+    // Without a frame either the program says that it cannot show anything, and ends.
+    wishes.refuse = 7;
+    wishes.no_frame = true;
+    moved_to(win, 80);
+    EXPECT(failed && wishes.closed);
+    failed = wishes.no_frame = wishes.closed = false;
+    wishes.refuse = 0;
+    native_paint(win, &part);
+    EXPECT(!failed && as_whole(win, &part));
+    // Two refusals of memory leave the picture, and the next frame is a whole one. Not saved moves stay.
+    Position before = view.game->board;
+    EXPECT(moved_to(win, 30) && repaint_failing(2, win, &part) && as_whole(win, &part));
+    EXPECT(!memcmp(&before, &view.game->board, sizeof before));
+    // What the time changes comes without an event: a digit that is held, and then the clock.
+    native_event(win, &(im_event){.kind = IM_POINTER_LEAVE});
+    native_paint(win, &part);
+    EXPECT(send_button(win, DIGIT_1, false));
+    native_paint(win, &part);
+    im_thread_sleep_ms(600);
+    wishes.asked = 0;
+    win->tick(win);
+    EXPECT(view.held && view.lock == 1 && wishes.asked > 0);
+    native_paint(win, &part);
+    EXPECT(as_whole(win, &part));
+    native_event(win, &(im_event){.kind = IM_POINTER_CANCEL});
+    native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
+    native_paint(win, &part);
+    EXPECT(!view.lock && as_whole(win, &part));
+#undef EXPECT
+    return 0;
 }
 /* A new board has no message, and the window follows with the next event. */
 static void settle(im_window *win) {
@@ -2682,6 +2834,20 @@ static void observe(im_window *win, im_canvas *canvas) {
         win->backdrop_active = mica;
         return;
     }
+    if (step == 25) {
+        int line = parts_probe(win, canvas);
+        im_text said = {0};
+        im_add(&said, line ? "parts failed at " : "parts ok");
+        if (line)
+            im_add_number(&said, line, 1);
+        im_add(&said, "\n");
+        im_print(said.data);
+        im_text_free(&said);
+        sample = -1;
+        win->active = active;
+        win->backdrop_active = mica;
+        return;
+    }
     if (step == 7) {
         bool ok = grid_probe(win, canvas);
         im_print(ok ? "grid recovered and repainted\n" : "grid probe failed\n");
@@ -2693,14 +2859,15 @@ static void observe(im_window *win, im_canvas *canvas) {
     if (step == 6) {
         grid_release(&view.board);
         view.allocator.alloc = fault;
-        faults = 2;
-    }
-    native_paint(win, &target);
-    if (step == 6) {
-        if (failed && !faults)
+        refusals = 1000;
+        int frames = 0;
+        while (!failed && frames++ < 20)
+            native_paint(win, &target);
+        if (failed && frames == MOST_FAULTS + 1)
             im_print("draw failed\n");
         return;
     }
+    native_paint(win, &target);
     im_text line = {0};
     im_add_number(&line, step, 1);
     im_add(&line, " ");

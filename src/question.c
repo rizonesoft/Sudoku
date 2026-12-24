@@ -539,8 +539,6 @@ bool question_draw(View *v, im_surface *s, const Style *style) {
     Question *q = &v->question;
     if (!q->open)
         return true;
-    if (!question_place(v))
-        return false;
     Element parts[QUESTION_NODES];
     int n = question_elements(v, parts);
     im_rect box = device_box(parts[1].box, s->scale);
