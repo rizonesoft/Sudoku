@@ -44,51 +44,244 @@ static bool draw(int percent) {
     return frame.pixels && render(&view, &frame, &style, true, false);
 }
 static uint32_t *pixel(int x, int y) { return frame.pixels + (size_t)y * frame.stride + x; }
-/* How far two pixels are apart, in the channel where they are furthest. */
-static int apart(int x, int y, int x2, int y2) {
+/* The drawing itself, read from its own file: where each part is, in units of 96 DPI, and its two fills. */
+typedef struct {
+    const char *name;
+    int length;
+    double left, top, right, bottom;
+    uint32_t fill[2], end[2]; /* the colours of the dark and the light theme, and where a run of them ends */
+    bool text, filled, used, over; /* over: of a menu or a dialog */
+} Drawn;
+static const char drawing[] = {
+#embed "../design/layout.json"
+    , 0};
+static Drawn drawn[PARTS * 4];
+static int drawn_count, dialog; /* the first part of a dialog, or 0 */
+static bool in_drawing;
+static bool begins(const char *text, const char *with) {
+    while (*with && *text == *with)
+        text++, with++;
+    return !*with;
+}
+static const char *after(const char *from, const char *what) {
+    while (*from && !begins(from, what))
+        from++;
+    return *from ? from + im_length(what) : NULL;
+}
+static double number(const char **at) {
+    double n = 0, part = 1;
+    for (; **at >= '0' && **at <= '9'; ++*at)
+        n = n * 10 + (**at - '0');
+    if (**at == '.')
+        for (++*at; **at >= '0' && **at <= '9'; ++*at)
+            n += (**at - '0') * (part /= 10);
+    return n;
+}
+/* "rgb(31, 41, 54)" or "rgba(255, 255, 255, 0.06)" */
+static uint32_t colour(const char **at) {
+    *at = after(*at, "rgb");
+    bool see_through = **at == 'a';
+    *at += see_through ? 2 : 1;
+    uint32_t argb = see_through ? 0 : 0xff;
+    for (int i = 0; i < 3; i++) {
+        argb = argb << 8 | (uint32_t)number(at);
+        *at += i < 2 || see_through ? 2 : 0;
+    }
+    return see_through ? argb | (uint32_t)(number(at) * 255 + 0.5) << 24 : argb;
+}
+static bool wrong(const char *what, const Drawn *d, int a, int b) {
+    char name[24] = "";
+    for (int i = 0; i < d->length && i < 23; i++)
+        name[i] = d->name[i];
+    return fault(what, name, a, b);
+}
+static bool named(const Drawn *d, const char *name) {
+    return begins(d->name, name) && d->length == (int)im_length(name);
+}
+/* The questions of opening and closing the program are not among the drawn states, but they are built like
+   the drawn ones. Their parts are where the program says, and have to be seen there all the same. */
+static bool as_shown(void) {
+    static Element all[PARTS * 2];
+    int n = 0;
+    for (int i = 0; i < view.count + view.key_count; i++)
+        all[n++] = *element(&view, i);
+    dialog = n;
+    n += question_elements(&view, all + n);
+    for (int i = 0; i < n; i++) {
+        const Element *e = &all[i];
+        bool filled = e->fill != ROLE_COUNT;
+        uint32_t fill = filled ? style.colour[e->fill] : 0;
+        uint32_t end = e->fill == ACTION_TOP ? style.colour[ACTION_BOTTOM] : fill;
+        drawn[i] = (Drawn){.name = e->name,
+                           .length = (int)im_length(e->name),
+                           .left = e->box.left / 65536.0,
+                           .top = e->box.top / 65536.0,
+                           .right = e->box.right / 65536.0,
+                           .bottom = e->box.bottom / 65536.0,
+                           .fill = {fill, fill},
+                           .end = {end, end},
+                           .filled = filled};
+    }
+    drawn_count = n;
+    in_drawing = false;
+    return n > dialog + 4;
+}
+static bool read_drawing(void) {
+    in_drawing = true;
+    char key[40] = "\"";
+    size_t n = im_length(scene);
+    memcpy(key + 1, scene, n);
+    memcpy(key + 1 + n, "\": {\"size\"", 11);
+    const char *at = after(drawing, key), *end = at ? after(at, "\n]}") : NULL;
+    drawn_count = dialog = 0;
+    double window = 0, grow = 0, down = 0;
+    if (!at)
+        return as_shown();
+    for (; (at = after(at, "{\"name\": \"")) && at < end;) {
+        Drawn *d = &drawn[drawn_count++];
+        *d = (Drawn){.name = at};
+        while (*at != '"')
+            at++, d->length++;
+        const char *next = after(at, "\"fill\": [");
+        const char *text = after(at, "\"text\": ");
+        d->text = text && text < next;
+        at = after(at, "\"box\": [");
+        d->left = number(&at), at += 2, d->top = number(&at), at += 2;
+        d->right = d->left + number(&at), at += 2, d->bottom = d->top + number(&at);
+        at = next;
+        for (int i = 0; i < 2; i++) {
+            const char *close = after(++at, "\"");
+            if ((d->filled = close - at > 1) && !begins(at, "color(")) { // that one is a square's
+                d->fill[i] = d->end[i] = colour(&at);
+                for (const char *more = at; (more = after(more, "rgb")) && more < close; at = more)
+                    more -= 3, d->end[i] = colour(&more);
+            }
+            at = close + 2;
+        }
+        // The page is as high as it is in the drawing, rounded up, and a dialog is in its middle or fills it.
+        if (named(d, "win"))
+            window = d->bottom, grow = view.height - window;
+        if (named(d, "smoke"))
+            dialog = drawn_count - 1, d->bottom += grow;
+        else if (dialog) {
+            if (named(d, "dlg")) {
+                bool fills = d->bottom - d->top + 56 > window - 32 + 31.9;
+                grow = fills ? grow : 0;
+                down = 32 + (int)((view.height - 32 - (d->bottom - d->top + grow)) / 2) - d->top;
+            }
+            const Drawn *top = &drawn[dialog + 2];
+            bool foot = drawn_count > dialog + 3 && d->top > top->bottom - 1;
+            d->top += down + (foot ? grow : 0);
+            d->bottom += down + (foot || drawn_count <= dialog + 3 ? grow : 0);
+        }
+        d->over = dialog || (drawn_count > 1 && (named(d, "fly") || d[-1].over));
+    }
+    return drawn_count > 100;
+}
+/* The whole pixel where the drawing has an edge. What a window of whole pixels is wider than the drawing goes
+   to one side, to both or to the other, and `side` says which of the first and the last is asked for. */
+static int edge_at(double units, bool side) {
+    double exact = (units + (side ? view.client_width / 65536.0 - 450 : 0)) * (view.scale / 65536.0);
+    int whole = (int)(exact + 1e-6);
+    return exact - whole >= 0.5 - 1e-6 ? whole + 1 : whole;
+}
+/* Whether anything that comes later in the drawing is within four pixels of this place. The squares fill the
+   grid up to its edge, so they are its first pixels. */
+static bool covered(int i, int x, int y) {
+    double s = view.scale / 65536.0;
+    for (int k = i + 1; k < drawn_count; k++)
+        if (!begins(drawn[k].name, "Row ") && !(drawn[k].text && named(&drawn[i], "Sudoku grid")) &&
+            x >= drawn[k].left * s - 4 && x < drawn[k].right * s + 4 && y >= drawn[k].top * s - 4 &&
+            y < drawn[k].bottom * s + 4)
+            return true;
+    return false;
+}
+/* What a colour of the drawing gives on this pixel. */
+static uint32_t on(uint32_t fill, uint32_t back) {
+    uint32_t is = 0;
+    for (int shift = 0; shift < 24; shift += 8)
+        is |=
+            ((fill >> shift & 255) * (fill >> 24) + (back >> shift & 255) * (255 - (fill >> 24)) + 127) / 255
+            << shift;
+    return is;
+}
+static int far(uint32_t a, uint32_t b) {
     int most = 0;
-    if (x < 0 || y < 0 || x2 < 0 || y2 < 0 || x >= frame.width || x2 >= frame.width || y >= frame.height ||
-        y2 >= frame.height)
-        return 0;
     for (int shift = 0; shift < 24; shift += 8) {
-        int d = (int)(*pixel(x, y) >> shift & 255) - (int)(*pixel(x2, y2) >> shift & 255);
-        d = d < 0 ? -d : d;
-        most = d > most ? d : most;
+        int d = (int)(a >> shift & 255) - (int)(b >> shift & 255);
+        most = d > most ? d : -d > most ? -d : most;
     }
     return most;
 }
-/* An edge is a step from one pixel to the next. A half covered pixel beside it makes two steps of it. */
-static bool sharp(const char *name, int x, int y, int dx, int dy) {
-    if (im_equal(name, "fly") || im_equal(name, "dlg") || im_equal(name, "top")) { // a line stands around it
-        int wide = at(IM_ONE), along = apart(x - dx, y - dy, x - wide * dx, y - wide * dy);
-        int beside =
-            apart(x - (wide + 1) * dx, y - (wide + 1) * dy, x - (wide + 2) * dx, y - (wide + 2) * dy);
-        seen[EDGES]++;
-        return (along <= 4 && beside <= 8) || fault("line around", name, along, beside);
-    }
-    int step = apart(x - dx, y - dy, x, y), before = apart(x - 2 * dx, y - 2 * dy, x - dx, y - dy);
-    seen[EDGES]++;
-    return before * 3 <= step * 2 + 6 || fault("edge", name, step, before);
+/* One edge of the drawing in the frame. Beside it is what the part stands on, up to the last pixel, the first
+   pixel of the part is another colour, and further in it has the colour that the drawing gives. (dx, dy)
+   points into the part. */
+static bool boundary(const Drawn *d, uint32_t fill, int x, int y, int dx, int dy, int deep, int digit) {
+    bool board = named(d, "Sudoku grid");
+    // These have a line around them, which is outside their box.
+    bool over = named(d, "fly") || named(d, "dlg"); // it has a soft shadow too
+    bool lined = board || named(d, "veil") || over || (digit && style.palette.theme == IM_LIGHT);
+    int lines = lined ? edge_at(1, false) : 0, out = lines + 1, wide = view.scale / IM_ONE;
+    int inner = named(d, "lock") ? 3 * wide + 2 : 2 * wide; // behind the ring of a locked digit
+    inner = inner < deep ? inner : deep;
+    if (x - (out + 1) * dx < 0 || y - (out + 1) * dy < 0 || x - (out + 1) * dx >= frame.width ||
+        y - (out + 1) * dy >= frame.height)
+        return true;
+    uint32_t back = *pixel(x - out * dx, y - out * dy), first = *pixel(x, y), beside = *pixel(x - dx, y - dy);
+    uint32_t want = on(fill, back), is = *pixel(x + inner * dx, y + inner * dy);
+    int step = far(first, beside), before = far(back, *pixel(x - (out + 1) * dx, y - (out + 1) * dy));
+    bool shadow = digit && dy < 0;                                 // a key has one under it
+    bool pale = digit && !key_enabled(&view, DIGIT_1 + digit - 1); // its digit is used up
+    // The line around a key is darker than what is behind it, never on the way to the colour of the key.
+    bool half = digit && lined && step + 1 < far(first, back);
+    return (!half && step >= 3 && (board || step * 4 >= far(want, back)) &&
+            (shadow || before <= (over ? 8 : 3)) &&
+            (board || far(is, want) <= 8 || (pale && far(is, back) >= 3))) ||
+           wrong("edge of the drawing", d, step * 1000 + before, far(is, want) * 1000 + far(want, back));
 }
-static bool edges(const Element *part, int n) {
+static bool edges(void) {
+    static const int places[] = {50, 40, 60, 30, 70, 20, 80, 25, 75, 15, 85};
     bool ok = true;
-    for (int i = 0; i < n; i++) {
-        const Element *e = &part[i];
-        int l = at(e->box.left), t = at(e->box.top), r = at(e->box.right), b = at(e->box.bottom);
-        if (e->fill == ROLE_COUNT || e->fill == SMOKE || r - l < 8)
+    int light = style.palette.theme == IM_LIGHT, keys = 0;
+    for (int i = 1; i < drawn_count; i++) {
+        const Drawn *d = &drawn[i];
+        int digit = named(d, "button") || named(d, "lock") ? ++keys : 0;
+        if (!d->filled || named(d, "smoke") || begins(d->name, "Row ") || (dialog && i < dialog) ||
+            (view.game->paused && named(d, "Sudoku grid")))
             continue;
-        if (b <= t)
-            ok = fault("no height", e->name, t, b);
-        int x = l + (r - l) / 2, y = t + (b - t) / 2;
-        ok = sharp(e->name, x, t, 0, 1) && ok;
-        if (e->button < DIGIT_1 || e->button > DIGIT_9) // a key has its shadow there
-            ok = sharp(e->name, x, b - 1, 0, -1) && ok;
-        else if (apart(x, b - 1, x, b) < 4)
-            ok = fault("no lower edge", e->name, x, b);
-        if (b - t < 8)
-            continue; // its ends are round
-        ok = sharp(e->name, l, y, 1, 0) && ok;
-        ok = sharp(e->name, r - 1, y, -1, 0) && ok;
+        double s = view.scale / 65536.0;
+        for (int side = 0; side < 4; side++) {
+            bool across = side < 2, far_side = side & 1;
+            double from = across ? d->left : d->top, to = across ? d->right : d->bottom;
+            double where = across ? far_side ? d->bottom : d->top : far_side ? d->right : d->left;
+            if ((to - from) * s < 8 || named(d, "top"))
+                continue; // round ends, or the edge of the dialog itself
+            // The drawing gives hundredths, so that an edge near the middle of a pixel can go either way.
+            int line[4] = {edge_at(where, false), edge_at(where - 0.011, false),
+                           edge_at(where + 0.011, false), edge_at(where, !across)};
+            for (int k = 0; k < 11; k++) {
+                int along = (int)((from + (to - from) * places[k] / 100) * s);
+                int dx = across ? 0 : far_side ? -1 : 1, dy = across ? far_side ? -1 : 1 : 0;
+                if (covered(i, across ? along : line[0] - far_side, across ? line[0] - far_side : along))
+                    continue;
+                uint32_t fill = side == 1 ? d->end[light] : d->fill[light];
+                if (!across)
+                    fill = on(0x80000000 | (d->end[light] & 0xffffff), d->fill[light]) |
+                           (d->fill[light] & 0xff000000);
+                int deep = (int)((across ? d->bottom - d->top : d->right - d->left) * s / 2);
+                bool was = quiet, fine = false;
+                quiet = true;
+                for (int n = 0; n < 5 && !fine; n++) { // the last time only to say what is wrong
+                    int at = line[n % 4] - far_side;
+                    quiet = was || n < 4;
+                    fine = boundary(d, fill, across ? along : at, across ? at : along, dx, dy, deep, digit);
+                }
+                quiet = was;
+                ok = fine && ok;
+                seen[EDGES]++;
+                break;
+            }
+        }
     }
     return ok;
 }
@@ -183,42 +376,62 @@ static bool texts(void) {
     return ok;
 }
 static Element part[PARTS];
+static int64_t gap(int64_t a, int64_t b) { return a > b ? a - b : b - a; }
+static bool near(double a, im_fixed b, double most) {
+    double d = a - b / 65536.0;
+    return d <= most && -d <= most;
+}
+/* Every element that the program shows is one of the drawing, at its place, and the drawing has no other. A
+   text has the width of its letters, which another program measured. */
+static bool as_drawn(void) {
+    static Element all[PARTS * 2];
+    int n = 0;
+    for (int i = 0; i < view.count + view.key_count; i++)
+        all[n++] = *element(&view, i);
+    n += menu_elements(&view, all + n);
+    n += question_elements(&view, all + n);
+    double wider = gap(view.client_width, 450 * IM_ONE) / 65536.0;
+    for (int i = 0; i < drawn_count; i++)
+        drawn[i].used = false;
+    for (int i = 0; i < n; i++) {
+        const Element *e = &all[i];
+        bool text = e->size || e->digit_size;
+        double most = text ? 0.2 : 0.03;
+        Drawn *found = NULL;
+        for (int k = 0; k < drawn_count && !found; k++) {
+            Drawn *d = &drawn[k];
+            if (!d->used && d->text == text && named(d, e->name) &&
+                near(d->left, e->box.left, most + wider) && near(d->right, e->box.right, most + wider) &&
+                near(d->top, e->box.top, 0.03) && near(d->bottom, e->box.bottom, 0.03))
+                found = d;
+        }
+        if (!found)
+            return fault("not where it is drawn", e->name, e->box.left / 655, e->box.top / 655);
+        found->used = true;
+    }
+    const Drawn *board = NULL;
+    for (int i = 0; i < drawn_count; i++) {
+        const Drawn *d = &drawn[i];
+        if (named(d, "Sudoku grid"))
+            board = d;
+        else if (board && !d->over)
+            continue;               // a square, a note or the veil of a pause, which grid() and texts() have
+        else if (!d->used && i > 1) // the window and its name
+            return wrong("drawn and not there", d, i, 0);
+    }
+    return (board && near(board->left, view.grid.left, 0.03 + wider) &&
+            near(board->right, view.grid.right, 0.03 + wider) && near(board->top, view.grid.top, 0.03) &&
+            near(board->bottom, view.grid.bottom, 0.03 + wider)) ||
+           fault("the grid", "", view.grid.left / 655, view.grid.top / 655);
+}
 static bool whole(void) {
     int n = parts(part);
-    bool ok = edges(part, n);
+    bool ok = read_drawing() || fault("no drawing", "", 0, 0);
+    ok = ok && (!in_drawing || as_drawn());
+    ok = edges() && ok;
     ok = symbols(part, n) && ok;
     ok = grid() && ok;
     return texts() && ok;
-}
-static int64_t gap(int64_t a, int64_t b) { return a > b ? a - b : b - a; }
-/* The state at this scale has the parts that it has at 100 percent, where the drawing has proved them, at the
-   same places: never those of the scale before, or small steps would add up. A window of whole pixels can be
-   a part of one larger, and what stands in its middle goes with it by so much and no more. */
-static bool same_parts(bool first) {
-    static struct {
-        im_rect box, caption;
-        Command button;
-        char name[24];
-    } was[PARTS];
-    static int count;
-    int n = parts(part);
-    if (!first && n != count)
-        return fault("parts", "", n, count);
-    count = n;
-    int64_t stray = 655 + gap(view.client_width, 450 * IM_ONE) + gap(view.client_height, DIP(view.height));
-    for (int i = 0; i < n; i++) {
-        const int32_t *a = (const int32_t *)&was[i].box, *b = (const int32_t *)&part[i].box;
-        for (int k = 0; k < 4 && !first; k++)
-            if (gap(a[k], b[k]) > stray)
-                return fault("moved", part[i].name, a[k] / 655, b[k] / 655);
-        if (!first && was[i].button != part[i].button)
-            return fault("another part", part[i].name, i, 0);
-        if (first) {
-            was[i].box = part[i].box;
-            was[i].button = part[i].button;
-        }
-    }
-    return true;
 }
 /* What has to be found. */
 static bool planted(void) {
@@ -227,7 +440,7 @@ static bool planted(void) {
         return false;
     view.reduced = true;
     bool found = true;
-    for (int which = 0; which < 6 && found; which++) {
+    for (int which = 0; which < 8 && found; which++) {
         quiet = false;
         if (!draw(150) || !whole())
             return false;
@@ -269,17 +482,28 @@ static bool planted(void) {
             int x = grid_edge(view.grid.left, 4, false), y0 = at(view.grid.top), y1 = at(view.grid.bottom);
             for (int y = y0; y < y1; y++)
                 memmove(pixel(x + 1, y), pixel(x, y), 40 * sizeof(uint32_t));
-        } else { // half a pixel beside a key
-            const Element *e = view.keys;
+        } else {
+            Element *e = view.keys;
             while (e->button != DIGIT_9)
                 e++;
             int x = at(e->box.left);
             for (int y = at(e->box.top); y < at(e->box.bottom); y++) {
                 uint32_t a = *pixel(x - 2, y), c = *pixel(x, y);
-                *pixel(x - 1, y) = 0xff000000 | ((a >> 1 & 0x7f7f7f) + (c >> 1 & 0x7f7f7f));
+                if (which == 5) // half a pixel beside a key
+                    *pixel(x - 1, y) = 0xff000000 | ((a >> 1 & 0x7f7f7f) + (c >> 1 & 0x7f7f7f));
+                for (int k = 0; k < 9 && which == 6; k++) // no edge at all, but a run from one to the other
+                    *pixel(x + k, y) = a;
+                if (which == 7) // the key stands three pixels further, and the program says so too
+                    memmove(pixel(x + 3, y), pixel(x, y), 40 * sizeof(uint32_t));
             }
+            if (which == 7)
+                e->box.left += 2 * IM_ONE, e->box.right += 2 * IM_ONE;
         }
         found = !whole();
+        if (which == 7)
+            for (int k = 0; k < view.key_count; k++)
+                if (view.keys[k].button == DIGIT_9)
+                    view.keys[k].box.left -= 2 * IM_ONE, view.keys[k].box.right -= 2 * IM_ONE;
         if (!found) {
             quiet = false;
             fault("not found", "planted", which, 0);
@@ -304,14 +528,12 @@ int im_main(void) {
             for (int i = 0; i < 6; i++)
                 if (!draw(percent[i]))
                     return 2;
-                else {
-                    same_parts(!i);
+                else
                     whole();
-                }
             view_release(&view);
         }
     // So much of each kind was looked at.
-    if (faults || seen[TEXTS] < 9600 || seen[EDGES] < 6000 || seen[SYMBOLS] < 1300 || seen[GRIDS] < 12000) {
+    if (faults || seen[TEXTS] < 9600 || seen[EDGES] < 7900 || seen[SYMBOLS] < 1300 || seen[GRIDS] < 12000) {
         fault("seen", "", seen[TEXTS], seen[EDGES]);
         fault("seen", "", seen[SYMBOLS], seen[GRIDS]);
         return 1;
