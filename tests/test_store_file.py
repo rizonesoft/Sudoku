@@ -1,10 +1,12 @@
 """Run the isolated file fault fixture and its process tests on Windows."""
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,20 +84,35 @@ class FileStorage(unittest.TestCase):
                     ["wslpath", "-w", str(path)], text=True
                 ).strip()
 
-            # Keep the controller, its window and all concurrent writers on one desktop.
-            command = [
-                windows_python(),
-                "-B",
-                native(HERE / "transactions.py"),
-                native(exe),
-                native(app),
-                native(launcher()["__file__"]),
-            ]
-            result = run_windows(command, capture_output=True, text=True, timeout=900)
-            sys.stderr.write(result.stderr)
-            result.check_returncode()
             # As many as the file has, so that none is left out unseen.
-            count = (HERE / "transactions.py").read_text().count("    def test_")
-            self.assertEqual(
-                result.stdout.strip(), f"Passed {count} Windows storage tests"
+            names = re.findall(
+                r"^    def (test_\w+)",
+                (HERE / "transactions.py").read_text(encoding="utf-8"),
+                re.M,
             )
+            # Each test has a folder of its own, so the half that a screen reader's client asks runs beside the other.
+            asked = [name for name in names if "client" in name]
+            halves = asked, [name for name in names if name not in asked]
+
+            def play(half):
+                # Keep the controller, its window and all concurrent writers on one desktop.
+                command = [
+                    windows_python(),
+                    "-B",
+                    native(HERE / "transactions.py"),
+                    native(exe),
+                    native(app),
+                    native(launcher()["__file__"]),
+                    *(f"Transactions.{name}" for name in half),
+                ]
+                return run_windows(command, capture_output=True, text=True, timeout=900)
+
+            with ThreadPoolExecutor(2) as both:
+                results = list(both.map(play, halves))
+            for result in results:
+                sys.stderr.write(result.stderr)
+            for half, result in zip(halves, results):
+                result.check_returncode()
+                self.assertEqual(
+                    result.stdout.strip(), f"Passed {len(half)} Windows storage tests"
+                )
