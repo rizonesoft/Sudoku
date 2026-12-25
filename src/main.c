@@ -36,7 +36,7 @@ enum { MOST_FAULTS = 5 };
    after an event that asks for nothing, so then it is asked for one pixel. When Windows takes less than it
    was asked for, all of it is drawn, and without that the next frame asks again. */
 static bool leaving; // the window closes; one that waits for its save first goes on asking
-static void ask_for_changes_mode(im_window *win, bool sentinel) {
+static void ask_for_changes(im_window *win) {
     if (leaving || retrying)
         return;
     static Picture is;
@@ -48,7 +48,7 @@ static void ask_for_changes_mode(im_window *win, bool sentinel) {
     picture_take(&view, &is, win->last_width, win->last_height);
     im_dirty_init(&list, win->last_width, win->last_height);
     picture_changes(&drawn, &is, &list);
-    if (!list.count && sentinel)
+    if (!list.count)
         im_dirty_add(&list, (im_irect){0, 0, 1, 1});
     for (uint32_t i = 0; i < list.count && !all; i++) {
         im_irect r = list.rects[i];
@@ -60,7 +60,6 @@ static void ask_for_changes_mode(im_window *win, bool sentinel) {
             display_failure(win);
     }
 }
-static void ask_for_changes(im_window *win) { ask_for_changes_mode(win, false); }
 /* A closing that would lose changes is asked about in the window. */
 static bool request_close(im_window *win) {
     leaving = flow_close(&flow);
@@ -556,7 +555,7 @@ static bool event(im_window *win, const im_event *e) {
         accessible_update(&reader);
     }
     if (taken && e->kind != IM_THEME_CHANGED && e->kind != IM_DPI_CHANGED)
-        ask_for_changes_mode(win, true);
+        ask_for_changes(win);
     save_unseen(win);
     return taken;
 }
