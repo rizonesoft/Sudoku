@@ -59,7 +59,7 @@ title: "TODO-01 -- Sudoku"
 | 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [x] |
 | 26 | §26 | Endurance, notices and the archive | §23, §25, §29, §32 | [ ] |
 | 27 | §27 | The operator's look | §26 | [ ] |
-| 28 | §28 | Drawing only what changed | §25 | [ ] |
+| 28 | §28 | Drawing only what changed | §25 | [x] |
 | 29 | §29 | Speed and resource limits | §28 | [ ] |
 | 30 | §30 | README, pictures and docs | §16 | [-] |
 | 31 | §31 | Website and drift | §32 | [ ] |
@@ -1513,9 +1513,12 @@ A hover, a press or a tick of the clock draws its own part of the window, not al
 - [x] Draw only inside `canvas->dirty_rects` in `render` of `src/window.c`. Done when: a hover draws less than a tenth of the pixels of a whole frame, counted by the test. Cheaper substitute: a clip around whole work.
 - [x] Ask for the whole window after the changes named in the rules and after a frame that failed. Done when: `tests/live_window.c` moves the window to the other scale, covers it, minimises it and lets a frame fail, and the next picture is that of a whole frame each time. Cheaper substitute: whatever Windows asks for.
 - [x] Measure press, move, click and a press after 120 quick moves to their picture at 150 percent. Done when: each is under 50 ms at the 95th percentile, and `docs/performance.md` has the numbers beside those above. Cheaper substitute: the time of `render` alone.
-- [ ] Commit: `window: draw only what changed`
+- [x] Commit: `window: draw only what changed`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .`, `python3 tools/check_native.py`, `python3 -m unittest tests.test_window.Window.test_parts` and `python3 tools/latency.py` exit 0, and `tests/part_tests.c` fails when one box is made a pixel smaller.
+
+> **Verified:** 2026-12-25 | §28 | 7a47ac91e9c48dbb862ddcb84d61c6bd1225f116
+> **Review:** `docs/reviews/d01-t01-s28.json`
 
 ## 29. Speed and resource limits
 

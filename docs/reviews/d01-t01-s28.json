@@ -1,0 +1,110 @@
+{
+  "ref": "D01 T01 \u00a728",
+  "title": "Drawing only what changed",
+  "implementation_sha": "7a47ac91e9c48dbb862ddcb84d61c6bd1225f116",
+  "date": "2026-12-25",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-sudoku/D01-T01-s28.md",
+      "verdict": "fixed",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ],
+  "checks": [
+    "bosun run -- python3 ../SDK/tools/prove.py /mnt/r/scratch/prove-s28-r4 -> exit 0, proved on Windows: prove-s28-r4 7a47ac9 (5 client OK in 440.488s, 51 storage OK in 382.561s including test_live_paints 96/144 DPI 16.4 ms and test_pending_close, 145 other OK in 996.131s skipped=73, test_parts 3320/3366/3367/2094 at 16/16/15/50%, limits green)",
+    "GitHub CI Build -> success (https://github.com/rizonesoft/Sudoku/actions/runs/51796596430); pre-commit commits -> success (https://github.com/rizonesoft/Sudoku/actions/runs/51796596484); native input -> success on parent fa79acf with identical src/ (https://github.com/rizonesoft/Sudoku/actions/runs/51788846729)",
+    "tools/check_native.py -> 28 frames and 14 layouts match, and every planted difference is caught",
+    "tools/latency.py -> exit 0, window [675, 984], hover 1.9/2.7 ms, press 1.8/3.1 ms, digit-key move 3.0/3.7 ms, click 13.1/17.6 ms, burst 2.1/2.6 ms"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s28.md",
+    "verdict": "reconciled",
+    "candidate": "7a47ac91e9c48dbb862ddcb84d61c6bd1225f116",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "gemini-pro-orchestrator-neon"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s28.md",
+    "candidate": "4936a92cab158b8bf4e82a012b9014441f46941b",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "4936a92cab158b8bf4e82a012b9014441f46941b",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 5,
+  "pass_cap": 33,
+  "writer_model": "gemini-pro-orchestrator-neon",
+  "reconciliations": [
+    {
+      "run": "2026-12-25T10:17:05Z",
+      "candidate": "bfa6a7d102231eac81f07f38cbf37b50e6e4bf8f",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    },
+    {
+      "run": "2026-12-25T14:37:30Z",
+      "candidate": "7a47ac91e9c48dbb862ddcb84d61c6bd1225f116",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ]
+}
