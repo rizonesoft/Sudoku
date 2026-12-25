@@ -12,11 +12,13 @@
    - kept VERB: uses the held element, with get or a pattern as above
    - help NAME: why it is off, or what it is for
    - where NAME: "seen" or "out of sight", then the name of what Windows finds at the middle of its box
+   - box NAME: where it is on the screen, in pixels
+   - names: each element as its name, "~" and whether it can be used, divided by "|"
    - heard: what was heard since the last time, "focus NAME" and "say TEXT", divided by "|"
 
    A NAME that ends with "*" is the beginning of one. "none" says that there is no such element. With "read"
    after the window's number it takes no steps: it reads every element again and again until the window has
-   gone. */
+   gone. With "behind" it leaves the window where it is. */
 #define _WIN32_WINNT 0x0a00
 #define COBJMACROS
 #define CINTERFACE
@@ -267,6 +269,54 @@ static void grid(IUIAutomationElement *e) {
     swprintf(line, 32, L"%d of %d by %d", right, rows, columns);
     answer(line);
 }
+/* Where the element is on the screen, in pixels. */
+static void place(IUIAutomationElement *e) {
+    RECT r = {0};
+    wchar_t line[64];
+    HRESULT done = IUIAutomationElement_get_CurrentBoundingRectangle(e, &r);
+    swprintf(line, 64, L"%ld %ld %ld %ld", r.left, r.top, r.right, r.bottom);
+    answer(SUCCEEDED(done) ? line : L"failed");
+}
+/* Each element by its name and whether it can be used. */
+static void names(IUIAutomationElement *root) {
+    static wchar_t all[32768];
+    IUIAutomationCondition *any = NULL;
+    IUIAutomationCacheRequest *ask = NULL;
+    IUIAutomationElementArray *found = NULL;
+    int count = 0;
+    size_t n = 0;
+    *all = 0;
+    if (SUCCEEDED(IUIAutomation_get_ControlViewCondition(uia, &any)) &&
+        SUCCEEDED(IUIAutomation_CreateCacheRequest(uia, &ask)) &&
+        SUCCEEDED(IUIAutomationCacheRequest_AddProperty(ask, UIA_NamePropertyId)) &&
+        SUCCEEDED(IUIAutomationCacheRequest_AddProperty(ask, UIA_IsEnabledPropertyId)) &&
+        SUCCEEDED(IUIAutomationCacheRequest_AddProperty(ask, UIA_AutomationIdPropertyId)) &&
+        SUCCEEDED(IUIAutomationElement_FindAllBuildCache(root, TreeScope_Subtree, any, ask, &found)) && found)
+        IUIAutomationElementArray_get_Length(found, &count);
+    for (int i = 0; i < count; i++) {
+        IUIAutomationElement *e = NULL;
+        BSTR name = NULL, id = NULL;
+        BOOL enabled = 0;
+        if (FAILED(IUIAutomationElementArray_GetElement(found, i, &e)) || !e)
+            continue;
+        IUIAutomationElement_get_CachedName(e, &name);
+        IUIAutomationElement_get_CachedAutomationId(e, &id);
+        IUIAutomationElement_get_CachedIsEnabled(e, &enabled);
+        if (name && *name && (!id || !*id) && n + wcslen(name) + 4 < sizeof all / sizeof all[0])
+            n += (size_t)swprintf(all + n, sizeof all / sizeof all[0] - n, L"%ls%ls~%d", n ? L"|" : L"", name,
+                                  enabled ? 1 : 0);
+        SysFreeString(name);
+        SysFreeString(id);
+        IUIAutomationElement_Release(e);
+    }
+    if (found)
+        IUIAutomationElementArray_Release(found);
+    if (ask)
+        IUIAutomationCacheRequest_Release(ask);
+    if (any)
+        IUIAutomationCondition_Release(any);
+    answer(all);
+}
 static void use(IUIAutomationElement *e, const wchar_t *how, const wchar_t *value) {
     BSTR name = NULL;
     HRESULT r = !wcscmp(how, L"get") ? IUIAutomationElement_get_CurrentName(e, &name) : act(e, how, value);
@@ -319,6 +369,10 @@ static void step(IUIAutomationElement *root, wchar_t *line) {
         answer(all);
         return;
     }
+    if (!wcscmp(line, L"names")) {
+        names(root);
+        return;
+    }
     wchar_t *name = wcschr(line, ' '), *value = NULL;
     if (!name) {
         answer(L"what?");
@@ -358,6 +412,8 @@ static void step(IUIAutomationElement *root, wchar_t *line) {
         where(e);
     else if (!wcscmp(line, L"grid"))
         grid(e);
+    else if (!wcscmp(line, L"box"))
+        place(e);
     else if (!wcscmp(line, L"keep")) {
         if (held)
             IUIAutomationElement_Release(held);
@@ -392,6 +448,13 @@ int main(int count, char **args) {
         fputs("no UI Automation for this window\n", stderr);
         return 1;
     }
+    // Windows first brings the window to the front, and waits two seconds for that on a desktop that nobody
+    // sees.
+    IUIAutomation2 *two = NULL;
+    if (count == 3 && !strcmp(args[2], "behind") &&
+        (FAILED(IUIAutomation_QueryInterface(uia, &IID_IUIAutomation2, (void **)&two)) ||
+         FAILED(IUIAutomation2_put_AutoSetFocus(two, FALSE))))
+        return 1;
     answer(L"ready");
     if (count == 3 && !strcmp(args[2], "read"))
         return read_all(root, window);

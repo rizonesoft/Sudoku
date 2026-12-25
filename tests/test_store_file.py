@@ -11,22 +11,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.windows_test import launcher, needs_windows, run_windows, windows_python
+from tools.windows_test import (
+    build_client,
+    launcher,
+    needs_windows,
+    run_windows,
+    sdk_parts,
+    windows_python,
+)
 
 HERE = ROOT / "tests/storage"
 
 
 def build(folder):
     sdk = Path(os.environ["IMPOSSIBLE_SDK_DIR"])
-    previous = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True  # The SDK archive is verified byte for byte.
-    sys.path.insert(0, str(sdk / "tools"))
-    try:
-        import bootstrap
-    finally:
-        sys.path.pop(0)
-        sys.dont_write_bytecode = previous
-    parts = {p["name"]: p for p in bootstrap.components() + bootstrap.sources()}
+    bootstrap, parts = sdk_parts()
 
     def tool(name):
         return bootstrap.home(parts[name]) / parts[name]["probe"]
@@ -64,20 +63,7 @@ def build(folder):
         ],
         check=True,
     )
-    # The other side of the screen reader's bridge is an ordinary Windows program with the C library and COM, which
-    # the SDK's own programs may not have: the pinned compiler builds it by itself, as the SDK's bridge test does.
-    clang = bootstrap.home(parts["llvm-mingw"]) / "bin/x86_64-w64-mingw32-clang"
-    subprocess.run(
-        [
-            clang.with_suffix(".exe") if os.name == "nt" else clang,
-            *("-std=c23", "-O2", "-Wall", "-Wextra", "-Werror"),
-            ROOT / "tests/uia_client.c",
-            *("-lole32", "-loleaut32", "-luuid", "-luser32"),
-            "-o",
-            folder / "uia-client.exe",
-        ],
-        check=True,
-    )
+    build_client(folder)
     return folder / "storage-fixture.exe"
 
 

@@ -1,6 +1,7 @@
 """What tools/latency.py makes of the times that it is given: slow, missing or within the limit."""
 
 import unittest
+from types import SimpleNamespace
 
 from tools import latency
 
@@ -75,15 +76,14 @@ class Latency(unittest.TestCase):
         for spot in spots:
             self.assertTrue(20 < spot & 0xFFFF < 656 and 80 < spot >> 16 < 716)
 
-    def test_digit_keys(self):
-        """Move latency presses a digit key and moves off that held key, not a grid square."""
-        keys = [latency.digit_key(i) for i in range(9)]
-        self.assertEqual(len(set(keys)), 9)
-        for spot in keys:
-            self.assertTrue(24 < spot & 0xFFFF < 651 and 843 < spot >> 16 < 862)
+    def test_move_uses_non_locking_button(self):
+        """Move latency presses the header Difficulty button (no hold-lock timer) and moves off it."""
         sent = []
 
         class StubWindow:
+            window = 1
+            user = SimpleNamespace(GetDpiForWindow=lambda _hwnd: 144)
+
             def send(self, msg, wparam, lparam):
                 sent.append(("send", msg, wparam, lparam))
 
@@ -92,11 +92,14 @@ class Latency(unittest.TestCase):
 
             def answer(self, msg, wparam, lparam):
                 sent.append(("answer", msg, wparam, lparam))
-                return (5.0,)
+                return (5.0, 0.5)
 
+        button = latency.difficulty(StubWindow())
         self.assertEqual(latency.rounds(StubWindow(), "move", 1, 2), [5.0])
-        self.assertEqual(sent[0], ("send", latency.DOWN, 1, latency.digit_key(2)))
-        self.assertEqual(sent[1], ("answer", latency.MOVE, 1, latency.digit_key(3)))
+        self.assertEqual(sent[0], ("send", latency.DOWN, 1, button))
+        self.assertEqual(sent[1], ("answer", latency.MOVE, 1, latency.square(2)))
+        self.assertEqual(sent[2], ("send", latency.UP, 0, latency.OUTSIDE))
+        self.assertLess(button >> 16, 120)
         self.assertNotEqual(sent[0][3], sent[1][3])
 
 

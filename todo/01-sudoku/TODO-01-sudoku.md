@@ -1522,6 +1522,8 @@ A hover, a press or a tick of the clock draws its own part of the window, not al
 
 ## 29. Speed and resource limits
 
+> **Started:** 2026-12-25T15:26Z
+
 Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests should be build into all Impossible repos." A slow or greedy program fails its tests here, in every run and not only before a release.
 
 **Whose it is:** Impossible SDK owns the shared check in `tools/app_build.py`, which reads the limits of a program from its `app.json`. This section gives Sudoku its limits and what only Sudoku knows: the inputs and where their picture appears. When the pinned SDK has no such check yet, it is added there with `tools/contribute.py`, after a look at its work list, and not written a second time here. §26 keeps the long run and the record of the archive; its measurements use the same `tools/measure.py` and the same limits.
@@ -1550,6 +1552,8 @@ Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests
 
 **Corrected 2026-12-23:** From the plan review of §26. The wait for a kept puzzle in `src/main.c`, 300 ms since §22, becomes 150 ms here, because the start is measured here first: the window has painted and answers within 300 ms with the slowest kept puzzle too. The tests of §22 for a puzzle that is slow to read, and for a close while it is read, pass with it and leave the file as it was.
 
+**Corrected 2026-12-25:** Against pinned SDK `f21a5a462`: `app.json` holds `first_picture_ms: 500` for hosted CI while `tools/measure.py` enforces the 300 ms slowest-but-one-of-20 start limit; `tests/part_tests.c` holds the per-input frame, pixel, and allocation ceilings because `app_json.py` refuses unknown keys in `app.json["limits"]`; and `tests/planted.c` implements all planted faults (`start`, `seldom`, `heavy`, `memory`, `handle`, `window`, `restless`, `hover`, `press`, `key`, `move`, `click`) selected by `argv[0]` suffix, while a raw GDI leak cannot be planted in a Tier 2 app and is proved in SDK `tests/test_program_limits.py`.
+
 **Phase:** 3
 **Needs:** display-session
 **Surface:** no
@@ -1560,13 +1564,13 @@ Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests
 1. Write the limits. Done when: a missing one fails the build.
 2. Measure against them. Done when: the program passes and each planted fault fails.
 
-- [ ] Put the limits in `app.json` in the form that the SDK's check reads. Done when: `python3 ../SDK/tools/app_build.py .` reads each, and a missing, a misspelt and a negative one are refused by name. Cheaper substitute: numbers in a script.
-- [ ] Name the inputs and their pictures for the check in `tools/measure.py`: a key under the pointer, a pressed digit, a digit typed into a square, a menu that opens. Done when: each picture is seen in the pixels of the released program's window at 150 percent, on a desktop whose real pointer can hover for the first. Cheaper substitute: the time of an event without its picture.
-- [ ] Count pixels, frames and allocations for each of these inputs in `tests/part_tests.c`. Done when: the counts are in `app.json` and one whole frame too many fails. Cheaper substitute: times alone.
-- [ ] Compare memory, handles and objects after 100 and after 1,000 actions in `tools/measure.py`. Done when: they are within the limits, and the leaking programs of §26 fail by the name of what grew. Cheaper substitute: one look at the end.
-- [ ] Prove the check with planted faults in `tests/test_measure.py`: a wait of 60 ms before a frame, a wait of 300 ms before the first, a timer that never rests, a program that is a fifth larger and a leak of one handle for each action. Done when: each fails with the name of its limit. Cheaper substitute: a check that only passes.
-- [ ] Run it with every test run of `python3 ../SDK/tools/app_build.py .`. Done when: the run without a private desktop or on a computer that is too busy says "not measured" with an exit code other than 0, and `docs/performance.md` explains each number. Cheaper substitute: a run by hand.
-- [ ] Commit: `tests: speed and resource limits`
+- [x] Put the limits in `app.json` in the form that the SDK's check reads. Done when: `python3 ../SDK/tools/app_build.py .` reads each, and a missing, a misspelt and a negative one are refused by name. Cheaper substitute: numbers in a script.
+- [x] Name the inputs and their pictures for the check in `tools/measure.py`: a key under the pointer, a pressed digit, a digit typed into a square, a menu that opens. Done when: each picture is seen in the pixels of the released program's window at 150 percent, on a desktop whose real pointer can hover for the first. Cheaper substitute: the time of an event without its picture.
+- [x] Count pixels, frames and allocations for each of these inputs in `tests/part_tests.c`. Done when: the counts are in `app.json` and one whole frame too many fails. Cheaper substitute: times alone.
+- [x] Compare memory, handles and objects after 100 and after 1,000 actions in `tools/measure.py`. Done when: they are within the limits, and the leaking programs of §26 fail by the name of what grew. Cheaper substitute: one look at the end.
+- [x] Prove the check with planted faults in `tests/test_measure.py`: a wait of 60 ms before a frame, a wait of 300 ms before the first, a timer that never rests, a program that is a fifth larger and a leak of one handle for each action. Done when: each fails with the name of its limit. Cheaper substitute: a check that only passes.
+- [x] Run it with every test run of `python3 ../SDK/tools/app_build.py .`. Done when: the run without a private desktop or on a computer that is too busy says "not measured" with an exit code other than 0, and `docs/performance.md` explains each number. Cheaper substitute: a run by hand.
+- [x] Commit: `tests: speed and resource limits`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 with every limit measured, and exits with another code for each planted fault of `tests/test_measure.py`.
 

@@ -249,9 +249,11 @@ static im_canvas repaint(im_window *win, im_canvas *canvas) {
 }
 
 static int refusals, painted_before_fault;
+static bool with_a_square; /* only once a square is drawn */
+static size_t squares; /* what their own picture asks for: the layer around it asks for more, the title for less */
 static void *fault(void *ctx, size_t bytes) {
     (void)ctx;
-    if (refusals > 0) {
+    if (refusals > 0 && (view.board.repainted || (!with_a_square && bytes == squares))) {
         painted_before_fault = view.board.repainted;
         refusals--;
         return NULL;
@@ -269,6 +271,8 @@ static bool repaint_failing(int times, im_window *win, im_canvas *canvas) {
     memcpy(picture, canvas->pixels, bytes);
     view.allocator.alloc = fault;
     refusals = times;
+    squares = (size_t)view.board.image.width * view.board.image.height * 4;
+    view.board.repainted = 0;
     if (times > 1)
         grid_release(&view.board); // so that its first memory is asked for twice
     repaint(win, canvas);
@@ -334,14 +338,15 @@ static bool as_whole(im_window *win, const im_canvas *canvas) {
     im_free(pixels);
     return same;
 }
-static bool grid_probe(im_window *win, im_canvas *canvas) {
+/* The line that found something wrong, or 0. */
+static int grid_probe(im_window *win, im_canvas *canvas) {
     Position before = view.game->board;
     native_event(win, &(im_event){.kind = IM_POINTER_LEAVE});
     repaint(win, canvas);
     grid_release(&view.board);
     if (!repaint_failing(1, win, canvas) || view.board.repainted != 81 ||
         memcmp(&before, &view.game->board, sizeof before))
-        return false;
+        return __LINE__;
     im_rect first = grid_focus(&view, 0), second = grid_focus(&view, 1);
     im_event events[] = {{.kind = IM_POINTER_MOVE, .x = first.left + 10, .y = first.top + 10},
                          {.kind = IM_POINTER_MOVE, .x = first.left + 12, .y = first.top + 12},
@@ -360,11 +365,11 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     uint32_t base = canvas->pixels[first.top * canvas->width + first.left + 15];
     for (unsigned i = 0; i < sizeof events / sizeof events[0]; i++) {
         if (native_event(win, &events[i]) != (i != 1) || view.hovered_cell != cells[i])
-            return false;
+            return __LINE__;
         repaint(win, canvas);
         if (failed || view.board.repainted != counts[i] ||
             (canvas->pixels[first.top * canvas->width + first.left + 15] != base) != (cells[i] == 0))
-            return false;
+            return __LINE__;
     }
     // Fail while drawing a new digit, after one edited square has been drawn.
     view.game->board.grid[0] = 0;
@@ -373,20 +378,23 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     view.game->board.grid[80] = before.grid[80] % 9 + 1;
     Position edited = view.game->board;
     im_glyph_cache_clear(&view.board.glyphs);
-    if (!repaint_failing(1, win, canvas) || painted_before_fault < 1 || view.board.repainted != 81 ||
+    with_a_square = true; // the memory for the glyphs comes first, and can be more than that of the squares
+    bool again = repaint_failing(1, win, canvas);
+    with_a_square = false;
+    if (!again || painted_before_fault < 1 || view.board.repainted != 81 ||
         memcmp(&edited, &view.game->board, sizeof edited))
-        return false;
+        return __LINE__;
     view.game->board.colour[41] = (before.colour[41] + 1) % 4;
     if (!repaint_failing(2, win, canvas) || view.board.repainted != 81)
-        return false;
+        return __LINE__;
     view.game->board.colour[40] = (before.colour[40] + 1) % 4;
     repaint(win, canvas);
     if (failed || view.board.repainted != 1)
-        return false;
+        return __LINE__;
     size_t bytes = (size_t)view.board.image.width * view.board.image.height * 4;
     void *copy = im_alloc(bytes);
     if (!copy)
-        return false;
+        return __LINE__;
     memcpy(copy, view.board.image.pixels, bytes);
     grid_release(&view.board);
     repaint(win, canvas);
@@ -395,7 +403,7 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     view.game->board = before;
     drawn.whole = 0;
     ask_for_changes(win);
-    return same;
+    return same ? 0 : __LINE__;
 }
 
 static bool send_button(im_window *win, Command cmd, bool release) {
@@ -3399,8 +3407,14 @@ static void observe(im_window *win, im_canvas *canvas) {
         return;
     }
     if (step == 7) {
-        bool ok = grid_probe(win, canvas);
-        im_print(ok ? "grid recovered and repainted\n" : "grid probe failed\n");
+        int line = grid_probe(win, canvas);
+        im_text said = {0};
+        im_add(&said, line ? "grid probe failed at " : "grid recovered and repainted");
+        if (line)
+            im_add_number(&said, line, 1);
+        im_add(&said, "\n");
+        im_print(said.data);
+        im_text_free(&said);
         sample = -1;
         win->active = active;
         win->backdrop_active = mica;

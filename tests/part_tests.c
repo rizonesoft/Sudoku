@@ -487,28 +487,104 @@ static int64_t cost(void) {
         n += (int64_t)(list.rects[i].right - list.rects[i].left) * (list.rects[i].bottom - list.rects[i].top);
     return n;
 }
+/* What each input asks for from a page at rest, at 100 percent: the frames until it rests again, all their
+   pixels and all that they allocate. Each has its number: a frame more is too much, and so is a tenth
+   more pixels or allocations. How many a digit's outline takes is up to the font of the computer. */
+static im_allocator real;
+static int given;
+static void *counted(void *ctx, size_t n) {
+    given++;
+    return real.alloc(ctx, n);
+}
+typedef struct Asked {
+    int frames, pixels, given;
+} Asked;
+static bool spend(Asked *is) {
+    static Picture before, now_is;
+    *is = (Asked){0};
+    for (int guard = 0; guard < 200; guard++) {
+        int64_t n = cost();
+        if (n == INT64_MAX)
+            return false;
+        if (n) {
+            im_dirty_list list;
+            before = drawn;
+            given = 0;
+            if (!look(&now_is, &list) || !render_pieces(&view, &shown, &style, active, mica, &list))
+                return false;
+            is->given += given;
+            is->pixels += (int)n;
+            is->frames++;
+            drawn = before; // and once more, compared with the whole window
+            if (!frame())
+                return false;
+        }
+        uint32_t due = next_frame(&view);
+        if (!due || due > 900)
+            return true;
+        clock_ms += due;
+    }
+    return false; // it never rests
+}
+static bool within(Asked is, Asked most) {
+    return is.frames <= most.frames && is.pixels <= most.pixels &&
+           is.given <= most.given + most.given / 20;
+}
 static int cheap(void) {
+    static const struct {
+        const char *name;
+        Asked most;
+    } input_of[] = {{"hover", {1, 6528, 119}},
+                    {"press", {2, 15602, 349}},
+                    {"digit", {1, 27142, 507}},
+                    {"menu", {1, 295200, 870}}, // all of the window: the menu lies over it with a shadow
+                    {"tick", {1, 1632, 78}}};
+    enum { HOVER, PRESS, DIGIT, MENU, TICK, INPUTS };
+    uint32_t had = chance;
+    im_fixed scale = view.scale;
+    view.scale = IM_ONE;
     active = true;
-    CHECK(new_page());
-    view.own_size = true;
-    view.text_scale = 100;
-    CHECK(sized(450, 656) && frame());
-    int64_t all = (int64_t)width * height;
-    file.current.game.started = 1;
-    CHECK(input(over(DIGIT_1, IM_POINTER_MOVE)) && frame());
-    CHECK(input(over(DIGIT_1 + 1, IM_POINTER_MOVE)));
-    int64_t hover = cost();
-    CHECK(hover > 0 && hover < all / 10 && frame());
-    CHECK(cost() == 0);
-    CHECK(input(over(DIGIT_1 + 1, IM_POINTER_DOWN)) && cost() > 0 && cost() < all / 10 && frame());
-    CHECK(input(over(DIGIT_1 + 1, IM_POINTER_CANCEL)) && frame());
-    clock_ms += 1000;
-    int64_t tick = cost();
-    CHECK(tick > 0 && tick < all / 50 && frame());
-    empty_square();
-    CHECK(frame());
-    CHECK(input((im_event){.kind = IM_KEY_DOWN, .key = '5'}));
-    CHECK(cost() > 0 && cost() < all * 2 / 3 && frame());
+    real = view.allocator;
+    view.allocator.alloc = counted;
+    for (int i = 0; i < INPUTS; i++) {
+        Asked is;
+        CHECK(new_page() && fresh());
+        view.own_size = true;
+        view.text_scale = 100;
+        view.native_unknown = false;
+        CHECK(sized(450, 656) && frame());
+        CHECK(input(over(DIGIT_1, IM_POINTER_MOVE)) && spend(&is));
+        empty_square();
+        CHECK(spend(&is) && cost() == 0);
+        if (i == HOVER)
+            CHECK(input(over(DIGIT_1 + 1, IM_POINTER_MOVE)));
+        else if (i == PRESS)
+            CHECK(input(over(DIGIT_1, IM_POINTER_DOWN)));
+        else if (i == DIGIT)
+            CHECK(input((im_event){.kind = IM_KEY_DOWN, .key = '5'}));
+        else if (i == MENU)
+            CHECK(menu_open(&view, DIFFICULTY, false, true));
+        else {
+            file.current.game.started = 1;
+            CHECK(spend(&is));
+            clock_ms += 1000;
+        }
+        CHECK(spend(&is));
+        Asked most = input_of[i].most;
+        if (!within(is, most) || is.pixels * 10 < most.pixels * 9 || is.frames < most.frames ||
+            is.given < most.given - most.given / 20) {
+            tell(input_of[i].name, is.frames, is.pixels);
+            tell("allocations", is.given, most.given);
+            return __LINE__;
+        }
+        CHECK(!within((Asked){is.frames + 1, is.pixels, is.given}, most));
+        CHECK(!within((Asked){is.frames, is.pixels, is.given + most.given / 9}, most));
+        CHECK(!within((Asked){is.frames, is.pixels + most.pixels / 9, is.given}, most));
+        CHECK(input(over(DIGIT_1, IM_POINTER_CANCEL)));
+    }
+    view.allocator = real;
+    view.scale = scale;
+    chance = had;
     return 0;
 }
 /* The comparison finds a box that is a pixel too small, an old box that was forgotten and a part that was
@@ -543,7 +619,6 @@ static int planted(void) {
 }
 /* Memory that is refused at any moment leaves the pixels as they were. */
 static int refuse, asked;
-static im_allocator real;
 static size_t taken;
 static void *grudging(void *ctx, size_t n) {
     taken += n;

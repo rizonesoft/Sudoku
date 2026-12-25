@@ -451,7 +451,7 @@ static bool title_layout(View *v, const im_surface *s, const Style *style, bool 
                                                 .font_size = PX(small.size),
                                                 .line_height = PX(small.line_height),
                                                 .kerning = true},
-                                    .alloc = alloc};
+                                    .alloc = v->allocator};
     // Without memory for its words for a screen reader the bar lets go of them, and then it can be drawn.
     return im_title_bar_update(&v->caption, &options, v->now_ms) ||
            im_title_bar_update(&v->caption, &options, v->now_ms);
@@ -790,7 +790,7 @@ static bool label(View *v, im_surface *surface, Element *e, im_rect b, uint32_t 
     im_fixed x = b.left + (e->button == NEW_GAME && e->size ? 36 * v->scale : 0);
     for (const char *p = e->name; *p; p++) {
         im_fixed cell = advance(font, *p, size, !e->owner), natural = advance(font, *p, size, false);
-        if (!im_font_draw_glyph(surface, alloc, font, im_font_glyph_index(font, *p), x + (cell - natural) / 2,
+        if (!im_font_draw_glyph(surface, v->allocator, font, im_font_glyph_index(font, *p), x + (cell - natural) / 2,
                                 y, size, ink))
             return false;
         x += e->owner ? cell : text_step(font, p, size, true);
@@ -958,7 +958,7 @@ static bool elements_draw(View *v, im_surface *s, const Style *style, bool pinne
             // The approved SVG uses the 20 grid in a pixel-aligned viewport.
             im_surface device = *s;
             device.scale = IM_ONE;
-            if (!im_icon_draw_grid(&device, alloc, e->icon, IM_ICON_REGULAR, IM_ICON_GRID_20,
+            if (!im_icon_draw_grid(&device, v->allocator, e->icon, IM_ICON_REGULAR, IM_ICON_GRID_20,
                                    symbol_box(r, v->scale), ink, style->colour[CYAN], false))
                 return false;
         }
@@ -988,7 +988,7 @@ static bool draw(im_surface *s, const Style *style, View *v) {
     if (!question_draw(v, s, style) || !menu_draw(v, s, style))
         return false;
     if (v->tip.is_open) {
-        im_tooltip_set_allocator(&v->tip, alloc);
+        im_tooltip_set_allocator(&v->tip, v->allocator);
         im_tooltip_paint(&v->tip, s, v->now_ms);
     }
     return true;
@@ -1041,7 +1041,7 @@ bool render_pieces(View *v, im_surface *dest, const Style *style, bool active, b
                    const im_dirty_list *pieces) {
     Drawing now = {v, active, mica};
     return title_layout(v, dest, style, active) &&
-           surface_pieces(dest, style, alloc, pieces, draw_under, draw_over, &now);
+           surface_pieces(dest, style, v->allocator, pieces, draw_under, draw_over, &now);
 }
 bool render(View *v, im_surface *dest, const Style *style, bool active, bool mica) {
     im_dirty_list all;

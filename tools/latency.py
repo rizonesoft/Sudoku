@@ -1,6 +1,6 @@
 """Measure how long the released program takes from an input to its picture.
 
-    python3 tools/latency.py [--program Sudoku.exe] [--json FILE]
+    python3 tools/latency.py [--program Sudoku.exe] [--kind KIND] [--json FILE]
 
 The window has the size of 150 percent, on a private desktop and with an empty folder for its file. Windows'
 own message goes in, and the window says when the next picture after it was shown: that is the measure of the
@@ -35,10 +35,19 @@ KINDS = {
     "press": ("a press to its picture", 40),
     "move": ("a move off what is pressed to its picture", 40),
     "click": ("a click to its picture", 40),
+    "key": ("a digit typed into a square to its picture", 40),
+    "menu": ("a click on the difficulty to its menu", 40),
     "burst": (f"a press after {MOVES} quick moves to its picture", 20),
 }
-MOVE, DOWN, UP = 0x0200, 0x0201, 0x0202
+MOVE, DOWN, UP, KEY_DOWN, KEY_UP = 0x0200, 0x0201, 0x0202, 0x0100, 0x0101
+KEY_WENT_UP = 0xC0000001 - (1 << 32)
+ESCAPE = 0x1B
+DIFFICULTY = 40, 52  # at 96 DPI, in the row under the title bar, which has the same place in every window
+# The share of the window that a picture has to draw: a digit more than the clock, a menu with its shadow all.
+SHOWS = {"key": 0.01, "menu": 0.95}
 OUTSIDE = 0x7000 << 16 | 0x7000
+LATE = 5  # seconds in which a menu has to come
+OPENING = 60  # seconds in which its first puzzle is made and kept
 
 
 EXPECTED_WINDOW = [675, 984]
@@ -78,14 +87,64 @@ def square(index):
     )
 
 
-def digit_key(index):
-    """The middle of digit key (index % 9) + 1 in the 675 by 984 measured window (safe at 96 and 144 DPI)."""
-    return 852 << 16 | round(24 + 627 * (index % 9 + 0.5) / 9)
+def difficulty(window):
+    """Its button in pixels: the size of the window says nothing about the scale of its screen."""
+    dpi = window.user.GetDpiForWindow(window.window)
+    x, y = (round(at * dpi / 96) for at in DIFFICULTY)
+    return y << 16 | x
+
+
+def type_digit(window, digit):
+    got = window.answer(KEY_DOWN, ord("1") + digit % 9, 1)
+    window.send(KEY_UP, ord("1") + digit % 9, KEY_WENT_UP)
+    return got
+
+
+def open_square(window):
+    """Goes to a square that takes digits, which a given one does not: two of them draw it anew."""
+    for i in range(81):
+        window.send(DOWN, 1, square(i))
+        window.send(UP, 0, square(i))
+        window.settle()
+        drawn = []
+        for digit in (0, 1):
+            got = type_digit(window, digit)
+            window.settle()
+            drawn.append(got and got[1] > SHOWS["key"])
+        if all(drawn):
+            return
+    raise NoPicture(KINDS["key"][0])
+
+
+def on_screen(window):
+    """The share of the window that is on the screen: the rest of it is never drawn."""
+    rect = window.w.RECT()
+    window.user.GetWindowRect(window.window, window.c.byref(rect))
+    wide, high = (window.user.GetSystemMetrics(i) for i in (0, 1))
+    seen = max(0, min(rect.right, wide) - max(rect.left, 0)) * max(
+        0, min(rect.bottom, high) - max(rect.top, 0)
+    )
+    return seen / ((rect.right - rect.left) * (rect.bottom - rect.top))
+
+
+def whole_menu(window, got):
+    """The menu's own picture: that of the button let go can come before it on a slow computer."""
+    needed, end = SHOWS["menu"] * on_screen(window), time.monotonic() + LATE
+    while got and got[1] < needed and time.monotonic() < end:
+        time.sleep(0.001)
+        got = window.picture()
+    if got and got[1] < needed:
+        raise NoPicture(
+            f"{KINDS['menu'][0]} (drew {got[1]:.0%} of the window, and {needed:.0%} are wanted)"
+        )
+    return got
 
 
 def rounds(window, kind, count, turn):
     """The times of one round."""
     times = []
+    if kind == "key":
+        open_square(window)
     for i in range(count):
         here = square(turn + 2 * i)
         if kind == "hover":
@@ -93,13 +152,18 @@ def rounds(window, kind, count, turn):
         elif kind == "press":
             got = window.answer(DOWN, 1, here)
         elif kind == "move":
-            key, off = digit_key(turn + i), digit_key(turn + i + 1)
-            window.send(DOWN, 1, key)
+            window.send(DOWN, 1, difficulty(window))
             window.settle()
-            got = window.answer(MOVE, 1, off)
+            got = window.answer(MOVE, 1, here)
         elif kind == "click":
             window.send(DOWN, 1, here)
             got = window.answer(UP, 0, here)
+        elif kind == "key":  # each takes the place of the one before
+            got = type_digit(window, i + 2)
+        elif kind == "menu":
+            window.send(DOWN, 1, difficulty(window))
+            window.settle()
+            got = whole_menu(window, window.answer(UP, 0, difficulty(window)))
         else:
             for k in range(MOVES):
                 if not window.user.PostMessageW(
@@ -108,30 +172,43 @@ def rounds(window, kind, count, turn):
                     raise MeasurementError("PostMessageW failed during burst")
                 time.sleep(0.004)
             got = window.answer(DOWN, 1, here)
-        if got is None:
+        if got is None or (kind in SHOWS and got[1] < SHOWS[kind]):
             raise NoPicture(KINDS[kind][0])
         times.append(got[0])
-        if kind not in ("hover", "click"):
+        if kind == "menu":
+            window.settle()
+            window.send(KEY_DOWN, ESCAPE, 1)
+            window.send(KEY_UP, ESCAPE, KEY_WENT_UP)
+        elif kind not in ("hover", "click", "key"):
             window.send(UP, 0, OUTSIDE)
         window.settle()
     return times
 
 
-def inside(program, sdk):
+def inside(program, sdk, kinds=None):
     """In Windows, on the private desktop: one line of JSON."""
     sys.path.insert(0, str(Path(sdk) / "tools"))
     import ctypes
 
+    import drive
     import private_desktop
     import program_limits
 
+    kinds = kinds or list(KINDS)
     private_desktop.require_private_job()
+    mine = drive.persons_file()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     home = tempfile.mkdtemp(prefix="sudoku-latency-")
     window, found = None, {}
     try:
         window = program_limits.Program([program], home)
         window.open()
+        # It keeps its puzzle in the folder that it was given, and gets no input before that is seen.
+        end = time.monotonic() + OPENING
+        while not (Path(home) / "Sudoku/puzzle.sdk").exists():
+            if time.monotonic() > end or window.child.poll() is not None:
+                raise program_limits.NotMeasured("it keeps no puzzle where it was told")
+            time.sleep(0.05)
         window.settle(0.3)
         window.enlarge()
         found["window"] = [window.width, window.height]
@@ -140,8 +217,8 @@ def inside(program, sdk):
                 f"window size {found['window']} is not {EXPECTED_WINDOW}"
             )
         turn = 0
-        for kind, (_, count) in KINDS.items():
-            window.waits = []
+        for kind in kinds:
+            count, window.waits = KINDS[kind][1], []
 
             def round_of(kind=kind, count=count):
                 nonlocal turn
@@ -161,19 +238,22 @@ def inside(program, sdk):
         if window:
             window.close()
         shutil.rmtree(home, ignore_errors=True)
+    if drive.persons_file() != mine:
+        print("the kept puzzle of whoever runs this has changed", file=sys.stderr)
+        return 2
     print("TIMES " + json.dumps(found))
     return 0
 
 
-def judge(found):
+def judge(found, kinds=tuple(KINDS)):
     """One line for each thing that is wrong. A kind without its number of times is wrong too."""
     if "no picture" in found:
         return [f"{found['no picture']}: no picture came"]
     faults = []
     if found.get("window") != EXPECTED_WINDOW:
         faults.append(f"window size {found.get('window')} is not {EXPECTED_WINDOW}")
-    for kind, (name, count) in KINDS.items():
-        times = found.get(kind, [])
+    for kind in kinds:
+        (name, count), times = KINDS[kind], found.get(kind, [])
         if len(times) != count:
             faults.append(f"{name}: {len(times)} times of {count}")
         elif percentile(times) > LIMIT:
@@ -184,35 +264,61 @@ def judge(found):
 
 
 def main():
-    build = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build/linux"))
+    build = Path(
+        os.environ.get(
+            "IMPOSSIBLE_BUILD",
+            ROOT / "build" / ("windows" if os.name == "nt" else "linux"),
+        )
+    )
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--program", type=Path, default=build / "Sudoku.exe")
     parser.add_argument("--json", type=Path, help="also write every time to this file")
+    parser.add_argument(
+        "--kind", choices=KINDS, action="append", help="only this one, or these"
+    )
+    parser.add_argument(
+        "--planted", action="store_true", help="it is no released program"
+    )
     parser.add_argument("--inside", nargs=2, help=argparse.SUPPRESS)
     options = parser.parse_args()
     if options.inside:
-        return inside(*options.inside)
-    from tools.windows_test import launcher, run_windows, windows_python
+        return inside(*options.inside, options.kind)
+    from tools.windows_test import (
+        launcher,
+        native,
+        released,
+        run_windows,
+        windows_python,
+    )
+
+    kinds = options.kind or list(KINDS)
+    if not options.planted and (wrong := released(options.program)):
+        print(f"not measured: {wrong}", file=sys.stderr)
+        return 2
 
     sdk = Path(launcher()["__file__"]).parents[1]
 
-    def name(path):
-        if os.name == "nt":
-            return str(path)
-        return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
-
-    done = run_windows(
-        [windows_python(), "-B", name(Path(__file__).resolve()), "--inside"]
-        + [name(options.program.resolve()), name(sdk)],
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
+    command = [windows_python(), "-B", native(Path(__file__).resolve()), "--inside"]
+    command += [native(options.program.resolve()), native(sdk)]
+    try:
+        done = run_windows(
+            command + [word for kind in kinds for word in ("--kind", kind)],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+    except subprocess.TimeoutExpired:
+        print("not measured: no end within ten minutes", file=sys.stderr)
+        return 2
     lines = [line[6:] for line in done.stdout.splitlines() if line.startswith("TIMES ")]
     if done.returncode or not lines:
         print(done.stderr.strip()[-800:] or f"exit {done.returncode}", file=sys.stderr)
         return 2
-    found = json.loads(lines[-1])
+    try:
+        found = json.loads(lines[-1])
+    except ValueError:
+        print("not measured: its answer stops half way", file=sys.stderr)
+        return 2
     if options.json:
         options.json.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
     for kind, (what, _) in KINDS.items():
@@ -221,7 +327,7 @@ def main():
                 f"from {what}: median {percentile(times, 0.5):.1f} ms, 95th percentile "
                 f"{percentile(times):.1f} ms, slowest {max(times):.1f} ms, {len(times)} times"
             )
-    faults = judge(found)
+    faults = judge(found, kinds)
     for fault in faults:
         print(f"TOO SLOW: from {fault}", file=sys.stderr)
     return 1 if faults else 0
