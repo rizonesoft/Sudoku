@@ -1,6 +1,6 @@
 /* The released program with a fault, for tests/test_measure.py and the control of tools/soak.py. The name of
-   its file says which: planted-memory.exe loses 4 KB per frame, planted-handle.exe loses a file handle every
-   10th frame (~360 per 900-action span), and planted-window.exe loses a hidden window every 40th frame. */
+   its file says which: planted-memory.exe loses 4 KB per frame, planted-handle.exe loses one file handle per
+   action, and planted-window.exe loses a hidden window every 40th frame. */
 #include "../src/accessible.h"
 #include "../src/flow.h"
 #include "../src/store_file.h"
@@ -48,7 +48,7 @@ static bool late_frame(View *v, im_surface *s, const Style *style, bool active, 
                        const im_dirty_list *list) {
     static uint32_t frames;
     if (planted("start") && !frames)
-        wait(400);
+        wait(300);
     if (planted("seldom") && frames * 2654435761u >> 29 == 7) // one of eight, at no fixed distance
         wait(60);
     if ((planted("heavy") && !frames) || planted("memory")) {
@@ -56,10 +56,6 @@ static bool late_frame(View *v, im_surface *s, const Style *style, bool active, 
         volatile uint8_t *left = im_alloc(n);
         for (uint32_t i = 0; left && i < n; i += 4096)
             left[i] = 1;
-    }
-    if (planted("handle") && frames % 10 == 0 && self_path[0]) { // ~360 leaked file handles per 900-action span
-        im_file_reader *left = NULL;
-        (void)im_file_reader_open(self_path, &left);
     }
     if (planted("window") &&
         frames % 40 == 0) { // hidden, and never closed: a window object and what draws in it
@@ -79,6 +75,10 @@ static uint32_t restless(const View *v) {
 static bool late_event(View *v, const im_event *e, Command *out) {
     static bool held;
     held = e->kind == IM_POINTER_DOWN || (held && e->kind != IM_POINTER_UP);
+    if (planted("handle") && e->kind == IM_KEY_DOWN && self_path[0]) {
+        im_file_reader *left = NULL;
+        (void)im_file_reader_open(self_path, &left);
+    }
     if ((planted("hover") && e->kind == IM_POINTER_MOVE && !held) ||
         (planted("press") && e->kind == IM_POINTER_DOWN) || (planted("key") && e->kind == IM_KEY_DOWN) ||
         (planted("move") && e->kind == IM_POINTER_MOVE && held) ||

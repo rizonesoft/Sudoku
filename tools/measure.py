@@ -154,8 +154,8 @@ def inside(options):
             app, shown, ready = one_start(
                 program, client, home, kept if i % 2 else None
             )
-            found["starts"].append(round(shown, 1))
-            found["pages"].append(round(ready, 1))
+            found["starts"].append(shown)
+            found["pages"].append(ready)
             if i < options.starts - 2:
                 app.close()
                 continue
@@ -190,18 +190,18 @@ def judge(found):
     """What is over its limit, in words."""
     wrong = []
     slow = sorted(found["starts"])[-2]
-    if slow > START_MS:
-        wrong.append(f"the window took {slow:.0f} ms, and {START_MS} are allowed")
+    if slow >= START_MS:
+        wrong.append(f"the window took {slow:.1f} ms, and under {START_MS} are allowed")
     slow = sorted(found["pages"])[-2]
-    if slow > PAGE_MS:
-        wrong.append(f"the puzzle took {slow:.0f} ms, and {PAGE_MS} are allowed")
+    if slow >= PAGE_MS:
+        wrong.append(f"the puzzle took {slow:.1f} ms, and under {PAGE_MS} are allowed")
     for which in ("new", "kept"):
         for scale in ("100%", "300%"):
             for name in ("private bytes", "private working set"):
                 value = found[which][scale][name]
-                if value > MEMORY:
+                if value >= MEMORY:
                     wrong.append(
-                        f"{which} ({scale}): {name} are {value / 1e6:.1f} MB, and 40 are allowed"
+                        f"{which} ({scale}): {name} are {value / 1e6:.1f} MB, and under 40 are allowed"
                     )
         if found[which]["processor seconds at rest"] > 0:
             wrong.append(f"{which}: it used the processor while nothing happened")

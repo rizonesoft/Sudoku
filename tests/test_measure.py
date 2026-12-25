@@ -368,6 +368,49 @@ class Limits(unittest.TestCase):
                     self.assertEqual(len(wrong), 1, wrong)
                     self.assertIn(limits.SAID[name], wrong[0])
 
+    def test_boundary_limits_are_strict(self):
+        def sample(starts, pages, private_bytes=10_000_000):
+            return {
+                "starts": starts,
+                "pages": pages,
+                "new": {
+                    "100%": {
+                        "private bytes": private_bytes,
+                        "private working set": 8_000_000,
+                    },
+                    "300%": {
+                        "private bytes": 25_000_000,
+                        "private working set": 22_000_000,
+                    },
+                    "processor seconds at rest": 0.0,
+                },
+                "kept": {
+                    "100%": {
+                        "private bytes": 10_000_000,
+                        "private working set": 8_000_000,
+                    },
+                    "300%": {
+                        "private bytes": 25_000_000,
+                        "private working set": 22_000_000,
+                    },
+                    "processor seconds at rest": 0.0,
+                },
+            }
+
+        wrong = measure.judge(sample([100.0, 100.0, 300.0, 300.0], [500.0] * 4))
+        self.assertTrue(any("the window took" in line for line in wrong), wrong)
+        self.assertEqual(
+            measure.judge(sample([100.0, 100.0, 299.9, 300.0], [500.0] * 4)), []
+        )
+        wrong = measure.judge(sample([100.0] * 4, [500.0, 500.0, 2000.0, 2000.0]))
+        self.assertTrue(any("the puzzle took" in line for line in wrong), wrong)
+        wrong = measure.judge(sample([100.0] * 4, [500.0] * 4, private_bytes=40_000_000))
+        self.assertTrue(any("private bytes" in line for line in wrong), wrong)
+        self.assertEqual(
+            measure.judge(sample([100.0] * 4, [500.0] * 4, private_bytes=39_999_999)),
+            [],
+        )
+
     @staticmethod
     def faults(app_json, data):
         return [f"{where}: {what}" for where, what in app_json.validate_data(data)]

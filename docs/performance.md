@@ -74,4 +74,4 @@ Then the answer is "not measured", with exit code 2, and never a pass. Exit code
 ## How is it known that a fault would be found?
 <!-- D01 T01 §29 -->
 
-`tests/test_measure.py` starts copies of the program with one fault each: a wait of 60 ms in one kind of input or in one frame of eight, a start that is 400 ms late, 48 MB that are held, a page that never rests, and memory, handles or windows that are lost. Each has to fail by the name of its limit. A drawing object cannot be lost from here, because a program reaches Windows only through Impossible SDK; the SDK plants that fault in a program of its own (`tests/test_program_limits.py` there).
+`tests/test_measure.py` starts copies of the program with one fault each: a wait of 60 ms in one kind of input or in one frame of eight, a start that is 300 ms late, 48 MB that are held, a page that never rests, and memory, handles or windows that are lost. Each has to fail by the name of its limit. A drawing object cannot be lost from here, because a program reaches Windows only through Impossible SDK; the SDK plants that fault in a program of its own (`tests/test_program_limits.py` there).
