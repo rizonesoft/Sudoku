@@ -285,8 +285,15 @@ static bool boundary(const Edge *e, int x, int y) {
         inner = (int)(d->radius * view.scale / IM_ONE) + 1;
     inner = inner < e->deep ? inner : e->deep;
     if (x - (out + 1) * dx < 0 || y - (out + 1) * dy < 0 || x - (out + 1) * dx >= frame.width ||
-        y - (out + 1) * dy >= frame.height)
-        return true;
+        y - (out + 1) * dy >= frame.height) {
+        if (x < 0 || y < 0 || x >= frame.width || y >= frame.height)
+            return wrong("frame edge outside frame", d, x, y);
+        int nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= frame.width || ny >= frame.height)
+            return true;
+        int jump = far(*pixel(x, y), *pixel(nx, ny));
+        return jump <= 3 || wrong("frame edge of the drawing", d, jump, x);
+    }
     uint32_t back = *pixel(x - out * dx, y - out * dy), first = *pixel(x, y), beside = *pixel(x - dx, y - dy);
     uint32_t want = on(e->fill, e->under ? on(e->under, back) : back);
     uint32_t is = *pixel(x + inner * dx, y + inner * dy);
@@ -386,6 +393,13 @@ static bool edges(void) {
                     }
                     quiet = was;
                     fine = found || wrong("a pixel more or less is not found", d, side, 0);
+                } else if (fine && x >= 0 && y >= 0 && x < frame.width && y < frame.height) {
+                    uint32_t *first = pixel(x, y), a = *first;
+                    *first = a ^ 0x202020u;
+                    bool found = !boundary(&e, x, y);
+                    *first = a;
+                    quiet = was;
+                    fine = found || wrong("a frame edge strip is not found", d, side, 0);
                 }
                 quiet = was;
                 ok = fine && ok;
@@ -663,6 +677,34 @@ static bool planted(void) {
         if (!found) {
             quiet = false;
             fault("not found", "start-edge", shift, left);
+        }
+    }
+    if (found) {
+        // An undimmed 1-pixel right-edge smoke strip at 150 percent must be caught inward.
+        quiet = false;
+        if (!draw(150) || !whole()) {
+            view_release(&view);
+            return false;
+        }
+        int top = edge_at(drawn[dialog].top);
+        for (int y = top; y < frame.height; y++) {
+            uint32_t *p = pixel(frame.width - 1, y);
+            uint32_t r = ((*p >> 16 & 255) * 255u) / 178u;
+            uint32_t g = ((*p >> 8 & 255) * 255u) / 178u;
+            uint32_t b = ((*p & 255) * 255u) / 178u;
+            if (r > 255u)
+                r = 255u;
+            if (g > 255u)
+                g = 255u;
+            if (b > 255u)
+                b = 255u;
+            *p = (*p & 0xff000000u) | (r << 16) | (g << 8) | b;
+        }
+        quiet = true;
+        found = !whole();
+        if (!found) {
+            quiet = false;
+            fault("not found", "smoke-right-edge", frame.width - 1, top);
         }
     }
     quiet = false;
