@@ -2134,6 +2134,8 @@ static bool in_room(im_rect r) {
     im_rect room = view.page.room;
     return r.bottom && r.top >= room.top && r.bottom <= room.bottom;
 }
+static int size_fail;
+#define FAIL_SIZE() do { if (!size_fail) size_fail = __LINE__; return false; } while (0)
 static bool bring(im_window *win, im_canvas *canvas, int i) {
     for (int n = 0; n < 12 && !in_room(page_box(i)); n++) {
         int way = page_box(i).top < view.page.room.top ? 8 : -8;
@@ -2154,22 +2156,24 @@ static bool bring(im_window *win, im_canvas *canvas, int i) {
             e.y += (int)((int64_t)way * view.scale / IM_ONE);
             bool paints = native_event(win, &e);
             if (view.page.offset != before && !paints)
-                return false; // the page has moved, and nobody would see it
+                FAIL_SIZE(); // the page has moved, and nobody would see it
         }
         e.kind = IM_TOUCH_UP;
         e.timestamp_ms += 40;
         if (!native_event(win, &e) || view.pressed)
-            return false;
+            FAIL_SIZE();
         repaint(win, canvas);
         // A tap on a page that still glides only stops it, so the next one comes when it stands.
         for (int k = 0; view.page.run.active; k++) {
             if (k == 500)
-                return false;
+                FAIL_SIZE();
             im_thread_sleep_ms(5);
             repaint(win, canvas);
         }
     }
-    return in_room(page_box(i)) && !failed;
+    if (!in_room(page_box(i)) || failed)
+        FAIL_SIZE();
+    return true;
 }
 /* While one device has the window, an event of any other is a fault of the test. */
 static bool (*any_event)(im_window *, const im_event *);
@@ -2200,7 +2204,7 @@ static bool use(im_window *win, im_canvas *canvas, int way, Command c) {
     if (way == 3) {
         for (int i = 0; view.focus != c; i++) {
             if (i == 40 || !type(win, 9))
-                return false;
+                FAIL_SIZE();
             take_stock(win, canvas);
         }
     }
@@ -2208,23 +2212,27 @@ static bool use(im_window *win, im_canvas *canvas, int way, Command c) {
     for (int i = 0; i < view.count; i++)
         pinned = pinned || (view.nodes[i].button == c && view.nodes[i].pinned);
     if (!pinned && !(way == 3 ? in_room(page_box(81 + c)) : bring(win, canvas, 81 + c)))
-        return false;
+        FAIL_SIZE();
     if (!(way == 3 ? type(win, 13) : act(win, way, c)))
-        return false;
+        FAIL_SIZE();
     take_stock(win, canvas);
     reached |= 1ULL << c;
-    return !failed;
+    if (failed)
+        FAIL_SIZE();
+    return true;
 }
 static bool square(im_window *win, im_canvas *canvas, int way, int i) {
     if (way != 3 && !bring(win, canvas, i))
-        return false;
+        FAIL_SIZE();
     if (way == 3 && view.game->board.selected == i && !type(win, i % 9 == 8 ? 37 : 39))
-        return false; // it is chosen already, and keys show the square that they come to
+        FAIL_SIZE(); // it is chosen already, and keys show the square that they come to
     // What the last digit had to say waited for a second tap. It is shown after this one, and a finger comes
     // back.
     bool waited = page_waits(&view), there = choose(win, way, i);
     take_stock(win, canvas);
-    return there && (in_room(page_box(i)) || (way != 3 && waited && bring(win, canvas, i)));
+    if (!(there && (in_room(page_box(i)) || (way != 3 && waited && bring(win, canvas, i)))))
+        FAIL_SIZE();
+    return true;
 }
 /* A tap beside the menu, or Escape. */
 static bool leave_menu(im_window *win, int way) {
@@ -2249,45 +2257,45 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
     if (way == 3) // the arrows through every square: 81 different ones are all of them
         for (int i = 0; i < 81; i++) {
             if (!type(win, i % 9 == 8 ? 40 : 39) || !in_room(page_box(p->selected)) || been[p->selected])
-                return false;
+                FAIL_SIZE();
             been[p->selected] = true;
             take_stock(win, canvas);
         }
     int free = -1;
     for (int i = 80; i >= 0; i--) {
         if (way != 3 && !square(win, canvas, way, i))
-            return false;
+            FAIL_SIZE();
         free = g->clues[i] ? free : i;
     }
     if (free < 0 || !square(win, canvas, way, free) || (p->grid[free] && !use(win, canvas, way, TOOL_ERASE)))
-        return false;
+        FAIL_SIZE();
     for (int d = 1; d <= 9; d++)
         if (key_enabled(&view, DIGIT_1 + d - 1) &&
             (!use(win, canvas, way, DIGIT_1 + d - 1) || p->grid[free] != d))
-            return false;
+            FAIL_SIZE();
     for (int i = 0; i < 5; i++)
         if (!use(win, canvas, way, tools[i]) || view.feedback != tools[i])
-            return false;
+            FAIL_SIZE();
     if (p->grid[free] || view.notes)
-        return false;
+        FAIL_SIZE();
     // A message and each of its buttons: Close, and the next step of a hint.
     if (!use(win, canvas, way, TOOL_CHECK) || !message_shown(&view) || !use(win, canvas, way, SAY_CLOSE) ||
         message_shown(&view) || !use(win, canvas, way, TOOL_HINT) || view.hint.stage != HINT_WHERE ||
         !use(win, canvas, way, SAY_NEXT) || view.hint.stage != HINT_WHY ||
         !use(win, canvas, way, SAY_CLOSE) || message_shown(&view))
-        return false;
+        FAIL_SIZE();
     // New puzzle asks first, and Cancel keeps this one.
     if (!use(win, canvas, way, NEW_GAME) || !question_shown(&view) || !reply(win, way, IM_DIALOG_CLOSE) ||
         question_shown(&view))
-        return false;
+        FAIL_SIZE();
     static const Command rows[] = {DIFFICULTY, MORE};
     for (int i = 0; i < 2; i++)
         if (!use(win, canvas, way, rows[i]) || !menu_shown(&view) || !leave_menu(win, way) ||
             menu_shown(&view))
-            return false;
+            FAIL_SIZE();
     if (!use(win, canvas, way, PAUSE) || !g->paused || !in_room(page_box(81 + RESUME)) ||
         !use(win, canvas, way, RESUME) || g->paused)
-        return false;
+        FAIL_SIZE();
     // To the end, for the two buttons of the result. The puzzle comes back for what follows.
     save = file.current;
     memcpy(proofs, file.proofs, sizeof proofs);
@@ -2297,35 +2305,35 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
             continue;
         if (!square(win, canvas, way, i) ||
             !(way == 3 ? type(win, '0' + d) : use(win, canvas, way, DIGIT_1 + d - 1)) || p->grid[i] != d)
-            return false;
+            FAIL_SIZE();
     }
     int level = file.current.origin == GENERATED ? file.current.level : EASY;
     if (!view.result || !use(win, canvas, way, SAY_STATISTICS) || !question_shown(&view) ||
         !reply(win, way, IM_DIALOG_CLOSE) || question_shown(&view) || !use(win, canvas, way, SAY_NEW) ||
         !arrives(GENERATED, level))
-        return false;
+        FAIL_SIZE();
     // A puzzle of one's own: every digit and Cancel, and then the clues of the first puzzle and Start.
     for (int start = 0; start < 2; start++) {
         if (!pick(win, way, DIFFICULTY, PICK_OWN, 0, false))
-            return false;
+            FAIL_SIZE();
         take_stock(win, canvas);
         if (question_shown(&view) && !reply(win, way, IM_DIALOG_PRIMARY))
-            return false;
+            FAIL_SIZE();
         take_stock(win, canvas);
         if (!view.entering)
-            return false;
+            FAIL_SIZE();
         for (int i = 0; i < (start ? 81 : 9); i++) {
             int d = start ? save.game.clues[i] : i + 1;
             if (d && (!square(win, canvas, way, i) || !use(win, canvas, way, DIGIT_1 + d - 1) ||
                       view.game->clues[i] != d))
-                return false;
+                FAIL_SIZE();
         }
         if (!use(win, canvas, way, start ? OWN_START : OWN_CANCEL) || view.entering)
-            return false;
+            FAIL_SIZE();
     }
     if (!arrives(OWN_PUZZLE, file.current.level) || memcmp(g->clues, save.game.clues, 81) ||
         !use(win, canvas, way, SAY_CLOSE))
-        return false;
+        FAIL_SIZE();
     file.current = save;
     memcpy(file.proofs, proofs, sizeof proofs);
     flow_identity(&flow);
@@ -2336,13 +2344,15 @@ static bool every_control(im_window *win, im_canvas *canvas, int way) {
     for (int c = DIFFICULTY; c < PICK_LEVEL; c++)
         if (c != LOCK_CELL && c != CELL && c != COLOUR_CELL) // what is done to a square, and not controls
             wanted |= 1ULL << c;
-    return back && !failed && !(wanted & ~reached);
+    if (!(back && !failed && !(wanted & ~reached)))
+        FAIL_SIZE();
+    return true;
 }
 static bool reaches(im_window *win, im_canvas *canvas) {
     settle(win);
     repaint(win, canvas);
     if (canvas->width != 320 || canvas->height != 480 || !page_scrolls(&view))
-        return false;
+        FAIL_SIZE();
     any_event = native_event;
     native_event = one_device;
     mixed = false;
@@ -2352,7 +2362,9 @@ static bool reaches(im_window *win, im_canvas *canvas) {
         all = every_control(win, canvas, only);
     }
     native_event = any_event;
-    return all && !mixed;
+    if (!(all && !mixed))
+        FAIL_SIZE();
+    return true;
 }
 /* The largest frame that Windows asked for since the test began to count, and how often it was frames_of. */
 static struct {
@@ -2371,6 +2383,7 @@ static void count_frame(const im_canvas *canvas) {
 /* What the test does with the window comes between the turns. The digit played in the first stands in all. */
 static bool every_size(im_window *win, im_canvas *canvas, int turn) {
     static Position kept;
+    size_fail = 0;
     repaint(win, canvas);
     if (!turn) {
         if (!reaches(win, canvas))
@@ -2379,19 +2392,27 @@ static bool every_size(im_window *win, im_canvas *canvas, int turn) {
         while (view.game->clues[i])
             i++;
         if (!choose(win, 3, i) || (view.game->board.grid[i] && !type(win, 8)) || !type(win, '5'))
-            return false;
+            FAIL_SIZE();
         settle(win);
         native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 0x23});
         repaint(win, canvas);
         kept = view.game->board;
-        return kept.grid[i] == 5 && view.page.limit && view.page.offset == view.page.limit;
+        if (!(kept.grid[i] == 5 && view.page.limit && view.page.offset == view.page.limit))
+            FAIL_SIZE();
+        return true;
     }
     if (memcmp(&kept, &view.game->board, sizeof kept))
-        return false;
-    if (turn == 1) // higher, and still too low
-        return page_scrolls(&view) && view.page.offset == view.page.limit;
-    if (turn == 2) // maximised, or as high as the page
-        return !page_scrolls(&view) && !view.page.offset;
+        FAIL_SIZE();
+    if (turn == 1) { // higher, and still too low
+        if (!(page_scrolls(&view) && view.page.offset == view.page.limit))
+            FAIL_SIZE();
+        return true;
+    }
+    if (turn == 2) { // maximised, or as high as the page
+        if (!(!page_scrolls(&view) && !view.page.offset))
+            FAIL_SIZE();
+        return true;
+    }
     // The page's own size on a screen that is too low for a message, and then without the message.
     low_screen = true;
     bool ok = act(win, 0, TOOL_CHECK) && message_shown(&view);
@@ -2402,7 +2423,9 @@ static bool every_size(im_window *win, im_canvas *canvas, int turn) {
     native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     repaint(win, canvas);
     low_screen = false;
-    return ok && win->height == 656 && !page_scrolls(&view) && own_size && !failed;
+    if (!(ok && win->height == 656 && !page_scrolls(&view) && own_size && !failed))
+        FAIL_SIZE();
+    return true;
 }
 /* A change of Windows in the middle of something. The next frame is the one that a new page would have, and
    what was typed, played or being made is as before. */
@@ -2870,12 +2893,15 @@ static void show(im_window *win, im_canvas *canvas, int state) {
     view.lock = 0;
     repaint(win, canvas);
 }
+static int daily_fail;
+#define FAIL_DAILY() do { daily_fail = __LINE__; return false; } while (0)
 static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
+    daily_fail = 0;
     local = (im_local_date){2024, 2, 29};
     Date day = {2024, 2, 29};
     Daily d;
     if (daily_make(day, day, DEFAULT_WORK.attempts, &d) != MAKE_OK)
-        return false;
+        FAIL_DAILY();
     Save *s = &file.current;
     memset(s, 0, sizeof *s);
     s->origin = DAILY_PUZZLE;
@@ -2884,39 +2910,39 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     s->opened = s->selected = day;
     Game *g = &s->game;
     if (game_init(g, d.puzzle.grid) != SOLVE_UNIQUE)
-        return false;
+        FAIL_DAILY();
     int last = 80;
     while (last >= 0 && g->clues[last])
         last--;
     if (last < 0)
-        return false;
+        FAIL_DAILY();
     for (int i = 0; i < last; i++)
         if (!g->clues[i]) {
             g->board.selected = i;
             if (game_edit(g, PLACE, g->answer[i], now()) != CHANGED)
-                return false;
+                FAIL_DAILY();
         }
     int earlier = 0;
     while (earlier < last && (g->clues[earlier] || g->answer[earlier] == g->answer[last]))
         earlier++;
     if (earlier == last)
-        return false;
+        FAIL_DAILY();
     g->board.selected = earlier;
     if (game_edit(g, PLACE, g->answer[last], now()) != CHANGED)
-        return false;
+        FAIL_DAILY();
     g->board.selected = last;
     layout(&view);
     if (!send_button(win, DIGIT_1 + g->answer[earlier] - 1, true) || view.move != FULL_WRONG ||
         g->board.selected != earlier || file.dirty || memcmp(view.said, "2 numbers are wrong. ", 21))
-        return false;
+        FAIL_DAILY();
     if (!send_button(win, TOOL_UNDO, true) || !send_button(win, TOOL_UNDO, true))
-        return false;
+        FAIL_DAILY();
     g->board.selected = last;
     if (save_publish(&file) != SAVE_WRITTEN)
-        return false;
+        FAIL_DAILY();
     memset(&restored, 0, sizeof restored);
     if (save_open(&restored, 0) != SAVE_RESTORED)
-        return false;
+        FAIL_DAILY();
     file = restored;
     unsigned history = g->cursor;
     view.lock = g->answer[last];
@@ -2927,16 +2953,16 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     if (!(tomorrow ? tap_cell(win, last) : choose(win, 3, last) && type(win, '0' + g->answer[last])) ||
         view.move != NO_DATE || g->board.solved || g->cursor != history || file.dirty || s->credited ||
         !view.lock || g->board.selected != (tomorrow ? earlier : last))
-        return false;
+        FAIL_DAILY();
     if (by_hint) { // where, why and the digit, and then a refusal that leaves the digit to be placed again
         view.notes = true;
         for (int i = 0; i < 4; i++)
             if (!act(win, i % 3, i ? SAY_NEXT : TOOL_HINT) || !view.notes || g->board.solved ||
                 g->cursor != history)
-                return false;
+                FAIL_DAILY();
         if (view.hint.stage != HINT_PLACE || view.hint_cell != last || s->credited || file.dirty ||
             !im_equal(view.said, "Windows gave no date. Place the last number again."))
-            return false;
+            FAIL_DAILY();
     }
     local = tomorrow ? (im_local_date){2024, 3, 1} : (im_local_date){2024, 2, 29};
     unsigned streak = tomorrow ? 0 : 1;
@@ -2946,50 +2972,50 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     if (by_hint    ? !act(win, 3, SAY_NEXT) || view.hint.stage != HINT_PLACE
         : tomorrow ? !tap_cell(win, last)
                    : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
-        return false;
+        FAIL_DAILY();
     if ((!by_hint && view.move != BAD_MOVE) || g->board.solved || g->cursor != history || s->credited ||
         !im_equal(view.said, "This result could not be saved."))
-        return false;
+        FAIL_DAILY();
     s->stats[s->level] = had;
     if (by_hint    ? !act(win, 3, SAY_NEXT)
         : tomorrow ? !tap_cell(win, last)
                    : !choose(win, 3, last) || !type(win, '0' + g->answer[last]))
-        return false;
+        FAIL_DAILY();
     if ((!by_hint && view.move != FINISHED) || view.notes || !view.result || g->cursor != history + 1 ||
         view.lock || file.dirty || !s->credited || s->streak.count != streak)
-        return false;
+        FAIL_DAILY();
     // The first of its level is the best, by hand and by a hint.
     uint64_t best_ms = s->stats[s->level].best_ms;
     if (view.best_ms != best_ms || memcmp(view.said, "That is your best ", 18))
-        return false;
+        FAIL_DAILY();
     // After undo the clock goes on. The later end has its own time, beside the best that stands.
     if (!send_button(win, TOOL_UNDO, true) || view.move != CHANGED || view.result)
-        return false;
+        FAIL_DAILY();
     g->elapsed += 65000;
     if (!send_button(win, TOOL_REDO, true) || view.move != FINISHED || file.dirty)
-        return false;
+        FAIL_DAILY();
     char solved[sizeof view.strong], said[80], time[24], *end = clock_time(time, best_ms);
     memcpy(end, ".", 2);
     memcpy(solved, view.strong, sizeof solved);
     memcpy(said, view.said, sizeof said);
     if (g->elapsed < best_ms + 65000 || memcmp(said, "Your best ", 10) ||
         !im_equal(said + im_length(said) - im_length(time), time))
-        return false;
+        FAIL_DAILY();
     end = clock_time(time, g->elapsed);
     memcpy(end, ".", 2);
     if (memcmp(solved, "Solved in ", 10) || !im_equal(solved + 10, time))
-        return false;
+        FAIL_DAILY();
     memset(&restored, 0, sizeof restored);
     if (save_open(&restored, 0) != SAVE_RESTORED || !restored.current.credited ||
         restored.current.streak.count != streak || restored.current.stats[s->level].solved != 1 ||
         restored.current.stats[s->level].best_ms != best_ms)
-        return false;
+        FAIL_DAILY();
     // Opened again it says the same.
     file = restored;
     message_clear(&view);
     begin();
     if (!im_equal(view.strong, solved) || !im_equal(view.said, said))
-        return false;
+        FAIL_DAILY();
     // A record of no time at all is a record, and a level without one, as after a reset, has none.
     Statistics *stats = &file.current.stats[file.current.level], kept = *stats;
     stats->best_ms = 0;
@@ -3000,7 +3026,9 @@ static bool daily_probe(im_window *win, bool tomorrow, bool by_hint) {
     good = good && im_equal(view.strong, solved) && im_equal(view.said, " ");
     *stats = kept;
     begin();
-    return good;
+    if (!good)
+        FAIL_DAILY();
+    return true;
 }
 
 /* The drawn grid is the same, pixel for pixel, with a message as it was without one. */
@@ -3234,13 +3262,33 @@ static void observe(im_window *win, im_canvas *canvas) {
             im_add_number(&line, (unsigned)frames_of.height, 1);
             im_add(&line, " ");
             im_add_number(&line, (unsigned)frames_of.times, 1);
-        } else
-            im_add(&line, every_size(win, canvas,
-                                     turn == 4   ? 3
-                                     : turn == 3 ? 2
-                                                 : turn)
-                              ? "sizes ok"
-                              : "sizes failed");
+        } else {
+            int arg = turn == 4 ? 3 : turn == 3 ? 2 : turn;
+            if (every_size(win, canvas, arg))
+                im_add(&line, "sizes ok");
+            else {
+                im_add(&line, "sizes failed line=");
+                im_add_number(&line, (unsigned)size_fail, 1);
+                im_add(&line, " turn=");
+                im_add_number(&line, (unsigned)arg, 1);
+                im_add(&line, " pressed=");
+                im_add_number(&line, (unsigned)view.pressed, 1);
+                im_add(&line, " held=");
+                im_add_number(&line, (unsigned)view.held, 1);
+                im_add(&line, " lock=");
+                im_add_number(&line, (unsigned)view.lock, 1);
+                im_add(&line, " dt=");
+                im_add_number(&line, (unsigned)(view.now_ms - view.down_ms), 1);
+                im_add(&line, " dirty=");
+                im_add_number(&line, (unsigned)file.dirty, 1);
+                im_add(&line, " err=");
+                im_add_number(&line, (unsigned)file.error, 1);
+                im_add(&line, " limit=");
+                im_add_number(&line, (unsigned)view.page.limit, 1);
+                im_add(&line, " off=");
+                im_add_number(&line, (unsigned)view.page.offset, 1);
+            }
+        }
         im_add(&line, "\n");
         im_print(line.data);
         im_text_free(&line);
@@ -3295,10 +3343,42 @@ static void observe(im_window *win, im_canvas *canvas) {
             sample = -1;
             return;
         }
-        im_print(daily_probe(win, false, false) && daily_probe(win, true, false) &&
-                         daily_probe(win, false, true)
-                     ? "daily credit ok\n"
-                     : "daily credit failed\n");
+        int which = !daily_probe(win, false, false)  ? 1
+                    : !daily_probe(win, true, false) ? 2
+                    : !daily_probe(win, false, true) ? 3
+                                                     : 0;
+        if (!which)
+            im_print("daily credit ok\n");
+        else {
+            im_text line = {0};
+            im_add(&line, "daily credit failed case=");
+            im_add_number(&line, (unsigned)which, 1);
+            im_add(&line, " line=");
+            im_add_number(&line, (unsigned)daily_fail, 1);
+            im_add(&line, " dirty=");
+            im_add_number(&line, (unsigned)file.dirty, 1);
+            im_add(&line, " err=");
+            im_add_number(&line, (unsigned)file.error, 1);
+            im_add(&line, " move=");
+            im_add_number(&line, (unsigned)view.move, 1);
+            im_add(&line, " pressed=");
+            im_add_number(&line, (unsigned)view.pressed, 1);
+            im_add(&line, " held=");
+            im_add_number(&line, (unsigned)view.held, 1);
+            im_add(&line, " lock=");
+            im_add_number(&line, (unsigned)view.lock, 1);
+            im_add(&line, " dt=");
+            im_add_number(&line, (unsigned)(view.now_ms - view.down_ms), 1);
+            im_add(&line, " h=");
+            im_add_number(&line, (unsigned)win->height, 1);
+            im_add(&line, " vh=");
+            im_add_number(&line, (unsigned)view.height, 1);
+            im_add(&line, " off=");
+            im_add_number(&line, (unsigned)view.page.offset, 1);
+            im_add(&line, "\n");
+            im_print(line.data);
+            im_text_free(&line);
+        }
         sample = -1;
         win->active = active;
         win->backdrop_active = mica;
