@@ -56,7 +56,7 @@ title: "TODO-01 -- Sudoku"
 | 22 | §22 | The puzzle that waits | §8, §18 | [x] |
 | 23 | §23 | Screen reader | §19, §20, §21, §22 | [x] |
 | 24 | §24 | Small windows and maximise | §23 | [x] |
-| 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [ ] |
+| 25 | §25 | Every scale, contrast and size | §24, §19, §21, §20, §12 | [x] |
 | 26 | §26 | Endurance, notices and the archive | §23, §25, §29, §32 | [ ] |
 | 27 | §27 | The operator's look | §26 | [ ] |
 | 28 | §28 | Drawing only what changed | §25 | [ ] |
@@ -1332,9 +1332,12 @@ The frames are proved at 96 DPI, some of them without the title bar. This proves
 - [x] Honour reduced animation in the frame. Done when: with it the first frame after a tip, a switch, a page let go and a dialog is the settled one and asks for no other, switched on in the middle it ends each movement, and without it each has a frame in between. Cheaper substitute: ignoring it.
 - [x] Walk every state, entry, button and switch in `tests/live_window.c`. Done when: each of the 14 states is reached by input alone, each entry opens its place or does its work by three devices, and an entry left out of the table fails. Cheaper substitute: the entries that are new.
 - [x] Change scale, text size, contrast, animation and work area of the live window in `tests/live_window.c`. Done when: in each of the moments named above the next frame equals a new one with those settings, and nothing typed, played or being made is lost or done twice. Cheaper substitute: a restart.
-- [ ] Commit: `window: every scale and contrast`
+- [x] Commit: `window: every scale and contrast`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .` exits 0 after the commit and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-25 | §25 | 6a36135d48273a47186fba6b63dd5d55e8a706d2
+> **Review:** `docs/reviews/d01-t01-s25.json`
 
 ## 26. Endurance, notices and the archive
 

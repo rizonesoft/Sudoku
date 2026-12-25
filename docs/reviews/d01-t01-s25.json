@@ -1,0 +1,113 @@
+{
+  "ref": "D01 T01 \u00a725",
+  "title": "Every scale, contrast and size",
+  "implementation_sha": "6a36135d48273a47186fba6b63dd5d55e8a706d2",
+  "date": "2026-12-25",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-sudoku/D01-T01-s25.md",
+      "verdict": "fixed",
+      "writer_model": "claude-opus-5-6"
+    }
+  ],
+  "checks": [
+    "bosun run -- python3 ../SDK/tools/prove.py /mnt/r/scratch/prove-s25 -> exit 0, proved on Windows: prove-s25 6a36135 (5 storage client tests in 452.959s OK, 51 storage tests in 381.720s OK, 136 other tests in 843.088s OK, skipped=73, commit 6a36135d48273a47186fba6b63dd5d55e8a706d2)",
+    "GitHub CI Build -> success (https://github.com/rizonesoft/Sudoku/actions/runs/51715556302); pre-commit commits -> success (https://github.com/rizonesoft/Sudoku/actions/runs/51715556269); kit tests -> success (https://github.com/rizonesoft/Sudoku/actions/runs/51714716284)"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s25.md",
+    "verdict": "capped",
+    "candidate": "65aa303f080ef45d9623d8975f6309c323344949",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "claude-opus-5-6"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-sudoku/D01-T01-s25.md",
+    "candidate": "9f581e78d6a3cf620f34b47cdfcaaa49b4275355",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "claude-opus-5-6"
+  },
+  "schedule_sha": "9f581e78d6a3cf620f34b47cdfcaaa49b4275355",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33,
+  "writer_model": "gemini-pro-orchestrator-neon",
+  "reconciliations": [
+    {
+      "run": "2026-12-24T14:14:13Z",
+      "candidate": "0f5f7cd7fcd76f75596ef57ecf4d22897c5d0f7a",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-24T16:37:34Z",
+      "candidate": "dc24e1c14c2be70d9e76a9b2af5ad3ac89e0b95d",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-25T03:10:01Z",
+      "candidate": "65aa303f080ef45d9623d8975f6309c323344949",
+      "writer_model": "gemini-pro-orchestrator-neon"
+    }
+  ]
+}
