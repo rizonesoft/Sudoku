@@ -155,6 +155,7 @@ typedef struct {
     bool armed;
     bool require_paint;
     bool saw_paint;
+    bool pending_full;
     bool first_ok;
     bool all_ok;
 } RecoveryCheck;
@@ -875,6 +876,7 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
     if (recovery.armed) {
         if (recovery.require_paint)
             EXPECT(recovery.saw_paint);
+        EXPECT(!recovery.pending_full);
         if (recovery.saw_paint) {
             EXPECT(recovery.first_ok && recovery.all_ok);
         } else {
@@ -3077,13 +3079,20 @@ static void observe(im_window *win, im_canvas *canvas) {
         native_paint(win, canvas);
         count_frame(canvas);
         if (recovery.armed) {
-            bool ok = !failed && drawn.whole && as_whole(win, canvas);
-            if (!recovery.saw_paint) {
-                recovery.saw_paint = true;
-                recovery.first_ok = ok;
+            bool transient_partial = !failed && !canvas->full_redraw && !drawn.whole;
+            if (transient_partial) {
+                recovery.pending_full = true;
+            } else {
+                bool ok = !failed && drawn.whole && as_whole(win, canvas);
+                if (!recovery.saw_paint) {
+                    recovery.saw_paint = true;
+                    recovery.first_ok = ok;
+                }
+                if (ok)
+                    recovery.pending_full = false;
+                else
+                    recovery.all_ok = false;
             }
-            if (!ok)
-                recovery.all_ok = false;
         }
         if (alone && flow.step != FLOW_MAKING) {
             alone = false;
@@ -3395,11 +3404,27 @@ static void observe(im_window *win, im_canvas *canvas) {
     if (step == 25) {
         win->active = active;
         win->backdrop_active = mica;
+        RecoveryCheck seen = recovery;
+        bool was_failed = failed;
+        int whole_before = drawn.whole;
         int line = parts_probe(win, canvas);
         im_text said = {0};
         im_add(&said, line ? "parts failed at " : "parts ok");
-        if (line)
+        if (line) {
             im_add_number(&said, line, 1);
+            im_add(&said, " failed=");
+            im_add_number(&said, was_failed, 1);
+            im_add(&said, " whole=");
+            im_add_number(&said, whole_before, 1);
+            im_add(&said, " saw=");
+            im_add_number(&said, seen.saw_paint, 1);
+            im_add(&said, " pend=");
+            im_add_number(&said, seen.pending_full, 1);
+            im_add(&said, " first=");
+            im_add_number(&said, seen.first_ok, 1);
+            im_add(&said, " all=");
+            im_add_number(&said, seen.all_ok, 1);
+        }
         im_add(&said, "\n");
         im_print(said.data);
         im_text_free(&said);
@@ -3452,6 +3477,8 @@ static void observe(im_window *win, im_canvas *canvas) {
     win->active = active;
     win->backdrop_active = mica;
     sample = -1;
+    target.full_redraw = true;
+    native_paint(win, &target);
 }
 
 static bool open_probe(im_window *win, bool activate) {
