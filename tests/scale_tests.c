@@ -181,10 +181,9 @@ static bool read_drawing(void) {
     }
     return drawn_count > 100;
 }
-/* The whole pixel where the drawing has an edge. What a window of whole pixels is wider than the drawing goes
-   to one side, to both or to the other, and `side` says which of the first and the last is asked for. */
-static int edge_at(double units, bool side) {
-    double exact = (units + (side ? view.client_width / 65536.0 - 450 : 0)) * (view.scale / 65536.0);
+/* The whole pixel where the drawing has an edge: nearest to units * scale, half up. */
+static int edge_at(double units) {
+    double exact = units * (view.scale / 65536.0);
     int whole = (int)(exact + 1e-6);
     return exact - whole >= 0.5 - 1e-6 ? whole + 1 : whole;
 }
@@ -277,7 +276,7 @@ static bool boundary(const Edge *e, int x, int y) {
     bool over = named(d, "fly") || named(d, "dlg") || (top && e->under); // it has a soft shadow too
     bool lined =
         board || cell || named(d, "veil") || over || top || (e->digit && style.palette.theme == IM_LIGHT);
-    int lines = lined ? edge_at(1, false) : 0, out = lines + 1, wide = view.scale / IM_ONE;
+    int lines = lined ? edge_at(1) : 0, out = lines + 1, wide = view.scale / IM_ONE;
     bool ring =
         named(d, "lock") || (cell && view.hint_cell == (d->name[4] - '1') * 9 + d->name[14] -
                                                            '1'); // a locked digit and the square of a hint
@@ -309,6 +308,12 @@ static bool boundary(const Edge *e, int x, int y) {
             (cell || shadow || before <= (over ? 8 : 3)) && (board || like)) ||
            wrong("edge of the drawing", d, step * 1000 + before, far(is, want) * 1000 + far(want, back));
 }
+static int filled_squares(void) {
+    int full = 0;
+    for (int i = 0; i < 81; i++)
+        full += view.game->board.grid[i] != 0;
+    return full;
+}
 /* Each edge of each part that the drawing fills, wherever it is seen: no part and no side is left out by
    name. Where one is right it is also made wrong by a pixel, first further out and then further in, and that
    has to be found. */
@@ -325,13 +330,23 @@ static bool edges(void) {
             bool across = side < 2, far_side = side & 1, fine = false;
             double from = across ? d->left : d->top, to = across ? d->right : d->bottom;
             double where = across ? far_side ? d->bottom : d->top : far_side ? d->right : d->left;
-            // The drawing gives hundredths, so that an edge near the middle of a pixel can go either way.
-            int line[4] = {edge_at(where, false), edge_at(where - 0.011, false),
-                           edge_at(where + 0.011, false), edge_at(where, !across)};
+            // Each edge has one exact expected pixel, rounded half up from the approved layout.
+            int expected;
             if (square(d)) // laid out in whole pixels, and as_drawn() has held its place against the drawing
-                line[0] = line[1] = line[2] = line[3] =
-                    grid_edge(across ? view.grid.top : view.grid.left,
-                              d->name[across ? 4 : 14] - '1' + far_side, far_side);
+                expected = grid_edge(across ? view.grid.top : view.grid.left,
+                                     d->name[across ? 4 : 14] - '1' + far_side, far_side);
+            else if (e.digit) { // nine keys across the 418-wide grid from SPEC.md "Layout"
+                double key_edge = side == 0   ? 562.0
+                                  : side == 1 ? 562.0 + 418.0 * 31.0 / 250.0
+                                  : side == 2 ? 16.0 + (418.0 + 4.18) * (e.digit - 1) / 9.0
+                                              : 16.0 + (418.0 + 4.18) * e.digit / 9.0 - 4.18;
+                expected = edge_at(key_edge);
+            } else if (in_drawing && named(d, "i") && side == 3)
+                expected = edge_at(d[-1].left + (d[-1].right - d[-1].left) * filled_squares() / 81.0);
+            else if (named(d, "smoke") && side == 3)
+                expected = frame.width;
+            else
+                expected = edge_at(where);
             e.round = (to - from) * s < 8;
             e.dx = across ? 0 : far_side ? -1 : 1;
             e.dy = across ? far_side ? -1 : 1 : 0;
@@ -346,15 +361,12 @@ static bool edges(void) {
             bool looked = false;
             for (int k = 0; k < (square(d) ? 2 : 13); k++) {
                 int along = (int)((from + (to - from) * (square(d) ? third : middle)[k] / 100) * s);
-                if (covered(i, across ? along : line[0] - far_side, across ? line[0] - far_side : along))
+                int px = expected - far_side;
+                if (covered(i, across ? along : px, across ? px : along))
                     continue;
+                int x = across ? along : px, y = across ? px : along;
+                fine = boundary(&e, x, y);
                 bool was = quiet;
-                int x = 0, y = 0;
-                for (int n = 0; n < 5 && !fine; n++) { // the last time only to say what is wrong
-                    int at = line[n % 4] - far_side;
-                    quiet = was || n < 4;
-                    fine = boundary(&e, x = across ? along : at, y = across ? at : along);
-                }
                 quiet = true;
                 if (fine && x - e.dx >= 0 && y - e.dy >= 0 && x - e.dx < frame.width &&
                     y - e.dy < frame.height) {
@@ -367,7 +379,7 @@ static bool edges(void) {
                     found = !boundary(&e, x, y) && found;
                     *first = a;
                     if (named(d, "top") && side == 1) { // it goes on under its line
-                        uint32_t base = *pixel(x, y - (edge_at(1, false) + 1) * e.dy);
+                        uint32_t base = *pixel(x, y - (edge_at(1) + 1) * e.dy);
                         *beside = on(style.colour[CARD_STROKE], on(e.fill, base));
                         found = !boundary(&e, x, y) && found;
                         *beside = b;
@@ -456,7 +468,7 @@ static bool grid(void) {
 static bool texts(void) {
     static Line line[LINES];
     int page = lines(line), n = page + grid_lines(line + page);
-    bool ok = page > 4;
+    bool ok = (question_shown(&view) ? page >= 3 : page > 4) || fault("few texts", "", page, 0);
     for (int i = 0; i < n; i++) {
         Ink got;
         seen[TEXTS]++;
@@ -610,6 +622,47 @@ static bool planted(void) {
         if (!found) {
             quiet = false;
             fault("not found", "planted", which, 0);
+        }
+    }
+    quiet = false;
+    view_release(&view);
+    if (!found)
+        return false;
+    // Start in new-puzzle at 150 percent: left 69 * 1.5 = 103.5 must round half up to 104, never 103 or 105.
+    scene = "new-puzzle";
+    if (!prepare())
+        return false;
+    view.reduced = true;
+    for (int shift = -1; shift <= 1 && found; shift += 2) {
+        quiet = false;
+        if (!draw(150) || !whole()) {
+            view_release(&view);
+            return false;
+        }
+        const Drawn *start = NULL;
+        for (int i = dialog; i < drawn_count && !start; i++)
+            if (named(&drawn[i], "Start"))
+                start = &drawn[i];
+        int left = start ? edge_at(start->left) : 0;
+        if (!start || left != 104) {
+            fault("start edge", "Start", left, 104);
+            view_release(&view);
+            return false;
+        }
+        int top = edge_at(start->top), bottom = edge_at(start->bottom);
+        for (int y = top; y < bottom; y++) {
+            if (shift < 0)
+                memmove(pixel(left - 1, y), pixel(left, y), 20 * sizeof(uint32_t));
+            else {
+                memmove(pixel(left + 1, y), pixel(left, y), 20 * sizeof(uint32_t));
+                *pixel(left, y) = *pixel(left - 1, y);
+            }
+        }
+        quiet = true;
+        found = !whole();
+        if (!found) {
+            quiet = false;
+            fault("not found", "start-edge", shift, left);
         }
     }
     quiet = false;
