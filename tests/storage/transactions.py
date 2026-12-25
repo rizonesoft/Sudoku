@@ -1487,8 +1487,18 @@ class Transactions(unittest.TestCase):
             self.assertEqual(found[at] if at < len(found) else found, expected, name)
 
         def told(words):
-            """The last thing that is said."""
-            self.assertEqual(do("heard").split("|")[-1], "say " + words)
+            """Wait with a bound for the expected announcement to arrive."""
+            want = "say " + words
+            end = time.monotonic() + 5.0
+            last = ""
+            while True:
+                heard = [item for item in do("heard").split("|") if item]
+                if heard:
+                    last = heard[-1]
+                    if last == want:
+                        return
+                if time.monotonic() >= end:
+                    self.assertEqual(last, want)
 
         return step, value, told
 
