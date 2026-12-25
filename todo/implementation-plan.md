@@ -67,12 +67,13 @@ Sections: 3 | Checklist items: 20
 
 ### Phase 99: Manual, operator only
 
-Sections: 1 | Checklist items: 5
+Sections: 2 | Checklist items: 8
 
-| Status | Reference   | Deliverable         | Needs    | Items |
-| ------ | ----------- | ------------------- | -------- | ----- |
-| [ ]    | D01 T01 §27 | The operator's look | operator | 5     |
+| Status | Reference   | Deliverable                               | Needs    | Items |
+| ------ | ----------- | ----------------------------------------- | -------- | ----- |
+| [ ]    | D01 T01 §27 | The operator's look                       | operator | 5     |
+| [ ]    | D01 T01 §33 | Comparative responsiveness against HoDoKu | operator | 3     |
 
-Progress: 26/32 verified sections, 1 withdrawn, 2 ready to run now.
+Progress: 26/33 verified sections, 1 withdrawn, 2 ready to run now.
 
-Checklist: 189/218 items completed (includes Commit items).
+Checklist: 189/221 items completed (includes Commit items).

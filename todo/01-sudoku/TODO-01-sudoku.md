@@ -64,6 +64,7 @@ title: "TODO-01 -- Sudoku"
 | 30 | §30 | README, pictures and docs | §16 | [-] |
 | 31 | §31 | Website and drift | §32 | [ ] |
 | 32 | §32 | README, pictures and docs, reviewed whole | §16 | [x] |
+| 33 | §33 | Comparative responsiveness against HoDoKu | §28 | [ ] |
 
 ## 1. Solver
 > **Started:** 2026-12-17T03:02:39Z
@@ -1744,6 +1745,26 @@ The command of `docs/building.md` runs in a clean clone in WSL, and by Python of
 
 > **Verified:** 2026-12-23 | §32 | b7d59b43d02ef339925dcd4cdfb638f3d43ec501
 > **Review:** `docs/reviews/d01-t01-s32.json`
+
+## 33. Comparative responsiveness against HoDoKu
+
+Compare Sudoku's Windows input-to-picture p95 latency against HoDoKu 2.2.0 under matched conditions for square selection, digit entry, and rapid pointer movement, verifying lower p95 latency and no graphical discrepancies.
+
+**Phase:** 99
+**Needs:** operator
+**Surface:** no
+**Threat model:** Windows 11 on x64 running the released Sudoku executable beside an operator-installed third-party HoDoKu 2.2.0 Java build on the same machine, read-only timing capture with no changes to Sudoku's production rendering.
+
+**Build order:**
+
+1. Install HoDoKu 2.2.0 on Windows and capture matched selection, digit-entry, and rapid-pointer-movement latencies at 150 percent. Done when: raw timings for both programs are recorded side by side.
+2. Record the matched comparison in `docs/performance.md`. Done when: `docs/performance.md` lists matched median and p95 numbers for both programs.
+
+- [ ] Install HoDoKu 2.2.0 on Windows and measure selection, digit entry, and rapid pointer movement at 150 percent under the same host conditions as `tools/latency.py`. Done when: raw timings for both programs are recorded side by side. Cheaper substitute: estimating from source.
+- [ ] Confirm Sudoku achieves lower p95 latency than HoDoKu on all three interactions with no graphical discrepancies, and record the results in `docs/performance.md`. Done when: `docs/performance.md` lists matched median and p95 numbers for both programs. Cheaper substitute: citing Sudoku timings alone.
+- [ ] Commit: `docs: record HoDoKu comparative responsiveness benchmark`
+
+**Test checkpoint:** `python3 scripts/todo-graph.py validate` and `python3 tools/readme.py --check` exit 0 with matched numbers recorded in `docs/performance.md`.
 
 ## Verification
 

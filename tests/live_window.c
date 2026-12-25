@@ -151,8 +151,21 @@ static bool snapshot(const im_window *win, im_appearance *out) {
     return true;
 }
 
+typedef struct {
+    bool armed;
+    bool require_paint;
+    bool saw_paint;
+    bool first_ok;
+    bool all_ok;
+} RecoveryCheck;
+static RecoveryCheck recovery;
+
 static bool change(im_window *win, const im_event *e) {
     // Whatever is held: Windows reads that from the real keyboard.
+    if (e->kind == IM_KEY_DOWN && (e->key == '0' + 26 || e->key == '0' + 27)) {
+        recovery = (RecoveryCheck){.armed = true, .require_paint = e->key == '0' + 27, .all_ok = true};
+        return false;
+    }
     if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 16) {
         sample = e->key - '0';
         if (sample == 25)
@@ -851,10 +864,18 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
     int64_t all = (int64_t)canvas->width * canvas->height;
     wishes.refuse = 0;
     wishes.pending_count = 0;
-    native_paint(win, canvas);
-    EXPECT(!failed);
-    EXPECT(drawn.whole);
-    EXPECT(as_whole(win, canvas));
+    if (recovery.armed) {
+        if (recovery.require_paint)
+            EXPECT(recovery.saw_paint);
+        if (recovery.saw_paint) {
+            EXPECT(recovery.first_ok && recovery.all_ok);
+        } else {
+            EXPECT(!failed && drawn.whole && as_whole(win, canvas));
+        }
+        recovery = (RecoveryCheck){0};
+    } else {
+        EXPECT(!failed && drawn.whole && as_whole(win, canvas));
+    }
     wishes.pending_count = 0;
     // Two squares far apart are asked for, and nothing else, also when several events come before a frame.
     EXPECT(moved_to(win, 0) && wishes.asked == 1);
@@ -978,6 +999,7 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
     if (!was_active) {
         win->active = true;
         wishes.pending_count = 0;
+        drawn.whole = 0;
         ask_for_changes(win);
         EXPECT(deliver(win, canvas));
     }
@@ -997,6 +1019,7 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
     if (!was_active) {
         win->active = false;
         wishes.pending_count = 0;
+        drawn.whole = 0;
         ask_for_changes(win);
         EXPECT(deliver(win, canvas) && as_whole(win, canvas));
     }
@@ -3017,6 +3040,15 @@ static void observe(im_window *win, im_canvas *canvas) {
     if (sample < 0) {
         native_paint(win, canvas);
         count_frame(canvas);
+        if (recovery.armed) {
+            bool ok = !failed && drawn.whole && as_whole(win, canvas);
+            if (!recovery.saw_paint) {
+                recovery.saw_paint = true;
+                recovery.first_ok = ok;
+            }
+            if (!ok)
+                recovery.all_ok = false;
+        }
         if (alone && flow.step != FLOW_MAKING) {
             alone = false;
             im_print(flow.step == FLOW_UNMADE && question_shown(&view)                   ? "not made\n"
@@ -3292,6 +3324,7 @@ static void observe(im_window *win, im_canvas *canvas) {
         sample = -1;
         win->active = active;
         win->backdrop_active = mica;
+        recovery = (RecoveryCheck){.armed = true, .require_paint = true, .all_ok = true};
         return;
     }
     if (step == 6) {

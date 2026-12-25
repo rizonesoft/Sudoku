@@ -36,17 +36,19 @@ enum { MOST_FAULTS = 5 };
    after an event that asks for nothing, so then it is asked for one pixel. When Windows takes less than it
    was asked for, all of it is drawn, and without that the next frame asks again. */
 static bool leaving; // the window closes; one that waits for its save first goes on asking
-static void ask_for_changes(im_window *win) {
+static void ask_for_changes_mode(im_window *win, bool sentinel) {
     if (leaving || retrying)
         return;
     static Picture is;
     im_dirty_list list;
+    im_caption_metrics native;
+    title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
     layout(&view);
     bool all = !menu_step(&view);
     picture_take(&view, &is, win->last_width, win->last_height);
     im_dirty_init(&list, win->last_width, win->last_height);
     picture_changes(&drawn, &is, &list);
-    if (!list.count)
+    if (!list.count && sentinel)
         im_dirty_add(&list, (im_irect){0, 0, 1, 1});
     for (uint32_t i = 0; i < list.count && !all; i++) {
         im_irect r = list.rects[i];
@@ -58,6 +60,7 @@ static void ask_for_changes(im_window *win) {
             display_failure(win);
     }
 }
+static void ask_for_changes(im_window *win) { ask_for_changes_mode(win, false); }
 /* A closing that would lose changes is asked about in the window. */
 static bool request_close(im_window *win) {
     leaving = flow_close(&flow);
@@ -524,7 +527,15 @@ static bool take(im_window *win, const im_event *e) {
                old_cell != view.hovered_cell || old_hover != view.hover || pending != view.tip.is_pending ||
                open != view.tip.is_open;
     // Where the window stands now there may be room for the message.
-    if (e->kind == IM_WINDOW_MOVED || e->kind == IM_DPI_CHANGED || e->kind == IM_DISPLAYS_CHANGED)
+    if (e->kind == IM_WINDOW_MOVED || e->kind == IM_DISPLAYS_CHANGED) {
+        too_tall = 0;
+        int before_h = win->height, before_left = view.native_left, before_right = view.native_right;
+        im_caption_metrics native;
+        title_reserve(&view, im_window_caption_metrics(win, &native) ? &native : NULL);
+        follow(win);
+        return win->height != before_h || view.native_left != before_left || view.native_right != before_right;
+    }
+    if (e->kind == IM_DPI_CHANGED)
         too_tall = 0;
     perform(win, command);
     if (e->kind !=
@@ -545,7 +556,7 @@ static bool event(im_window *win, const im_event *e) {
         accessible_update(&reader);
     }
     if (taken && e->kind != IM_THEME_CHANGED && e->kind != IM_DPI_CHANGED)
-        ask_for_changes(win);
+        ask_for_changes_mode(win, true);
     save_unseen(win);
     return taken;
 }

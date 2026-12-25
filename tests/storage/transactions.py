@@ -2024,9 +2024,16 @@ class Transactions(unittest.TestCase):
             )
             return self.line(app, limit)
 
+        def arm(require_paint=False):
+            key = ord("0") + (27 if require_paint else 26)
+            self.assertTrue(
+                ui.SendMessageTimeoutW(hwnd, 0x100, key, 0, 0, 15000, None)
+            )
+
         baseline = {}
         verified = set()
         for dpi, (x, y) in sorted(monitors.items()):
+            arm(require_paint=(ui.GetDpiForWindow(hwnd) != dpi))
             self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
             self.assertEqual(ui.GetDpiForWindow(hwnd), dpi)
             self.assertTrue(ui.UpdateWindow(hwnd))
@@ -2080,6 +2087,7 @@ class Transactions(unittest.TestCase):
             self.assertEqual(paint(25), b"parts ok\n")
             ui.ShowWindow(hwnd, 6)
             self.assertTrue(ui.IsIconic(hwnd))
+            arm()
             ui.ShowWindow(hwnd, 9)
             self.assertTrue(ui.UpdateWindow(hwnd))
             self.assertEqual(paint(25), b"parts ok\n")
@@ -2091,6 +2099,7 @@ class Transactions(unittest.TestCase):
             )
             self.assertTrue(cover)
             self.assertTrue(ui.UpdateWindow(cover))
+            arm()
             self.assertTrue(ui.DestroyWindow(cover))
             self.assertTrue(ui.UpdateWindow(hwnd))
             self.assertEqual(paint(25), b"parts ok\n")
