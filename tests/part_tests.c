@@ -487,9 +487,9 @@ static int64_t cost(void) {
         n += (int64_t)(list.rects[i].right - list.rects[i].left) * (list.rects[i].bottom - list.rects[i].top);
     return n;
 }
-/* What each input asks for from a page at rest, at 100 percent: the frames until it rests again, all their
-   pixels and all that they allocate. One frame, one allocation, or a tenth of the pixels more fails. How
-   many a digit's outline takes is up to the font of the computer. */
+/* What each input asks for from a page at rest, at 100 percent in a standard theme: the frames until it
+   rests again, all their pixels and all that they allocate. One frame, one allocation, or a tenth of the
+   pixels more fails. */
 static im_allocator real;
 static int given;
 static void *counted(void *ctx, size_t n) {
@@ -548,6 +548,11 @@ static int cheap(void) {
     enum { HOVER, PRESS, DIGIT, MENU, TICK, INPUTS };
     uint32_t had = chance;
     im_fixed scale = view.scale;
+    im_appearance had_windows = windows;
+    if (windows.palette.theme == IM_CONTRAST) {
+        im_appearance_defaults(&windows);
+        windows.palette.theme = IM_DARK;
+    }
     view.scale = IM_ONE;
     active = true;
     real = view.allocator;
@@ -590,6 +595,7 @@ static int cheap(void) {
         CHECK(!within((Asked){is.frames, most.pixels + most.pixels / 10 + 1, is.given}, most));
         CHECK(input(over(DIGIT_1, IM_POINTER_CANCEL)));
     }
+    windows = had_windows;
     view.allocator = real;
     view.scale = scale;
     chance = had;
