@@ -153,11 +153,19 @@ FIRST = {
     ),
     "waiting": ("cancel", "While a puzzle is made, Cancel is the only one"),
 }
-# What only one device does, told in the sentences under the table.
+# What not every device does, told in the sentences under the table.
 ALONE = {
-    "wheel in calendar": ("mouse", "month before", "turns the months of the calendar"),
-    "wheel in question": ("mouse", "words down", "scrolls the words of a question"),
-    "drag in question": ("touch", "words down", "A finger can drag those words"),
+    "wheel in calendar": (
+        ("mouse",),
+        "month before",
+        "turns the months of the calendar",
+    ),
+    "wheel in question": (("mouse",), "words down", "scrolls the words of a question"),
+    "drag in question": (
+        ("touch", "pen"),
+        "words down",
+        "A finger or a pen can drag those words",
+    ),
 }
 
 
@@ -316,9 +324,9 @@ def gesture_faults(text, listing):
     _, real = done(listing)
     table = dict(rows(text.split("<!-- gestures -->")[1]))
     faults = []
-    for name, (device, effect, words) in ALONE.items():
+    for name, (devices, effect, words) in ALONE.items():
         does = {d: e for d, e in real.pop(name, {}).items() if e != "nothing"}
-        if does != {device: effect} or words not in text:
+        if does != dict.fromkeys(devices, effect) or words not in text:
             faults.append(name)
     if set(real) != set(GESTURES) or set(table) != {
         where for where, _, _ in GESTURES.values()
@@ -652,7 +660,8 @@ class Readme(unittest.TestCase):
             ("pen again in failed\tstart", "pen again in failed\tcancel"),
             ("mouse start in question\tstart", "mouse start in question\tnothing"),
             ("pen entry in more\tcolour", "pen entry in more\tnothing"),
-            ("pen drag in question\tnothing", "pen drag in question\twords down"),
+            ("pen drag in question\twords down", "pen drag in question\tnothing"),
+            ("mouse drag in question\tnothing", "mouse drag in question\twords down"),
         ):
             self.assertIn(old, listing)
             self.assertTrue(gesture_faults(text, listing.replace(old, new)), new)

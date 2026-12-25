@@ -1,6 +1,7 @@
 /* The seven settings: what each is called, where it is kept, what it changes, and its card in the dialog.
    The SDK's switches own their presses, their drag and their movement. The drawing is that of the design. */
 #include "window.h"
+#include <input.h>
 #include <impossible/text.h>
 
 #define DIP(x) ((x) * IM_ONE)

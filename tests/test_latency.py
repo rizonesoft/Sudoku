@@ -1,0 +1,54 @@
+"""What tools/latency.py makes of the times that it is given: slow, missing or within the limit."""
+
+import unittest
+
+from tools import latency
+
+
+def found(**other):
+    times = {kind: [10.0] * count for kind, (_, count) in latency.KINDS.items()}
+    return {**times, **other}
+
+
+class Latency(unittest.TestCase):
+    def test_within(self):
+        self.assertEqual(latency.judge(found()), [])
+        # Two of forty may be slow: that is what the 95th percentile leaves.
+        self.assertEqual(latency.judge(found(hover=[10.0] * 38 + [900.0] * 2)), [])
+
+    def test_too_slow(self):
+        for kind, (name, count) in latency.KINDS.items():
+            slow = [10.0] * (count - 3) + [51.0] * 3
+            faults = latency.judge(found(**{kind: slow}))
+            self.assertEqual(faults, [f"{name}: 51.0 ms, the limit is 50"])
+
+    def test_missing(self):
+        self.assertEqual(
+            latency.judge(found(click=[10.0] * 39)),
+            ["a click to its picture: 39 times of 40"],
+        )
+        self.assertEqual(len(latency.judge({})), len(latency.KINDS))
+        self.assertEqual(
+            latency.judge({"no picture": "a hover to its picture"}),
+            ["a hover to its picture: no picture came"],
+        )
+
+    def test_rounds(self):
+        """One quiet round is enough, and three slow ones are a fault."""
+        rounds = [[60.0] * 20, [20.0] * 20, [90.0] * 20]
+        self.assertEqual(latency.best(lambda: rounds.pop(0)), [20.0] * 20)
+        self.assertEqual(rounds, [[90.0] * 20])
+        rounds = [[80.0] * 20, [60.0] * 20, [90.0] * 20]
+        self.assertEqual(latency.best(lambda: rounds.pop(0)), [60.0] * 20)
+        self.assertEqual(rounds, [])
+
+    def test_squares(self):
+        """Every input goes to another square, inside the puzzle of the measured window."""
+        spots = [latency.square(i) for i in range(81)]
+        self.assertEqual(len(set(spots)), 81)
+        for spot in spots:
+            self.assertTrue(20 < spot & 0xFFFF < 656 and 80 < spot >> 16 < 716)
+
+
+if __name__ == "__main__":
+    unittest.main()

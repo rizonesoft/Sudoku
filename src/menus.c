@@ -2,6 +2,7 @@
    the entries, the rectangles and the drawing are those of the design. */
 #include "window.h"
 #include <button.h>
+#include <input.h>
 #include <layer.h>
 #include <impossible/text.h>
 #include <impossible/win_host.h>
@@ -491,16 +492,27 @@ static bool arrow(View *v, im_surface *s, const Style *style, bool down) {
     return im_icon_draw(s, v->allocator, down ? IM_ICON_CHEVRON_DOWN_SMALL : IM_ICON_CHEVRON_UP_SMALL,
                         IM_ICON_REGULAR, b, style->colour[PRIMARY], style->colour[PRIMARY], false);
 }
-bool menu_draw(View *v, im_surface *s, const Style *style) {
+bool menu_step(View *v) {
     Menus *m = &v->menus;
+    if (question_shown(v) && !question_place(v))
+        return false;
+    if (v->calendar.open)
+        calendar_place(v);
     if (!menu_shown(v))
-        return !v->calendar.open || calendar_draw(v, s, style);
+        return true;
     im_menu_tick(&m->menu, m->menu.generation, v->now_ms);
     if (!place(v, m->menu.options.touch))
         return false;
     im_fixed limit = m->menu.layout.extent - m->menu.layout.height;
     if (m->menu.offset > limit)
         m->menu.offset = limit;
+    return true;
+}
+bool menu_draw(View *v, im_surface *s, const Style *style) {
+    Menus *m = &v->menus;
+    if (!menu_shown(v))
+        return !v->calendar.open || calendar_draw(v, s, style);
+    im_fixed limit = m->menu.layout.extent - m->menu.layout.height;
     flyout_draw(s, style, m->box);
     im_rect view = moved(m->menu.layout.viewport, m->box.left, m->box.top);
     if (!im_layer_push_clip_rect(s->layers, device_box(view, s->scale)))

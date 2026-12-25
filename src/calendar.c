@@ -1,5 +1,6 @@
 /* The calendar of the puzzle of the day: Monday first, today filled, the chosen day ringed. */
 #include "window.h"
+#include <input.h>
 #include <impossible/text.h>
 
 #define DIP(x) ((x) * IM_ONE)
@@ -96,7 +97,7 @@ static void turn(Calendar *c, int by) {
 }
 
 /* Under the button of its menu, wherever that stands by now, as far as the window has room. */
-static void place(View *v) {
+void calendar_place(View *v) {
     Calendar *c = &v->calendar;
     im_fixed left = 0, top = 0;
     for (int i = 0; i < v->count; i++)
@@ -125,7 +126,7 @@ bool calendar_open(View *v) {
     if (!read_day(v))
         return true;
     look_at(c, ordinal(c->chosen.day ? c->chosen : c->today));
-    place(v);
+    calendar_place(v);
     return true;
 }
 void calendar_close(View *v) { v->calendar.open = false; }
@@ -297,7 +298,6 @@ static void month_name(const View *v, char *out, im_fixed room) {
 }
 bool calendar_draw(View *v, im_surface *s, const Style *style) {
     Calendar *c = &v->calendar;
-    place(v); // the window may have another size now
     flyout_draw(s, style, c->box);
     char text[32];
     month_name(v, text, DIP(200 - 16));

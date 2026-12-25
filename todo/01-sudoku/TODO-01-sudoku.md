@@ -1470,6 +1470,8 @@ The design was approved by eye, so the program is looked at too. No other sectio
 
 ## 28. Drawing only what changed
 
+> **Started:** 2026-12-25T04:40:42Z
+
 A hover, a press or a tick of the clock draws its own part of the window, not all of it.
 
 **Current state, measured 2026-12-22:** The program asks for its whole window after every change (`im_window_invalidate` in `src/main.c`). At 150 percent, 675 by 984 pixels, on a computer that was 57 to 65 percent busy, a whole frame takes 23 ms, and a press or a move to its picture 26 to 28 ms at the median and at most 39 ms, but for one click of 67 ms. A press that comes after 120 quick moves takes up to 62 ms, because each frame that is drawn on the way holds it up. The operator found Calculator slow for the same reason on 2026-12-22. A hover without a button was not measured: the private desktop has no real pointer, so Windows ends it at once. **Corrected 2026-12-24:** The section also answers the apps lane's Heliograph request 1798015428774518-c450b3, to adopt SDK commit 8a4589b77903a2ba00a62b12b8ff2f167b656181 or a newer one: its faster drawing and `limits` belong here, the readme, the website and the family rows to §31. The request is closed when both are stamped.
@@ -1505,11 +1507,11 @@ A hover, a press or a tick of the clock draws its own part of the window, not al
 2. Ask for parts. Done when: the comparison passes for every change.
 3. Measure. Done when: the numbers are in `docs/performance.md`.
 
-- [ ] Compare in `tests/part_tests.c` the frame drawn in parts with a whole frame after each step of a random walk of 2,000 events over page, message, menu, calendar, dialogs, pause and scrolling, at 100, 150 and 300 percent and in a contrast theme. Done when: every pixel is equal, and a box that is one pixel too small, a forgotten old box and a forgotten ring each fail. Cheaper substitute: three pictures.
-- [ ] Give the boxes of what changed from `src/window.c` and `src/grid.c` to `im_window_invalidate_rects` in `src/main.c`. Done when: a hover on a key asks for the two keys, a digit for its square and what depends on it, and a tick of the clock for the clock, as the test counts. Cheaper substitute: the whole window.
-- [ ] Draw only inside `canvas->dirty_rects` in `render` of `src/window.c`. Done when: a hover draws less than a tenth of the pixels of a whole frame, counted by the test. Cheaper substitute: a clip around whole work.
-- [ ] Ask for the whole window after the changes named in the rules and after a frame that failed. Done when: `tests/live_window.c` moves the window to the other scale, covers it, minimises it and lets a frame fail, and the next picture is that of a whole frame each time. Cheaper substitute: whatever Windows asks for.
-- [ ] Measure press, move, click and a press after 120 quick moves to their picture at 150 percent. Done when: each is under 50 ms at the 95th percentile, and `docs/performance.md` has the numbers beside those above. Cheaper substitute: the time of `render` alone.
+- [x] Compare in `tests/part_tests.c` the frame drawn in parts with a whole frame after each step of a random walk of 2,000 events over page, message, menu, calendar, dialogs, pause and scrolling, at 100, 150 and 300 percent and in a contrast theme. Done when: every pixel is equal, and a box that is one pixel too small, a forgotten old box and a forgotten ring each fail. Cheaper substitute: three pictures.
+- [x] Give the boxes of what changed from `src/window.c` and `src/grid.c` to `im_window_invalidate_rects` in `src/main.c`. Done when: a hover on a key asks for the two keys, a digit for its square and what depends on it, and a tick of the clock for the clock, as the test counts. Cheaper substitute: the whole window.
+- [x] Draw only inside `canvas->dirty_rects` in `render` of `src/window.c`. Done when: a hover draws less than a tenth of the pixels of a whole frame, counted by the test. Cheaper substitute: a clip around whole work.
+- [x] Ask for the whole window after the changes named in the rules and after a frame that failed. Done when: `tests/live_window.c` moves the window to the other scale, covers it, minimises it and lets a frame fail, and the next picture is that of a whole frame each time. Cheaper substitute: whatever Windows asks for.
+- [x] Measure press, move, click and a press after 120 quick moves to their picture at 150 percent. Done when: each is under 50 ms at the 95th percentile, and `docs/performance.md` has the numbers beside those above. Cheaper substitute: the time of `render` alone.
 - [ ] Commit: `window: draw only what changed`
 
 **Test checkpoint:** `python3 ../SDK/tools/prove.py .`, `python3 tools/check_native.py`, `python3 -m unittest tests.test_window.Window.test_parts` and `python3 tools/latency.py` exit 0, and `tests/part_tests.c` fails when one box is made a pixel smaller.

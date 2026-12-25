@@ -7,6 +7,7 @@
 static bool open_probe(im_window *win, bool activate);
 static bool close_probe(void);
 static bool invalidate(im_window *win, int left, int top, int right, int bottom);
+static bool request_frame(im_window *win, uint32_t delay);
 static bool set_icon(im_window *win, const uint32_t *pixels, int width, int height);
 static bool set_caption(im_window *win, int height, im_caption_test test);
 static bool set_size(im_window *win, int width, int height);
@@ -21,7 +22,9 @@ static char **own_name(int *count);
 #define im_window_open open_probe
 #define im_window_run_loop close_probe
 #define im_window_invalidate invalidate
+#define im_window_request_frame request_frame
 #include "../../src/main.c"
+#undef im_window_request_frame
 #undef im_window_invalidate
 #undef im_window_run_loop
 #undef im_window_open
@@ -58,6 +61,9 @@ static bool set_size(im_window *win, int width, int height) {
 static bool invalidate(im_window *win, int left, int top, int right, int bottom) {
     return !broken && im_window_invalidate(win, left, top, right, bottom);
 }
+static bool request_frame(im_window *win, uint32_t delay) {
+    return !broken && im_window_request_frame(win, delay);
+}
 
 /* A disk that stays full until it is told otherwise. The SDK writes a part of the file and stops there. */
 static bool full;
@@ -86,7 +92,7 @@ static bool control(im_window *win, const im_event *e) {
         broken = true;
         tick(win);
         broken = false;
-        im_print(file.dirty ? "pending\n" : "published\n");
+        im_print(file.dirty && failed ? "pending\n" : "lost\n");
         return true;
     }
     if (e->key == 'D') {

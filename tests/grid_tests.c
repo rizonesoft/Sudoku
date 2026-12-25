@@ -52,9 +52,10 @@ static View view;
 static Game game;
 static uint32_t a[1064 * 900], b[1064 * 900];
 static im_surface dest = {.width = 900, .height = 1064, .stride = 900, .pixels = a, .scale = IM_ONE};
+static const Piece page = {a, 900, 900, 1064, {0, 0, 900, 1064}};
 static Style style;
 static bool paint(int count) {
-    return grid_draw(&view, &dest, &style, view.allocator) && view.board.repainted == count;
+    return grid_draw(&view, &page, &style, view.allocator) && view.board.repainted == count;
 }
 static int states(im_appearance *system) {
     Position *p = &game.board;
@@ -78,7 +79,7 @@ static int states(im_appearance *system) {
     if (a[underline] != style.colour[CLASH_TEXT])
         return 64;
     p->selected = 80;
-    if (!grid_draw(&view, &dest, &style, view.allocator) || a[underline] != style.colour[WARN] ||
+    if (!grid_draw(&view, &page, &style, view.allocator) || a[underline] != style.colour[WARN] ||
         cells[0].ink != PRIMARY)
         return 65;
     view.clashes = false;
@@ -92,12 +93,12 @@ static int states(im_appearance *system) {
         return 68;
     view.same = view.peers = false;
     p->selected = 1;
-    if (!grid_draw(&view, &dest, &style, view.allocator) || cells[0].fill != SQUARE ||
+    if (!grid_draw(&view, &page, &style, view.allocator) || cells[0].fill != SQUARE ||
         cells[9].fill != SQUARE)
         return 69;
     // The page behind the start's questions has no puzzle, so no square of it is chosen.
     view.same = view.peers = view.vacant = true;
-    if (!grid_draw(&view, &dest, &style, view.allocator) || cells[1].fill != SQUARE ||
+    if (!grid_draw(&view, &page, &style, view.allocator) || cells[1].fill != SQUARE ||
         cells[0].fill != SQUARE || cells[9].fill != SQUARE)
         return 93;
     view.same = view.peers = view.vacant = false;
@@ -136,7 +137,7 @@ static int states(im_appearance *system) {
     handle(&view, &(im_event){.kind = IM_POINTER_LEAVE});
     view.entering = true;
     game.clues[14] = p->grid[14] = 6;
-    if (!grid_draw(&view, &dest, &style, view.allocator) || cells[14].ink != PRIMARY || !cells[14].fixed)
+    if (!grid_draw(&view, &page, &style, view.allocator) || cells[14].ink != PRIMARY || !cells[14].fixed)
         return 87;
     system->palette.theme = IM_CONTRAST;
     system->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT] = style.colour[PRIMARY];
@@ -258,12 +259,13 @@ int grid_tests(void) {
         size_t bytes = (size_t)dest.stride * dest.height * 4;
         memset(a, n, bytes);
         memset(b, n, bytes);
-        if (!grid_draw(&view, &dest, &style, view.allocator))
+        const Piece one = {a, 900, dest.width, dest.height, {0, 0, dest.width, dest.height}};
+        Piece fresh = one;
+        fresh.pixels = b;
+        if (!grid_draw(&view, &one, &style, view.allocator))
             return 78;
         Grid saved = view.board;
         view.board = (Grid){0};
-        im_surface fresh = dest;
-        fresh.pixels = b;
         if (!grid_draw(&view, &fresh, &style, view.allocator) || view.board.repainted != 81 ||
             memcmp(a, b, bytes))
             return 79;
@@ -282,12 +284,13 @@ int grid_tests(void) {
         view.grid.right = place.right + further * IM_ONE;
         memset(a, 0, bytes);
         memset(b, 0, bytes);
-        if (!grid_draw(&view, &dest, &style, view.allocator) || (width && view.board.image.width != width))
+        const Piece one = {a, dest.stride, dest.width, dest.height, {0, 0, dest.width, dest.height}};
+        Piece fresh = one;
+        if (!grid_draw(&view, &one, &style, view.allocator) || (width && view.board.image.width != width))
             return 80;
         width = view.board.image.width;
         Grid saved = view.board;
         view.board = (Grid){0};
-        im_surface fresh = dest;
         fresh.pixels = b;
         if (!grid_draw(&view, &fresh, &style, view.allocator) || memcmp(a, b, bytes))
             return 81;

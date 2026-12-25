@@ -88,6 +88,17 @@ static int metrics(void) {
     return 0;
 }
 
+static bool ground(const Piece *piece, const Style *style, void *context) {
+    (void)context;
+    surface_draw(piece, style, !im_has_argument(L"--inactive"), !im_has_argument(L"--refused"));
+    return true;
+}
+static bool bare(im_surface *s, const Style *style, void *context) {
+    (void)s;
+    (void)style;
+    (void)context;
+    return true;
+}
 int im_main(void) {
     if (im_has_argument(L"--advances"))
         return metrics();
@@ -140,8 +151,8 @@ int im_main(void) {
         ++slot;
     }
     uint32_t test_pixel = 0;
-    im_surface probe = {.pixels = &test_pixel, .width = 1, .height = 1, .stride = 1, .scale = IM_ONE};
-    surface_draw(&probe, &style, true, true);
+    const Piece dot = {&test_pixel, 1, 1, 1, {0, 0, 1, 1}};
+    surface_draw(&dot, &style, true, true);
     if (test_pixel != system.palette.slot[IM_SLOT_COLOR_WINDOW])
         return 56;
     if (!im_has_argument(L"--contrast")) {
@@ -151,16 +162,16 @@ int im_main(void) {
             return 9;
         system.transparency_enabled = true;
         appearance(&style, &system, USE_LIGHT);
-        surface_draw(&probe, &style, true, true);
+        surface_draw(&dot, &style, true, true);
         if (test_pixel >> 24 != 204)
             return 57;
-        surface_draw(&probe, &style, false, true);
+        surface_draw(&dot, &style, false, true);
         if (test_pixel != style.colour[BASE])
             return 58;
-        surface_draw(&probe, &style, true, false);
+        surface_draw(&dot, &style, true, false);
         if (test_pixel >> 24 != 255 || test_pixel == style.colour[BASE])
             return 59;
-        surface_draw(&probe, &style, true, true);
+        surface_draw(&dot, &style, true, true);
         if (test_pixel >> 24 != 204)
             return 60;
         if (im_has_argument(L"--palette")) {
@@ -186,9 +197,11 @@ int im_main(void) {
     }
     static uint32_t pixels[90 * 132];
     im_surface dst = {.pixels = pixels, .width = 90, .height = 132, .stride = 90, .scale = IM_ONE};
-    surface_draw(&dst, &style, !im_has_argument(L"--inactive"), !im_has_argument(L"--refused"));
-    if (im_has_argument(L"--type") &&
-        !surface_foreground(&dst, &style, (im_allocator){allocate, resize, release, NULL}, specimen, NULL))
+    im_dirty_list all;
+    im_dirty_init(&all, 90, 132);
+    im_dirty_add(&all, (im_irect){0, 0, 90, 132});
+    if (!surface_pieces(&dst, &style, (im_allocator){allocate, resize, release, NULL}, &all, ground,
+                        im_has_argument(L"--type") ? specimen : bare, NULL))
         return 12;
     for (int i = 0; i < 132; ++i)
         if (!values(pixels + 90 * i, 90))
