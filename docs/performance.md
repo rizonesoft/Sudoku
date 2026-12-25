@@ -9,17 +9,17 @@ Measured on 25 December 2026 with `python3 tools/latency.py`, in a window of 675
 
 | From | Before, median | Now, median | Now, 95th percentile |
 | --- | --- | --- | --- |
-| a hover | not measured | 1.7 ms | 2.5 ms |
-| a press | 26 to 27 ms | 1.5 ms | 2.0 ms |
-| a move off what is pressed | 26 to 28 ms | 1.7 ms | 2.1 ms |
-| a click on a square | 26 to 28 ms | 11.8 ms | 15.3 ms |
-| a press after 120 quick moves | 35 to 47 ms | 1.6 ms | 2.9 ms |
-| a digit typed into a square | not measured | 6.6 ms | 8.0 ms |
-| a click on the difficulty, to its menu | not measured | 25.5 ms | 27.9 ms |
+| a hover | not measured | 4.0 ms | 5.6 ms |
+| a press | 26 to 27 ms | 3.7 ms | 5.5 ms |
+| a move off what is pressed | 26 to 28 ms | 2.6 ms | 3.5 ms |
+| a click on a square | 26 to 28 ms | 13.9 ms | 16.6 ms |
+| a press after 120 quick moves | 35 to 47 ms | 2.2 ms | 7.0 ms |
+| a digit typed into a square | not measured | 8.1 ms | 11.4 ms |
+| a click on the difficulty, to its menu | not measured | 27.6 ms | 32.3 ms |
 
 A menu takes longest because it draws the whole window with its shadow; a click on a square changes the row, the column, the box and every equal digit with it.
 
-The limit is 50 ms at the 95th percentile. `tools/latency.py` ends with 1 when one of the seven is slower in three rounds in a row, or when an input gets no picture, and with 2 when it could not measure.
+The limit is 50 ms at the 95th percentile. `tools/latency.py` ends with 1 when one of the seven is slower in three rounds in a row, and with 2 when an input gets no picture or it could not measure.
 
 ## How is it measured?
 <!-- D01 T01 §28 -->
@@ -44,7 +44,7 @@ Every run of the tests holds them. The limits of `app.json` are read by Impossib
 | Start to the first picture that answers, slowest but one of 20 | 300 ms | `tools/measure.py` |
 | A kept puzzle is on the page | 2 seconds later | `tools/measure.py` |
 | Processor time in ten seconds of rest | 10 ms | `app.json` |
-| Private memory, and private working set, ten seconds after the start | 40 MB each | `tools/measure.py` |
+| Private bytes and working set 10 s after start, at 100% and 300% | 40 MB each | `tools/measure.py` |
 | Growth between 100 and 1,000 actions | 256 KB, 4 handles, no drawing or window object | `app.json` |
 | Size of `Sudoku.exe`, and its private memory | what they were, plus a tenth | `app.json` |
 | Pixels, frames and allocations of one input | see below | `tests/part_tests.c` |
@@ -61,7 +61,7 @@ A busy PC blurs a time, but not a count. `part-tests` counts what an input asks 
 | The pointer moves to another digit | 1 | 6,528 | 119 |
 | A digit is pressed | 2 | 15,602 | 349 |
 | A digit goes into a square | 1 | 27,142 | 507 |
-| A menu opens | 1 | 295,200 | 870 |
+| A menu opens | 1 | 295,200 | 1,247 |
 | The clock ticks | 1 | 1,632 | 78 |
 
 A menu draws the whole window, because it lies over the page with a shadow.

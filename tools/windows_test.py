@@ -3,6 +3,7 @@
 import functools
 import hashlib
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -93,16 +94,29 @@ def sdk_parts():
     }
 
 
-def released(program):
+def released(program, build=None):
     """Nothing when this is the Sudoku.exe that the build linked last from the files as they are, or else what is wrong."""
     program = Path(program)
-    said = program.parent / "Sudoku.sha256"
+    if program.name != "Sudoku.exe":
+        return f"{program} is not Sudoku.exe"
     if not program.is_file():
         return f"{program} is not there: build it first"
-    linked = said.read_text(encoding="utf-8").split() if said.is_file() else []
-    if hashlib.sha256(program.read_bytes()).hexdigest() not in linked:
+    build_dir = (
+        Path(build)
+        if build is not None
+        else Path(
+            os.environ.get(
+                "IMPOSSIBLE_BUILD",
+                ROOT / "build" / ("windows" if os.name == "nt" else "linux"),
+            )
+        )
+    )
+    said = build_dir / "Sudoku.sha256"
+    raw = said.read_text(encoding="utf-8").strip() if said.is_file() else ""
+    match = re.fullmatch(r"([0-9a-f]{64})  Sudoku\.exe", raw)
+    if not match or hashlib.sha256(program.read_bytes()).hexdigest() != match.group(1):
         return f"{program} is not what the build linked"
-    sources = [ROOT / "CMakeLists.txt", ROOT / "sdk.json"]
+    sources = [ROOT / "CMakeLists.txt", ROOT / "sdk.json", ROOT / "app.json"]
     sources += [p for folder in ("src", "engine") for p in (ROOT / folder).iterdir()]
     newest = max(sources, key=lambda p: p.stat().st_mtime_ns)
     if newest.stat().st_mtime_ns > said.stat().st_mtime_ns:

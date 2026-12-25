@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -43,15 +44,47 @@ def sdk():
     return app_json, program_limits
 
 
+def kill_tree(proc):
+    """Terminate a process and all descendants on both Linux/WSL and Windows."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill.exe", "/F", "/T", "/PID", str(proc.pid)],
+            check=False,
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=5)
+        except (ProcessLookupError, subprocess.TimeoutExpired):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def tool(name, *arguments):
-    done = subprocess.run(
+    proc = subprocess.Popen(
         [sys.executable, "-B", ROOT / "tools" / name, *map(str, arguments)],
-        check=False,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        timeout=700,
+        start_new_session=(os.name != "nt"),
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
-    return done.returncode, done.stdout + done.stderr
+    try:
+        out, err = proc.communicate(timeout=700)
+    except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        raise
+    return proc.returncode, out + err
 
 
 @needs_windows
@@ -81,11 +114,13 @@ class Planted(unittest.TestCase):
                 )
                 self.assertEqual(code, 1, said)
                 self.assertIn(f"TOO SLOW: from {name}: ", said)
+                self.assertIn(", the limit is 50", said)
         code, said = tool(
             "latency.py", "--planted", "--program", self.program("seldom")
         )
         self.assertEqual(code, 1, said)
         self.assertIn("TOO SLOW: from ", said)
+        self.assertIn(", the limit is 50", said)
 
     def test_a_late_start(self):
         code, said = tool(
@@ -103,8 +138,9 @@ class Planted(unittest.TestCase):
         )
         self.assertEqual(code, 1, said)
         for which in ("new", "kept"):
-            for name in ("private bytes", "private working set"):
-                self.assertIn(f"{which}: {name} are ", said)
+            for scale in ("100%", "300%"):
+                for name in ("private bytes", "private working set"):
+                    self.assertIn(f"{which} ({scale}): {name} are ", said)
 
     def test_what_is_lost_and_what_never_rests(self):
         """The limits of app.json, held by the SDK's own check."""
@@ -141,10 +177,17 @@ class Planted(unittest.TestCase):
     def test_a_program_that_grew(self):
         _, limits = sdk()
         held = json.loads((ROOT / "app.json").read_text(encoding="utf-8"))["limits"]
-        size = -(-(BUILD / "Sudoku.exe").stat().st_size // 1024)
         own = {"file_kb": held["file_kb"]}
-        self.assertEqual(limits.judge({"file_kb": size}, own), [])
-        wrong = limits.judge({"file_kb": size * 6 // 5}, own)
+        original = BUILD / "Sudoku.exe"
+        grown = Path(self.temp.name) / "grown.exe"
+        shutil.copyfile(original, grown)
+        extra = (original.stat().st_size // 5) + 1024
+        with grown.open("ab") as handle:
+            handle.write(b"\0" * extra)
+        self.assertEqual(
+            limits.judge(limits.measure(original, only="start", limits=held), own), []
+        )
+        wrong = limits.judge(limits.measure(grown, only="start", limits=held), own)
         self.assertEqual(len(wrong), 1)
         self.assertIn(limits.SAID["file_kb"], wrong[0])
 
@@ -163,11 +206,21 @@ class Program(unittest.TestCase):
 
     def test_only_what_was_built_is_measured(self):
         with tempfile.TemporaryDirectory() as folder:
-            program = Path(folder) / "Sudoku.exe"
+            folder = Path(folder)
+            other = folder / "planted.exe"
+            shutil.copyfile(BUILD / "planted.exe", other)
+            self.assertIn("is not Sudoku.exe", released(other))
+            program = folder / "Sudoku.exe"
             self.assertIn("build it first", released(program))
             shutil.copyfile(BUILD / "planted.exe", program)
             self.assertIn("not what the build linked", released(program))
-            shutil.copyfile(BUILD / "Sudoku.sha256", program.with_suffix(".sha256"))
+            # Even with a matching fabricated Sudoku.sha256 beside it, the build's authoritative file rejects it.
+            import hashlib
+
+            fake = hashlib.sha256(program.read_bytes()).hexdigest()
+            (folder / "Sudoku.sha256").write_text(
+                f"{fake}  Sudoku.exe\n", encoding="utf-8"
+            )
             self.assertIn("not what the build linked", released(program))
             for name in ("latency.py", "measure.py"):
                 code, said = tool(name, "--program", program)
@@ -175,8 +228,12 @@ class Program(unittest.TestCase):
                 self.assertIn("not measured", said)
             shutil.copyfile(BUILD / "Sudoku.exe", program)
             self.assertIsNone(released(program))
-            os.utime(program.with_suffix(".sha256"), (1, 1))
-            self.assertIn("build it again", released(program))
+            # A stale authoritative digest in build/ is refused.
+            fake_build = folder / "build"
+            fake_build.mkdir()
+            shutil.copyfile(BUILD / "Sudoku.sha256", fake_build / "Sudoku.sha256")
+            os.utime(fake_build / "Sudoku.sha256", (1, 1))
+            self.assertIn("build it again", released(program, build=fake_build))
 
 
 class NotMeasured(unittest.TestCase):
@@ -204,6 +261,63 @@ class NotMeasured(unittest.TestCase):
                 *(done(0, f'{mark} {{"hover": [1.0, '), done(1, f"{mark} {{}}")),
             ):
                 self.assertEqual(self.ends(module, **result), 2, (mark, result))
+        # NoPicture, incomplete counts, and wrong window size must return exit 2, never 1.
+        self.assertEqual(
+            self.ends(latency, **done(0, 'TIMES {"no picture": "a hover to its picture"}')),
+            2,
+        )
+        self.assertEqual(
+            self.ends(latency, **done(0, 'TIMES {"window": [450, 656]}')),
+            2,
+        )
+        self.assertEqual(
+            self.ends(
+                latency,
+                **done(
+                    0,
+                    f'TIMES {{"window": {json.dumps(latency.EXPECTED_WINDOW)}, "hover": [1.0]}}',
+                ),
+            ),
+            2,
+        )
+
+    def test_busy_starts_not_measured(self):
+        _, limits = sdk()
+        found = {
+            "starts": [400.0] * 4,
+            "pages": [500.0] * 4,
+            "new": {
+                "100%": {"private bytes": 10_000_000, "private working set": 8_000_000},
+                "300%": {"private bytes": 25_000_000, "private working set": 22_000_000},
+                "processor seconds at rest": 0.0,
+            },
+            "kept": {
+                "100%": {"private bytes": 10_000_000, "private working set": 8_000_000},
+                "300%": {"private bytes": 25_000_000, "private working set": 22_000_000},
+                "processor seconds at rest": 0.0,
+            },
+        }
+        with self.assertRaises(limits.NotMeasured):
+            measure.check_busy(found, [20.0] * 10, limits.too_busy)
+        # Quiet machine still reports a slow start instead of raising NotMeasured.
+        measure.check_busy(found, [1.0] * 10, limits.too_busy)
+
+    def test_measure_inside_requires_private_job(self):
+        fake_pd = SimpleNamespace(
+            require_private_job=mock.Mock(side_effect=RuntimeError("not private"))
+        )
+        fake_pl = SimpleNamespace(NotMeasured=RuntimeError, too_busy=mock.Mock())
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {"private_desktop": fake_pd, "program_limits": fake_pl},
+            ),
+            mock.patch("sys.path", list(sys.path)),
+        ):
+            options = SimpleNamespace(sdk=str(ROOT))
+            with self.assertRaisesRegex(RuntimeError, "not private"):
+                measure.inside(options)
+        fake_pd.require_private_job.assert_called_once_with()
 
     def test_rest(self):
         """One tick that Windows charges to a program at rest is none of its work; a tick in every look is."""
@@ -248,6 +362,11 @@ class Limits(unittest.TestCase):
                     held = {**good["limits"], name: value + 1}
                     said = self.faults(app_json, {**good, "limits": held})
                     self.assertTrue(any(name in line for line in said), said)
+                elif name in limits.ROOM:  # excessive file_kb or private_kb
+                    excess = 2 * value + limits.ROOM[name] + 1
+                    wrong = limits.judge({name: value}, {name: excess})
+                    self.assertEqual(len(wrong), 1, wrong)
+                    self.assertIn(limits.SAID[name], wrong[0])
 
     @staticmethod
     def faults(app_json, data):
@@ -295,13 +414,14 @@ class OwnPuzzle(unittest.TestCase):
                     env=env,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
+                    start_new_session=(os.name != "nt"),
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                 )
                 try:
                     self.assertEqual(done.wait(limit), code)
                 except subprocess.TimeoutExpired:
                     self.assertIsNone(code)
-                    done.terminate()  # stopped half way
-                    done.wait(30)
+                    kill_tree(done)
                 self.gone(planted)
                 self.assertEqual(kept.read_bytes(), b"the puzzle of a person")
                 self.assertEqual(kept.stat().st_mtime_ns, 10**18)

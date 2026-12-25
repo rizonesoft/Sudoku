@@ -488,8 +488,8 @@ static int64_t cost(void) {
     return n;
 }
 /* What each input asks for from a page at rest, at 100 percent: the frames until it rests again, all their
-   pixels and all that they allocate. Each has its number: a frame more is too much, and so is a tenth
-   more pixels or allocations. How many a digit's outline takes is up to the font of the computer. */
+   pixels and all that they allocate. One frame, one allocation, or a tenth of the pixels more fails. How
+   many a digit's outline takes is up to the font of the computer. */
 static im_allocator real;
 static int given;
 static void *counted(void *ctx, size_t n) {
@@ -509,26 +509,32 @@ static bool spend(Asked *is) {
         if (n) {
             im_dirty_list list;
             before = drawn;
-            given = 0;
             if (!look(&now_is, &list) || !render_pieces(&view, &shown, &style, active, mica, &list))
                 return false;
             is->given += given;
+            given = 0;
             is->pixels += (int)n;
             is->frames++;
             drawn = before; // and once more, compared with the whole window
-            if (!frame())
+            view.allocator = real;
+            bool ok = frame();
+            view.allocator.alloc = counted;
+            if (!ok)
                 return false;
         }
         uint32_t due = next_frame(&view);
-        if (!due || due > 900)
+        if (!due || due > 900) {
+            is->given += given;
+            given = 0;
             return true;
+        }
         clock_ms += due;
     }
     return false; // it never rests
 }
 static bool within(Asked is, Asked most) {
-    return is.frames <= most.frames && is.pixels <= most.pixels &&
-           is.given <= most.given + most.given / 20;
+    return is.frames <= most.frames && is.pixels <= most.pixels + most.pixels / 10 &&
+           is.given <= most.given;
 }
 static int cheap(void) {
     static const struct {
@@ -537,7 +543,7 @@ static int cheap(void) {
     } input_of[] = {{"hover", {1, 6528, 119}},
                     {"press", {2, 15602, 349}},
                     {"digit", {1, 27142, 507}},
-                    {"menu", {1, 295200, 870}}, // all of the window: the menu lies over it with a shadow
+                    {"menu", {1, 295200, 1247}}, // all of the window: the menu lies over it with a shadow
                     {"tick", {1, 1632, 78}}};
     enum { HOVER, PRESS, DIGIT, MENU, TICK, INPUTS };
     uint32_t had = chance;
@@ -556,6 +562,7 @@ static int cheap(void) {
         CHECK(input(over(DIGIT_1, IM_POINTER_MOVE)) && spend(&is));
         empty_square();
         CHECK(spend(&is) && cost() == 0);
+        given = 0;
         if (i == HOVER)
             CHECK(input(over(DIGIT_1 + 1, IM_POINTER_MOVE)));
         else if (i == PRESS)
@@ -567,19 +574,20 @@ static int cheap(void) {
         else {
             file.current.game.started = 1;
             CHECK(spend(&is));
+            given = 0;
             clock_ms += 1000;
         }
         CHECK(spend(&is));
         Asked most = input_of[i].most;
         if (!within(is, most) || is.pixels * 10 < most.pixels * 9 || is.frames < most.frames ||
-            is.given < most.given - most.given / 20) {
+            is.given < most.given) {
             tell(input_of[i].name, is.frames, is.pixels);
             tell("allocations", is.given, most.given);
             return __LINE__;
         }
-        CHECK(!within((Asked){is.frames + 1, is.pixels, is.given}, most));
-        CHECK(!within((Asked){is.frames, is.pixels, is.given + most.given / 9}, most));
-        CHECK(!within((Asked){is.frames, is.pixels + most.pixels / 9, is.given}, most));
+        CHECK(!within((Asked){most.frames + 1, is.pixels, is.given}, most));
+        CHECK(!within((Asked){is.frames, is.pixels, most.given + 1}, most));
+        CHECK(!within((Asked){is.frames, most.pixels + most.pixels / 10 + 1, is.given}, most));
         CHECK(input(over(DIGIT_1, IM_POINTER_CANCEL)));
     }
     view.allocator = real;

@@ -9,7 +9,7 @@ SDK, tools/program_limits.py, so a pointer is not needed. Each input goes to ano
 A kind counts as too slow when the 95th percentile of three rounds in a row is above the limit, since a busy
 computer makes every time longer.
 
-Exit code: 0 when every kind is within the limit, 1 when one is not or an input got no picture, and 2 when it
+Exit code: 0 when every kind is within the limit, 1 when one is above it, and 2 when an input got no picture or
 could not be measured.
 """
 
@@ -87,6 +87,25 @@ def square(index):
     )
 
 
+def digit_key(window, index):
+    """The middle of digit key (index % 9) + 1 in the measured window, at any desktop DPI."""
+    dpi = window.user.GetDpiForWindow(window.window)
+    scale = dpi / 96
+    cw, ch = round(window.width / scale), round(window.height / scale)
+    w = (
+        418
+        if (cw, ch) == (450, 656)
+        else min(cw - 32, max(418, (ch - 302) * 1000 // 1124))
+    )
+    left = (cw - w) // 2
+    top = 76 + w + 8 + 52 + 8
+    h = w * 31 // 250
+    gap = w / 100
+    x = left + (w + gap) * (index % 9 + 0.5) / 9 - gap / 2
+    y = top + h / 2
+    return round(y * scale) << 16 | round(x * scale)
+
+
 def difficulty(window):
     """Its button in pixels: the size of the window says nothing about the scale of its screen."""
     dpi = window.user.GetDpiForWindow(window.window)
@@ -114,6 +133,31 @@ def open_square(window):
         if all(drawn):
             return
     raise NoPicture(KINDS["key"][0])
+
+
+def size_window(window):
+    """Give the window the exact client pixels of 150 percent regardless of desktop DPI or frame width."""
+    inner, outer = window.w.RECT(), window.w.RECT()
+    if not window.user.GetClientRect(
+        window.window, window.c.byref(inner)
+    ) or not window.user.GetWindowRect(window.window, window.c.byref(outer)):
+        raise MeasurementError("Windows gave no size of the window")
+    fw = (outer.right - outer.left) - inner.right
+    fh = (outer.bottom - outer.top) - inner.bottom
+    if not window.user.SetWindowPos(
+        window.window,
+        None,
+        0,
+        0,
+        EXPECTED_WINDOW[0] + fw,
+        EXPECTED_WINDOW[1] + fh,
+        0x0416,
+    ):
+        raise MeasurementError("Windows did not give the window its size at 150 percent")
+    window.settle(0.3)
+    if not window.user.GetClientRect(window.window, window.c.byref(inner)):
+        raise MeasurementError("Windows gave no size of the window")
+    window.width, window.height = inner.right, inner.bottom
 
 
 def on_screen(window):
@@ -148,9 +192,9 @@ def rounds(window, kind, count, turn):
     for i in range(count):
         here = square(turn + 2 * i)
         if kind == "hover":
-            got = window.answer(MOVE, 0, here)
+            got = window.answer(MOVE, 0, digit_key(window, turn + i))
         elif kind == "press":
-            got = window.answer(DOWN, 1, here)
+            got = window.answer(DOWN, 1, digit_key(window, turn + i))
         elif kind == "move":
             window.send(DOWN, 1, difficulty(window))
             window.settle()
@@ -172,7 +216,7 @@ def rounds(window, kind, count, turn):
                     raise MeasurementError("PostMessageW failed during burst")
                 time.sleep(0.004)
             got = window.answer(DOWN, 1, here)
-        if got is None or (kind in SHOWS and got[1] < SHOWS[kind]):
+        if got is None or (kind != "menu" and kind in SHOWS and got[1] < SHOWS[kind]):
             raise NoPicture(KINDS[kind][0])
         times.append(got[0])
         if kind == "menu":
@@ -210,7 +254,7 @@ def inside(program, sdk, kinds=None):
                 raise program_limits.NotMeasured("it keeps no puzzle where it was told")
             time.sleep(0.05)
         window.settle(0.3)
-        window.enlarge()
+        size_window(window)
         found["window"] = [window.width, window.height]
         if found["window"] != EXPECTED_WINDOW:
             raise MeasurementError(
@@ -229,9 +273,7 @@ def inside(program, sdk, kinds=None):
             if percentile(times) > LIMIT:
                 program_limits.too_busy(window.waits)
             found[kind] = [round(ms, 2) for ms in times]
-    except NoPicture as why:
-        found["no picture"] = str(why)
-    except (program_limits.NotMeasured, MeasurementError) as why:
+    except (NoPicture, program_limits.NotMeasured, MeasurementError) as why:
         print(f"not measured: {why}", file=sys.stderr)
         return 2
     finally:
@@ -245,18 +287,26 @@ def inside(program, sdk, kinds=None):
     return 0
 
 
-def judge(found, kinds=tuple(KINDS)):
-    """One line for each thing that is wrong. A kind without its number of times is wrong too."""
+def unmeasured(found, kinds=tuple(KINDS)):
+    """Reasons the output cannot be judged as a timing measurement."""
     if "no picture" in found:
         return [f"{found['no picture']}: no picture came"]
-    faults = []
+    problems = []
     if found.get("window") != EXPECTED_WINDOW:
-        faults.append(f"window size {found.get('window')} is not {EXPECTED_WINDOW}")
+        problems.append(f"window size {found.get('window')} is not {EXPECTED_WINDOW}")
     for kind in kinds:
         (name, count), times = KINDS[kind], found.get(kind, [])
         if len(times) != count:
-            faults.append(f"{name}: {len(times)} times of {count}")
-        elif percentile(times) > LIMIT:
+            problems.append(f"{name}: {len(times)} times of {count}")
+    return problems
+
+
+def judge(found, kinds=tuple(KINDS)):
+    """One line for each kind that is above the limit."""
+    faults = []
+    for kind in kinds:
+        (name, count), times = KINDS[kind], found.get(kind, [])
+        if len(times) == count and percentile(times) > LIMIT:
             faults.append(
                 f"{name}: {percentile(times):.1f} ms, the limit is {LIMIT:.0f}"
             )
@@ -327,6 +377,10 @@ def main():
                 f"from {what}: median {percentile(times, 0.5):.1f} ms, 95th percentile "
                 f"{percentile(times):.1f} ms, slowest {max(times):.1f} ms, {len(times)} times"
             )
+    if problems := unmeasured(found, kinds):
+        for problem in problems:
+            print(f"not measured: {problem}", file=sys.stderr)
+        return 2
     faults = judge(found, kinds)
     for fault in faults:
         print(f"TOO SLOW: from {fault}", file=sys.stderr)

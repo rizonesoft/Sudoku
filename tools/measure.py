@@ -61,7 +61,7 @@ def one_start(program, client, home, kept):
         shown = app.first_frame()
         app.listen(client)
         app.wait(
-            lambda: "Notes" in app.names() and app.names()["Notes"],
+            lambda: app.names().get("Notes", False),
             "no puzzle came",
             60,
         )
@@ -112,12 +112,32 @@ def rest(app):
     return min(looks)
 
 
-def inside(options):
-    import drive
+def scheduler_waits(samples=3):
+    """Measure how long a 1 ms sleep overshoots while threads wait for the processor."""
+    waits = []
+    for _ in range(samples):
+        start = time.perf_counter()
+        time.sleep(0.001)
+        waits.append((time.perf_counter() - start) * 1000 - 1)
+    return waits
 
+
+def check_busy(found, waits, too_busy):
+    """Raise NotMeasured via too_busy when a timing failure happens on a contended machine."""
+    if any(line.startswith(("the window took", "the puzzle took")) for line in judge(found)):
+        too_busy(waits)
+
+
+def inside(options):
+    sys.path.insert(0, str(Path(options.sdk) / "tools"))
+    import private_desktop
+    import program_limits
+
+    private_desktop.require_private_job()
+    import drive
     drive.own_pixels()
     mine = drive.persons_file()
-    found = {"starts": [], "pages": [], **machine()}
+    found, waits = {"starts": [], "pages": [], **machine()}, []
     with tempfile.TemporaryDirectory(
         prefix="sudoku-measure-", ignore_cleanup_errors=True
     ) as folder:
@@ -130,6 +150,7 @@ def inside(options):
         for i in range(options.starts):
             home = Path(folder) / str(i)
             home.mkdir()
+            waits += scheduler_waits()
             app, shown, ready = one_start(
                 program, client, home, kept if i % 2 else None
             )
@@ -138,16 +159,29 @@ def inside(options):
             if i < options.starts - 2:
                 app.close()
                 continue
-            try:  # the last two, one new and one kept: what they take, and that they rest
+            try:  # the last two, one new and one kept: memory at 100% and 300%, and that they rest
+                app.client_pixels(450, 656)
                 time.sleep(REST_SECONDS)
-                look = app.counts()
-                look["processor seconds at rest"] = rest(app)
-                found["kept" if i % 2 else "new"] = look
+                counts_100 = app.counts()
+                app.client_pixels(1350, 1968)
+                time.sleep(1)
+                counts_300 = app.counts()
+                idle = rest(app)
+                found["kept" if i % 2 else "new"] = {
+                    "100%": counts_100,
+                    "300%": counts_300,
+                    "processor seconds at rest": idle,
+                }
                 app.close()
             finally:
                 app.stop()
     if drive.persons_file() != mine:
         raise drive.Failed("the kept puzzle of whoever runs this has changed")
+    try:
+        check_busy(found, waits, program_limits.too_busy)
+    except program_limits.NotMeasured as why:
+        print(f"not measured: {why}", file=sys.stderr)
+        return 2
     print("FOUND " + json.dumps(found), flush=True)
     return 0
 
@@ -162,11 +196,13 @@ def judge(found):
     if slow > PAGE_MS:
         wrong.append(f"the puzzle took {slow:.0f} ms, and {PAGE_MS} are allowed")
     for which in ("new", "kept"):
-        for name in ("private bytes", "private working set"):
-            if found[which][name] > MEMORY:
-                wrong.append(
-                    f"{which}: {name} are {found[which][name] / 1e6:.1f} MB, and 40 are allowed"
-                )
+        for scale in ("100%", "300%"):
+            for name in ("private bytes", "private working set"):
+                value = found[which][scale][name]
+                if value > MEMORY:
+                    wrong.append(
+                        f"{which} ({scale}): {name} are {value / 1e6:.1f} MB, and 40 are allowed"
+                    )
         if found[which]["processor seconds at rest"] > 0:
             wrong.append(f"{which}: it used the processor while nothing happened")
     return wrong
@@ -188,6 +224,7 @@ def main():
     )
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--client", help=argparse.SUPPRESS)
+    parser.add_argument("--sdk", help=argparse.SUPPRESS)
     options = parser.parse_args()
     if options.starts < 4 or options.starts % 2:
         parser.error("--starts: an even number of at least 4")
@@ -196,6 +233,7 @@ def main():
     sys.path.insert(0, str(ROOT))
     from tools.windows_test import (
         build_client,
+        launcher,
         native,
         released,
         run_windows,
@@ -206,6 +244,7 @@ def main():
         print(f"not measured: {wrong}", file=sys.stderr)
         return 2
 
+    sdk = Path(launcher()["__file__"]).parents[1]
     with tempfile.TemporaryDirectory() as folder:
         client = build_client(Path(folder))
         command = [
@@ -216,7 +255,14 @@ def main():
             "--program",
             native(options.program),
         ]
-        command += ["--client", native(client), "--starts", str(options.starts)]
+        command += [
+            "--client",
+            native(client),
+            "--sdk",
+            native(sdk),
+            "--starts",
+            str(options.starts),
+        ]
         try:
             done = run_windows(command, capture_output=True, text=True, timeout=600)
         except subprocess.TimeoutExpired:

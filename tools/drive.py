@@ -16,6 +16,8 @@ user = ctypes.WinDLL("user32", use_last_error=True)
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel.GetProcessHandleCount.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
 kernel.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
+kernel.QueryPerformanceFrequency.argtypes = [ctypes.POINTER(ctypes.c_int64)]
+kernel.QueryPerformanceCounter.argtypes = [ctypes.POINTER(ctypes.c_int64)]
 user.GetGuiResources.argtypes = [w.HANDLE, w.DWORD]
 user.IsWindowVisible.argtypes = user.IsWindow.argtypes = [w.HWND]
 user.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
@@ -40,6 +42,8 @@ user.SendMessageTimeoutW.argtypes = [
 user.GetDpiForWindow.argtypes = user.UpdateWindow.argtypes = [w.HWND]
 
 ANSWER_MS = 5000
+ASK_FRAMES = 0x494D4601
+ASK_FIRST_FRAME = 0x494D4603
 KEYS = {
     "escape": 0x1B,
     "left": 0x25,
@@ -102,6 +106,11 @@ class Sudoku:
             1,
         )  # in front, on a desktop that nobody sees
         self.reader = None
+        freq, started = ctypes.c_int64(), ctypes.c_int64()
+        kernel.QueryPerformanceFrequency(ctypes.byref(freq))
+        kernel.QueryPerformanceCounter(ctypes.byref(started))
+        self.freq = freq.value
+        self.started_qpc = started.value
         self.started = time.perf_counter()
         self.process = subprocess.Popen(
             [str(program)], env=env, cwd=home, startupinfo=shown
@@ -133,10 +142,38 @@ class Sudoku:
             raise Failed("UI Automation does not see the window")
 
     def first_frame(self):
-        """The milliseconds from the start until the window has painted what it is asked to, and answers."""
-        user.UpdateWindow(self.window)
-        self.send(0)
-        return (time.perf_counter() - self.started) * 1000
+        """The milliseconds from the start until the first presented frame answers."""
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            if self.process.poll() is not None:
+                raise Failed(
+                    f"it ended early with {self.process.returncode} before its first picture"
+                )
+            if self.send(0x003D, 0, ASK_FRAMES) >> 40:
+                first = self.send(0x003D, 0, ASK_FIRST_FRAME)
+                if first < self.started_qpc:
+                    raise Failed("its first picture time precedes launch")
+                self.send(0)
+                now = ctypes.c_int64()
+                kernel.QueryPerformanceCounter(ctypes.byref(now))
+                return (now.value - self.started_qpc) * 1000 / self.freq
+            time.sleep(0.005)
+        raise Failed("no window of the SDK showed a picture within 30 s")
+
+    def client_pixels(self, width, height):
+        """Resize the client area to exact device pixels, repaint, and verify."""
+        inner, outer = w.RECT(), w.RECT()
+        user.GetClientRect(self.window, ctypes.byref(inner))
+        user.GetWindowRect(self.window, ctypes.byref(outer))
+        fw = (outer.right - outer.left) - inner.right
+        fh = (outer.bottom - outer.top) - inner.bottom
+        user.SetWindowPos(self.window, None, 0, 0, width + fw, height + fh, 0x0416)
+        self.repaint()
+        user.GetClientRect(self.window, ctypes.byref(inner))
+        if (inner.right, inner.bottom) != (width, height):
+            raise Failed(
+                f"window client area {inner.right}x{inner.bottom} is not {width}x{height}"
+            )
 
     def find(self):
         found = []
@@ -182,14 +219,16 @@ class Sudoku:
             self.reader.stdout.close()
 
     def send(self, message, key=0, at=0):
+        result = ctypes.c_ssize_t()
         answered = user.SendMessageTimeoutW(
-            self.window, message, key, at, 2, ANSWER_MS, None
+            self.window, message, key, at, 2, ANSWER_MS, ctypes.byref(result)
         )
         there = self.process.poll() is None and user.IsWindow(self.window)
         if not answered and there:
             raise Failed(
                 f"the window did not answer within {ANSWER_MS // 1000} seconds"
             )
+        return result.value
 
     def ask(self, step):
         self.reader.stdin.write(step + "\n")
