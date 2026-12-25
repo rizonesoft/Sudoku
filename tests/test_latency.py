@@ -7,7 +7,7 @@ from tools import latency
 
 def found(**other):
     times = {kind: [10.0] * count for kind, (_, count) in latency.KINDS.items()}
-    return {**times, **other}
+    return {"window": list(latency.EXPECTED_WINDOW), **times, **other}
 
 
 class Latency(unittest.TestCase):
@@ -27,11 +27,37 @@ class Latency(unittest.TestCase):
             latency.judge(found(click=[10.0] * 39)),
             ["a click to its picture: 39 times of 40"],
         )
-        self.assertEqual(len(latency.judge({})), len(latency.KINDS))
+        self.assertEqual(len(latency.judge({})), len(latency.KINDS) + 1)
         self.assertEqual(
             latency.judge({"no picture": "a hover to its picture"}),
             ["a hover to its picture: no picture came"],
         )
+
+    def test_wrong_window(self):
+        self.assertEqual(
+            latency.judge(found(window=[450, 656])),
+            ["window size [450, 656] is not [675, 984]"],
+        )
+        self.assertEqual(
+            latency.judge(found(window=None)),
+            ["window size None is not [675, 984]"],
+        )
+
+    def test_burst_post_failure(self):
+        class StubUser:
+            def __init__(self):
+                self.calls = 0
+
+            def PostMessageW(self, *_args):
+                self.calls += 1
+                return 0 if self.calls == 5 else 1
+
+        class StubWindow:
+            window = 1
+            user = StubUser()
+
+        with self.assertRaises(latency.MeasurementError):
+            latency.rounds(StubWindow(), "burst", 1, 0)
 
     def test_rounds(self):
         """One quiet round is enough, and three slow ones are a fault."""

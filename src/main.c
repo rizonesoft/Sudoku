@@ -29,13 +29,15 @@ static void display_failure(im_window *win) {
 /* What the window shows: the last picture that was drawn without a fault. */
 static Picture drawn;
 static int faults; /* pictures in a row that could not be drawn */
+static bool retrying;
+static uint64_t retry_at;
 enum { MOST_FAULTS = 5 };
 /* Windows is asked to have those parts drawn that look different now. The SDK has all of the window drawn
    after an event that asks for nothing, so then it is asked for one pixel. When Windows takes less than it
    was asked for, all of it is drawn, and without that the next frame asks again. */
 static bool leaving; // the window closes; one that waits for its save first goes on asking
 static void ask_for_changes(im_window *win) {
-    if (leaving)
+    if (leaving || retrying)
         return;
     static Picture is;
     im_dirty_list list;
@@ -50,9 +52,11 @@ static void ask_for_changes(im_window *win) {
         im_irect r = list.rects[i];
         all = !im_window_invalidate(win, r.left, r.top, r.right, r.bottom);
     }
-    if (all && !im_window_invalidate(win, 0, 0, win->last_width, win->last_height) &&
-        !im_window_request_frame(win, 50))
-        display_failure(win);
+    if (all && !im_window_invalidate(win, 0, 0, win->last_width, win->last_height)) {
+        drawn.whole = 0;
+        if (!im_window_request_frame(win, 50))
+            display_failure(win);
+    }
 }
 /* A closing that would lose changes is asked about in the window. */
 static bool request_close(im_window *win) {
@@ -141,6 +145,24 @@ static void rest(im_window *win) {
     accessible_update(&reader);
     flow_idle(&flow);
 }
+static bool rect_covered(im_irect r, const im_dirty_list *list) {
+    if (r.left < 0)
+        r.left = 0;
+    if (r.top < 0)
+        r.top = 0;
+    if (r.right > list->width)
+        r.right = list->width;
+    if (r.bottom > list->height)
+        r.bottom = list->height;
+    if (r.right <= r.left || r.bottom <= r.top)
+        return true;
+    for (uint32_t j = 0; j < list->count; j++) {
+        im_irect d = list->rects[j];
+        if (r.left >= d.left && r.top >= d.top && r.right <= d.right && r.bottom <= d.bottom)
+            return true;
+    }
+    return false;
+}
 /* The window keeps its last picture, or is empty when that had another size, and all of it is tried again. A
    program that cannot draw for a second and a half has nothing more to show, and ends as with any failure. */
 static void draw_again(im_window *win, im_canvas *canvas, uint32_t bare) {
@@ -148,7 +170,14 @@ static void draw_again(im_window *win, im_canvas *canvas, uint32_t bare) {
         for (size_t i = 0; i < (size_t)canvas->width * canvas->height; i++)
             canvas->pixels[i] = bare;
     drawn = (Picture){.width = canvas->width, .height = canvas->height};
-    if (++faults > MOST_FAULTS || !im_window_request_frame(win, 25u << faults))
+    uint64_t t = now();
+    if (retrying && t < retry_at)
+        return;
+    retrying = true;
+    faults++;
+    uint32_t delay = 25u << faults;
+    retry_at = t + delay;
+    if (faults > MOST_FAULTS || !im_window_request_frame(win, delay))
         display_failure(win);
 }
 
@@ -200,33 +229,63 @@ static void paint(im_window *win, im_canvas *canvas) {
     view_style(&view, &style, active, mica);
     static Picture is;
     picture_take(&view, &is, canvas->width, canvas->height);
-    im_dirty_list changed, list;
-    im_dirty_init(&changed, canvas->width, canvas->height);
-    picture_changes(&drawn, &is, &changed);
-    list = changed;
-    for (int i = 0; i < canvas->dirty_count; i++) {
-        im_dirty_rect r = canvas->dirty_rects[i];
-        im_dirty_add(&list, (im_irect){r.left, r.top, r.right, r.bottom});
-    }
+    im_dirty_list list, miss;
+    im_dirty_init(&list, canvas->width, canvas->height);
     if (canvas->full_redraw)
         im_dirty_add(&list, (im_irect){0, 0, canvas->width, canvas->height});
-    if (!render_pieces(&view, &surface, &style, active, mica, &list)) {
+    else
+        for (int i = 0; i < canvas->dirty_count; i++) {
+            im_dirty_rect r = canvas->dirty_rects[i];
+            im_dirty_add(&list, (im_irect){r.left, r.top, r.right, r.bottom});
+        }
+    if (list.count && !render_pieces(&view, &surface, &style, active, mica, &list)) {
         draw_again(win, canvas, style.colour[BASE]);
         return;
     }
     faults = 0;
-    drawn = is;
-    // Windows shows what it asked for. What has changed besides stands in the pixels, and is asked for now.
-    for (uint32_t i = 0; i < changed.count; i++) {
-        im_irect r = changed.rects[i];
-        im_dirty_rect d = canvas->dirty;
-        if ((r.left < d.left || r.top < d.top || r.right > d.right || r.bottom > d.bottom) &&
-            !im_window_invalidate(win, r.left, r.top, r.right, r.bottom)) {
+    retrying = false;
+    // Commit only what the SDK's supplied dirty regions covered; request follow-up invalidations for the rest.
+    im_dirty_init(&miss, canvas->width, canvas->height);
+    im_irect full = {0, 0, canvas->width, canvas->height};
+    if (drawn.whole != is.whole) {
+        if (rect_covered(full, &list))
+            drawn = is;
+        else {
             drawn.whole = 0;
-            if (!im_window_request_frame(win, 50))
-                display_failure(win);
-            return;
+            im_dirty_add(&miss, full);
         }
+    } else {
+        for (int i = drawn.count; i < is.count; i++)
+            drawn.parts[i] = (Patch){0};
+        int n = is.count > drawn.count ? is.count : drawn.count;
+        for (int i = 0; i < n; i++) {
+            Patch a = i < drawn.count ? drawn.parts[i] : (Patch){0};
+            Patch b = i < is.count ? is.parts[i] : (Patch){0};
+            if (a.look == b.look && !memcmp(&a.box, &b.box, sizeof a.box))
+                continue;
+            if (rect_covered(a.box, &list) && rect_covered(b.box, &list))
+                drawn.parts[i] = b;
+            else {
+                im_dirty_add(&miss, a.box);
+                im_dirty_add(&miss, b.box);
+            }
+        }
+        int keep = is.count;
+        for (int i = is.count; i < drawn.count; i++)
+            if (drawn.parts[i].look)
+                keep = i + 1;
+        drawn.count = keep;
+    }
+    bool all_miss = false;
+    for (uint32_t i = 0; i < miss.count && !all_miss; i++) {
+        im_irect r = miss.rects[i];
+        all_miss = !im_window_invalidate(win, r.left, r.top, r.right, r.bottom);
+    }
+    if (all_miss && !im_window_invalidate(win, 0, 0, canvas->width, canvas->height)) {
+        drawn.whole = 0;
+        if (!im_window_request_frame(win, 50))
+            display_failure(win);
+        return;
     }
     rest(win);
 }
@@ -250,6 +309,15 @@ static void tick(im_window *win) {
             display_failure(win);
             return;
         }
+    }
+    if (retrying) {
+        uint64_t t = now();
+        if (t < retry_at) {
+            if (!im_window_request_frame(win, (uint32_t)(retry_at - t)))
+                display_failure(win);
+            return;
+        }
+        retrying = false;
     }
     if (drawn.whole && !step_on(win, win->last_width, win->last_height, view.scale))
         drawn.whole = 0; // the frame tries it again
@@ -486,7 +554,8 @@ static bool event(im_window *win, const im_event *e) {
 static im_window *read_window;
 static bool read_event(const im_event *e) {
     bool taken = event(read_window, e);
-    ask_for_changes(read_window);
+    if (!taken || e->kind == IM_THEME_CHANGED || e->kind == IM_DPI_CHANGED)
+        ask_for_changes(read_window);
     return taken;
 }
 static void read_command(Command command) {

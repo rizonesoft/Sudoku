@@ -254,6 +254,24 @@ bool grid_draw(View *v, const Piece *piece, const Style *style, im_allocator all
         from = pixel(v->page.room.top, v->scale);
         to = pixel(v->page.room.bottom, v->scale);
     }
+    int edge_width = pixel(IM_ONE, v->scale);
+    im_rect r = grid_ring(v);
+    int gleft = left - edge_width, gtop = top - edge_width;
+    int gright = left + w + edge_width, gbottom = top + h + edge_width;
+    if (r.right > r.left && r.bottom > r.top && r.left >= 0 && r.right <= piece->width) {
+        if (r.left < gleft)
+            gleft = r.left;
+        if (r.top < gtop)
+            gtop = r.top;
+        if (r.right > gright)
+            gright = r.right;
+        if (r.bottom > gbottom)
+            gbottom = r.bottom;
+    }
+    if (piece->box.right <= gleft || piece->box.left >= gright ||
+        piece->box.bottom <= gtop || piece->box.top >= gbottom ||
+        piece->box.bottom <= from || piece->box.top >= to)
+        return true;
     bool contrast = style->palette.theme == IM_CONTRAST;
     if (g->scale != v->scale || g->image.width != w || g->image.height != h) {
         grid_release(g);
@@ -303,7 +321,7 @@ bool grid_draw(View *v, const Piece *piece, const Style *style, im_allocator all
             fill(&g->image, before.right - left, 0, after.left - before.right, h, style->colour[BLOCK]);
             fill(&g->image, 0, before.bottom - top, w, after.top - before.bottom, style->colour[BLOCK]);
         }
-    int radius = pixel(DIP(8), v->scale), edge_width = pixel(IM_ONE, v->scale);
+    int radius = pixel(DIP(8), v->scale);
     for (int j = -edge_width; j < h + edge_width && top + j < to; j++) {
         if (top + j < from)
             continue;
@@ -336,7 +354,6 @@ bool grid_draw(View *v, const Piece *piece, const Style *style, im_allocator all
             memcpy(line, g->image.pixels + j * w + x, (size_t)n * sizeof(uint32_t));
         }
     }
-    im_rect r = grid_ring(v);
     int wide = pixel(DIP(2), v->scale);
     if (r.left >= 0 && r.right <= piece->width)
         for (int y = r.top < from ? from : r.top; y < r.bottom && y < to; y++) {

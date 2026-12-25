@@ -28,18 +28,22 @@ static bool size_window(im_window *win, int width, int height) {
 /* Windows can refuse to have a part drawn again, or to say when the next frame is due. */
 static struct {
     unsigned refuse; /* a bit for each of the next requests */
-    int asked, frames;
+    int asked, frames, pending_count;
     bool no_frame, closed;
     int64_t pixels;
     im_irect last;
+    im_dirty_rect pending[32];
 } wishes;
 static bool ask_probe(im_window *win, int left, int top, int right, int bottom) {
     bool refused = wishes.refuse & 1;
     wishes.refuse >>= 1;
     wishes.asked++;
     wishes.last = (im_irect){left, top, right, bottom};
-    if (!refused)
+    if (!refused) {
         wishes.pixels += (int64_t)(right - left) * (bottom - top);
+        if (wishes.pending_count < 32)
+            wishes.pending[wishes.pending_count++] = (im_dirty_rect){left, top, right, bottom};
+    }
     return !refused && im_window_invalidate(win, left, top, right, bottom);
 }
 static bool frame_probe(im_window *win, uint32_t ms) {
@@ -205,14 +209,15 @@ static im_canvas repaint(im_window *win, im_canvas *canvas) {
     static uint32_t *pixels;
     static int room;
     im_canvas now_at = *canvas;
+    now_at.full_redraw = true;
+    if (win->width == came_wide && win->height == came_high) {
+        native_paint(win, &now_at);
+        look();
+        return now_at;
+    }
     int dpi = (int)(canvas->scale * 96 + 0.5f);
     now_at.width = (win->width * dpi + 48) / 96;
     now_at.height = (win->height * dpi + 48) / 96;
-    if (win->width == came_wide && win->height == came_high) {
-        native_paint(win, canvas);
-        look();
-        return *canvas;
-    }
     if (now_at.width * now_at.height > room) {
         im_free(pixels);
         room = now_at.width * now_at.height;
@@ -757,18 +762,57 @@ static bool same(const Position *a, const Position *b) {
     return !memcmp(a->grid, b->grid, 81) && !memcmp(a->notes, b->notes, sizeof a->notes) &&
            !memcmp(a->excluded, b->excluded, sizeof a->excluded);
 }
-/* A canvas of which Windows wants nothing drawn, so that only what changed is. */
-static im_canvas quiet(im_canvas canvas) {
-    canvas.full_redraw = false;
-    canvas.dirty_count = 0;
-    canvas.dirty = (im_dirty_rect){0, 0, canvas.width, canvas.height};
-    return canvas;
+/* Feed the real recorded pending invalidations into native_paint(), looping if paint requests follow-ups. */
+static bool deliver(im_window *win, im_canvas *canvas) {
+    static im_dirty_rect rects[32];
+    for (int round = 0; round < 4 && wishes.pending_count > 0; round++) {
+        int n = wishes.pending_count;
+        im_dirty_rect box = wishes.pending[0];
+        for (int i = 0; i < n; i++) {
+            rects[i] = wishes.pending[i];
+            if (rects[i].left < box.left)
+                box.left = rects[i].left;
+            if (rects[i].top < box.top)
+                box.top = rects[i].top;
+            if (rects[i].right > box.right)
+                box.right = rects[i].right;
+            if (rects[i].bottom > box.bottom)
+                box.bottom = rects[i].bottom;
+        }
+        wishes.pending_count = 0;
+        im_canvas part = *canvas;
+        part.full_redraw = false;
+        part.dirty_rects = rects;
+        part.dirty_count = n;
+        part.dirty = box;
+        native_paint(win, &part);
+    }
+    return wishes.pending_count == 0;
 }
 static bool moved_to(im_window *win, int cell) {
     im_rect at = grid_focus(&view, cell);
     wishes.asked = wishes.frames = 0;
     wishes.pixels = 0;
     return native_event(win, &(im_event){.kind = IM_POINTER_MOVE, .x = at.left + 9, .y = at.top + 9});
+}
+static im_dirty_rect dev_rect(im_rect r, im_fixed scale, int w, int h) {
+    int64_t one = (int64_t)IM_ONE * IM_ONE;
+    im_dirty_rect out = {(int32_t)(((int64_t)r.left * scale) >> 32),
+                         (int32_t)(((int64_t)r.top * scale) >> 32),
+                         (int32_t)(((int64_t)r.right * scale + one - 1) >> 32),
+                         (int32_t)(((int64_t)r.bottom * scale + one - 1) >> 32)};
+    if (out.left < 0)
+        out.left = 0;
+    if (out.top < 0)
+        out.top = 0;
+    if (out.right > w)
+        out.right = w;
+    if (out.bottom > h)
+        out.bottom = h;
+    return out;
+}
+static bool rects_overlap(im_dirty_rect a, im_dirty_rect b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 /* Which line failed, or 0. */
 static int parts_probe(im_window *win, im_canvas *canvas) {
@@ -777,28 +821,31 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
     return __LINE__
     int64_t all = (int64_t)canvas->width * canvas->height;
     wishes.refuse = 0;
+    wishes.pending_count = 0;
     repaint(win, canvas);
     EXPECT(!failed && as_whole(win, canvas));
-    im_canvas part = quiet(*canvas);
+    wishes.pending_count = 0;
     // Two squares far apart are asked for, and nothing else, also when several events come before a frame.
     EXPECT(moved_to(win, 0) && wishes.asked == 1);
-    native_paint(win, &part);
-    EXPECT(as_whole(win, &part));
+    EXPECT(deliver(win, canvas) && as_whole(win, canvas));
     EXPECT(moved_to(win, 80) && wishes.asked == 2 && wishes.pixels < all / 10);
     EXPECT(moved_to(win, 40) && moved_to(win, 8) && wishes.asked == 2);
-    native_paint(win, &part);
-    EXPECT(as_whole(win, &part));
+    EXPECT(deliver(win, canvas) && as_whole(win, canvas));
     // One of the two is refused: all of the window is asked for. When that is refused too, a frame is.
     wishes.refuse = 2;
+    wishes.pending_count = 0;
     EXPECT(moved_to(win, 72) && wishes.asked == 3 && wishes.last.right == win->last_width &&
            wishes.last.bottom == win->last_height && !wishes.last.left && !wishes.last.top && !wishes.frames);
-    native_paint(win, &part);
-    EXPECT(as_whole(win, &part));
+    EXPECT(deliver(win, canvas) && as_whole(win, canvas));
     wishes.refuse = 7;
+    wishes.pending_count = 0;
     EXPECT(moved_to(win, 0) && wishes.frames == 1 && !failed);
     wishes.refuse = 0;
-    native_paint(win, &part);
-    EXPECT(as_whole(win, &part));
+    wishes.asked = wishes.pending_count = 0;
+    win->tick(win);
+    EXPECT(wishes.asked == 1 && !wishes.last.left && !wishes.last.top &&
+           wishes.last.right == win->last_width && wishes.last.bottom == win->last_height);
+    EXPECT(deliver(win, canvas) && as_whole(win, canvas));
     // Without a frame either the program says that it cannot show anything, and ends.
     wishes.refuse = 7;
     wishes.no_frame = true;
@@ -806,27 +853,109 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
     EXPECT(failed && wishes.closed);
     failed = wishes.no_frame = wishes.closed = false;
     wishes.refuse = 0;
-    native_paint(win, &part);
-    EXPECT(!failed && as_whole(win, &part));
+    wishes.pending_count = 0;
+    repaint(win, canvas);
+    EXPECT(!failed && as_whole(win, canvas));
     // Two refusals of memory leave the picture, and the next frame is a whole one. Not saved moves stay.
     Position before = view.game->board;
-    EXPECT(moved_to(win, 30) && repaint_failing(2, win, &part) && as_whole(win, &part));
+    EXPECT(moved_to(win, 30) && repaint_failing(2, win, canvas) && as_whole(win, canvas));
     EXPECT(!memcmp(&before, &view.game->board, sizeof before));
+    // Rapid input during retry backoff must not burn retry budget or trigger immediate invalidations.
+    {
+        im_allocator saved = view.allocator;
+        view.allocator.alloc = fault;
+        refusals = 2;
+        grid_release(&view.board);
+        im_canvas full_c = *canvas;
+        full_c.full_redraw = true;
+        native_paint(win, &full_c);
+        view.allocator = saved;
+        EXPECT(!failed && retrying && faults == 1);
+        wishes.asked = wishes.pending_count = 0;
+        for (int c = 0; c < 8; c++)
+            EXPECT(moved_to(win, c * 10));
+        EXPECT(!failed && !wishes.closed && wishes.asked == 0 && retrying && faults == 1);
+        im_thread_sleep_ms(60);
+        win->tick(win);
+        EXPECT(!failed && !retrying && wishes.pending_count > 0);
+        EXPECT(deliver(win, canvas) && as_whole(win, canvas));
+    }
+    // Disjoint two-rect paint (Difficulty and More) with clock advancing in the gap between them:
+    // pixels outside dirty_rects stay untouched, and follow-up invalidation covers the clock box.
+    {
+        im_rect diff_r = {0}, more_r = {0}, clk_r = {0};
+        for (int i = 0; i < view.count; i++) {
+            const Element *e = &view.nodes[i];
+            if (e->button == DIFFICULTY)
+                diff_r = e->box;
+            else if (e->button == MORE)
+                more_r = e->box;
+            else if (e->name == view.clock)
+                clk_r = e->box;
+        }
+        EXPECT(diff_r.right && more_r.right && clk_r.right);
+        im_dirty_rect d[2] = {dev_rect(diff_r, view.scale, canvas->width, canvas->height),
+                              dev_rect(more_r, view.scale, canvas->width, canvas->height)};
+        im_dirty_rect cbox = dev_rect(clk_r, view.scale, canvas->width, canvas->height);
+        EXPECT(!rects_overlap(d[0], cbox) && !rects_overlap(d[1], cbox));
+        int cw = cbox.right - cbox.left, ch = cbox.bottom - cbox.top;
+        uint32_t *saved_clk = im_alloc((size_t)cw * ch * 4);
+        EXPECT(saved_clk);
+        for (int y = 0; y < ch; y++)
+            memcpy(saved_clk + (size_t)y * cw,
+                   canvas->pixels + (size_t)(cbox.top + y) * canvas->width + cbox.left, (size_t)cw * 4);
+        uint8_t saved_started = view.game->started, saved_paused = view.game->paused,
+                saved_solved = view.game->board.solved;
+        uint64_t saved_elapsed = view.game->elapsed, saved_last = view.game->last;
+        view.game->started = 1;
+        view.game->paused = 0;
+        view.game->board.solved = 0;
+        view.game->last = now() - 1500;
+        im_dirty_rect box = {d[0].left < d[1].left ? d[0].left : d[1].left,
+                             d[0].top < d[1].top ? d[0].top : d[1].top,
+                             d[0].right > d[1].right ? d[0].right : d[1].right,
+                             d[0].bottom > d[1].bottom ? d[0].bottom : d[1].bottom};
+        im_canvas split = *canvas;
+        split.full_redraw = false;
+        split.dirty_rects = d;
+        split.dirty_count = 2;
+        split.dirty = box;
+        wishes.pending_count = 0;
+        native_paint(win, &split);
+        bool untouched = true;
+        for (int y = 0; y < ch && untouched; y++)
+            untouched =
+                !memcmp(saved_clk + (size_t)y * cw,
+                        canvas->pixels + (size_t)(cbox.top + y) * canvas->width + cbox.left, (size_t)cw * 4);
+        im_free(saved_clk);
+        bool covers_clk = false;
+        for (int i = 0; i < wishes.pending_count; i++)
+            covers_clk = covers_clk || rects_overlap(wishes.pending[i], cbox);
+        EXPECT(untouched && covers_clk);
+        EXPECT(deliver(win, canvas) && as_whole(win, canvas));
+        view.game->started = saved_started;
+        view.game->paused = saved_paused;
+        view.game->board.solved = saved_solved;
+        view.game->elapsed = saved_elapsed;
+        view.game->last = saved_last;
+        wishes.pending_count = 0;
+        ask_for_changes(win);
+        EXPECT(deliver(win, canvas) && as_whole(win, canvas));
+    }
     // What the time changes comes without an event: a digit that is held, and then the clock.
+    wishes.pending_count = 0;
     native_event(win, &(im_event){.kind = IM_POINTER_LEAVE});
-    native_paint(win, &part);
+    EXPECT(deliver(win, canvas));
     EXPECT(send_button(win, DIGIT_1, false));
-    native_paint(win, &part);
+    EXPECT(deliver(win, canvas));
     im_thread_sleep_ms(600);
-    wishes.asked = 0;
+    wishes.asked = wishes.pending_count = 0;
     win->tick(win);
     EXPECT(view.held && view.lock == 1 && wishes.asked > 0);
-    native_paint(win, &part);
-    EXPECT(as_whole(win, &part));
+    EXPECT(deliver(win, canvas) && as_whole(win, canvas));
     native_event(win, &(im_event){.kind = IM_POINTER_CANCEL});
     native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
-    native_paint(win, &part);
-    EXPECT(!view.lock && as_whole(win, &part));
+    EXPECT(deliver(win, canvas) && !view.lock && as_whole(win, canvas));
 #undef EXPECT
     return 0;
 }
@@ -3122,12 +3251,17 @@ static void observe(im_window *win, im_canvas *canvas) {
         return;
     }
     if (step == 6) {
+        target.full_redraw = true;
         grid_release(&view.board);
         view.allocator.alloc = fault;
         refusals = 1000;
         int frames = 0;
-        while (!failed && frames++ < 20)
+        while (!failed && frames++ < 20) {
+            uint64_t t;
+            while (retrying && (t = now()) < retry_at)
+                im_thread_sleep_ms((uint32_t)(retry_at - t + 1));
             native_paint(win, &target);
+        }
         if (failed && frames == MOST_FAULTS + 1)
             im_print("draw failed\n");
         return;

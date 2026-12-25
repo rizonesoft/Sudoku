@@ -41,8 +41,15 @@ MOVE, DOWN, UP = 0x0200, 0x0201, 0x0202
 OUTSIDE = 0x7000 << 16 | 0x7000
 
 
+EXPECTED_WINDOW = [675, 984]
+
+
 class NoPicture(Exception):
     """An input that the window has taken and not answered: worse than a slow one."""
+
+
+class MeasurementError(Exception):
+    """The measurement environment could not produce a valid reading."""
 
 
 def percentile(times, share=0.95):
@@ -89,7 +96,10 @@ def rounds(window, kind, count, turn):
             got = window.answer(UP, 0, here)
         else:
             for k in range(MOVES):
-                window.user.PostMessageW(window.window, MOVE, 0, square(turn + i + k))
+                if not window.user.PostMessageW(
+                    window.window, MOVE, 0, square(turn + i + k)
+                ):
+                    raise MeasurementError("PostMessageW failed during burst")
                 time.sleep(0.004)
             got = window.answer(DOWN, 1, here)
         if got is None:
@@ -119,6 +129,10 @@ def inside(program, sdk):
         window.settle(0.3)
         window.enlarge()
         found["window"] = [window.width, window.height]
+        if found["window"] != EXPECTED_WINDOW:
+            raise MeasurementError(
+                f"window size {found['window']} is not {EXPECTED_WINDOW}"
+            )
         turn = 0
         for kind, (_, count) in KINDS.items():
             window.waits = []
@@ -134,7 +148,7 @@ def inside(program, sdk):
             found[kind] = [round(ms, 2) for ms in times]
     except NoPicture as why:
         found["no picture"] = str(why)
-    except program_limits.NotMeasured as why:
+    except (program_limits.NotMeasured, MeasurementError) as why:
         print(f"not measured: {why}", file=sys.stderr)
         return 2
     finally:
@@ -150,6 +164,8 @@ def judge(found):
     if "no picture" in found:
         return [f"{found['no picture']}: no picture came"]
     faults = []
+    if found.get("window") != EXPECTED_WINDOW:
+        faults.append(f"window size {found.get('window')} is not {EXPECTED_WINDOW}")
     for kind, (name, count) in KINDS.items():
         times = found.get(kind, [])
         if len(times) != count:
