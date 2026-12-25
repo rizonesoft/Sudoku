@@ -2019,6 +2019,8 @@ class Transactions(unittest.TestCase):
         for dpi, (x, y) in sorted(monitors.items()):
             self.assertTrue(ui.SetWindowPos(hwnd, None, x + 10, y + 10, 0, 0, 0x15))
             self.assertEqual(ui.GetDpiForWindow(hwnd), dpi)
+            self.assertTrue(ui.UpdateWindow(hwnd))
+            self.assertEqual(paint(25), b"parts ok\n")
             samples = []
             for step in range(6):
                 number, scale, left, right = map(int, paint(step).split())
@@ -2064,10 +2066,12 @@ class Transactions(unittest.TestCase):
                     self.assertTrue(expected == actual, f"{theme} differs at {dpi} DPI")
             self.assertEqual(paint(7), b"grid recovered and repainted\n")
             # On this screen, then once it was minimised, and once another window had covered it.
+            self.assertTrue(ui.UpdateWindow(hwnd))
             self.assertEqual(paint(25), b"parts ok\n")
             ui.ShowWindow(hwnd, 6)
             self.assertTrue(ui.IsIconic(hwnd))
             ui.ShowWindow(hwnd, 9)
+            self.assertTrue(ui.UpdateWindow(hwnd))
             self.assertEqual(paint(25), b"parts ok\n")
             over = ctypes.wintypes.RECT()
             self.assertTrue(ui.GetWindowRect(hwnd, ctypes.byref(over)))
@@ -2078,6 +2082,7 @@ class Transactions(unittest.TestCase):
             self.assertTrue(cover)
             self.assertTrue(ui.UpdateWindow(cover))
             self.assertTrue(ui.DestroyWindow(cover))
+            self.assertTrue(ui.UpdateWindow(hwnd))
             self.assertEqual(paint(25), b"parts ok\n")
             verified.add(dpi)
             print(

@@ -10,10 +10,10 @@ Measured on 25 December 2026 with `python3 tools/latency.py`, in a window of 675
 | From | Before, median | Now, median | Now, 95th percentile |
 | --- | --- | --- | --- |
 | a hover | not measured | 1.9 ms | 2.7 ms |
-| a press | 26 to 27 ms | 1.8 ms | 2.4 ms |
-| a move off what is pressed | 26 to 28 ms | 1.7 ms | 2.7 ms |
-| a click on a square | 26 to 28 ms | 13.0 ms | 14.8 ms |
-| a press after 120 quick moves | 35 to 47 ms | 1.9 ms | 2.5 ms |
+| a press | 26 to 27 ms | 1.8 ms | 3.1 ms |
+| a move off what is pressed | 26 to 28 ms | 3.0 ms | 3.7 ms |
+| a click on a square | 26 to 28 ms | 13.1 ms | 17.6 ms |
+| a press after 120 quick moves | 35 to 47 ms | 2.1 ms | 2.6 ms |
 
 A click on a square takes longest because the row, the column, the box and every equal digit change with it.
 

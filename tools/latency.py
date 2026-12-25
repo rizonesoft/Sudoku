@@ -78,19 +78,25 @@ def square(index):
     )
 
 
+def digit_key(index):
+    """The middle of digit key (index % 9) + 1 in the 675 by 984 measured window (safe at 96 and 144 DPI)."""
+    return 852 << 16 | round(24 + 627 * (index % 9 + 0.5) / 9)
+
+
 def rounds(window, kind, count, turn):
     """The times of one round."""
     times = []
     for i in range(count):
-        here, there = square(turn + 2 * i), square(turn + 2 * i + 1)
+        here = square(turn + 2 * i)
         if kind == "hover":
             got = window.answer(MOVE, 0, here)
         elif kind == "press":
             got = window.answer(DOWN, 1, here)
         elif kind == "move":
-            window.send(DOWN, 1, here)
+            key, off = digit_key(turn + i), digit_key(turn + i + 1)
+            window.send(DOWN, 1, key)
             window.settle()
-            got = window.answer(MOVE, 1, there)
+            got = window.answer(MOVE, 1, off)
         elif kind == "click":
             window.send(DOWN, 1, here)
             got = window.answer(UP, 0, here)

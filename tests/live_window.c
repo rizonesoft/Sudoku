@@ -155,6 +155,8 @@ static bool change(im_window *win, const im_event *e) {
     // Whatever is held: Windows reads that from the real keyboard.
     if (e->kind == IM_KEY_DOWN && e->key >= '0' && e->key <= '9' + 16) {
         sample = e->key - '0';
+        if (sample == 25)
+            return im_window_invalidate(win, 0, 0, 1, 1);
         return native_event(win, &(im_event){.kind = IM_THEME_CHANGED});
     }
     return native_event(win, e);
@@ -266,7 +268,9 @@ static bool repaint_failing(int times, im_window *win, im_canvas *canvas) {
     im_free(picture);
     return ok && !failed && drawn.whole;
 }
-/* Whether the window has the pixels of all of it drawn at once, with squares of its own. */
+/* Whether the window has the pixels of all of it drawn at once, with squares of its own.
+   After a real WM_PAINT returns, the SDK punches 0 into the native caption button strip and
+   forces opaque alpha across y < glass when backdrop is inactive (SDK src/window.c:1525-1532). */
 static bool as_whole(im_window *win, const im_canvas *canvas) {
     static Grid other;
     im_appearance system;
@@ -287,8 +291,31 @@ static bool as_whole(im_window *win, const im_canvas *canvas) {
                               &(im_dirty_list){.rects = {{0, 0, s.width, s.height}},
                                                .count = 1,
                                                .width = s.width,
-                                               .height = s.height}) &&
-                !memcmp(pixels, canvas->pixels, bytes);
+                                               .height = s.height});
+    if (same && memcmp(pixels, canvas->pixels, bytes)) {
+        im_caption_metrics cap = {0};
+        bool has_cap = im_window_caption_metrics(win, &cap);
+        unsigned dpi = has_cap && cap.dpi ? cap.dpi : (unsigned)(canvas->scale * 96.0f + 0.5f);
+        int glass = (int)(((int64_t)title_height(&view) * view.scale + (int64_t)IM_ONE * IM_ONE / 2) >> 32);
+        int left_cut = has_cap ? cap.left_inset : 0;
+        int right_cut = has_cap ? cap.right_inset : 0;
+        for (int y = 0; y < canvas->height && same; y++) {
+            const uint32_t *want_row = pixels + (size_t)y * (size_t)canvas->width;
+            const uint32_t *got_row = canvas->pixels + (size_t)y * (size_t)canvas->width;
+            for (int x = 0; x < canvas->width; x++) {
+                uint32_t want = want_row[x], got = got_row[x];
+                if (got == want)
+                    continue;
+                if (y < glass &&
+                    ((got == 0 && (x < left_cut || x >= canvas->width - right_cut) &&
+                      caption_hit(win, x, y, dpi) != IM_CAPTION_CONTROL) ||
+                     (!win->backdrop_active && got == (want | 0xff000000u))))
+                    continue;
+                same = false;
+                break;
+            }
+        }
+    }
     other = view.board;
     view.board = mine;
     im_free(pixels);
@@ -353,6 +380,8 @@ static bool grid_probe(im_window *win, im_canvas *canvas) {
     bool same = !failed && view.board.repainted == 81 && !memcmp(copy, view.board.image.pixels, bytes);
     im_free(copy);
     view.game->board = before;
+    drawn.whole = 0;
+    ask_for_changes(win);
     return same;
 }
 
@@ -822,8 +851,10 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
     int64_t all = (int64_t)canvas->width * canvas->height;
     wishes.refuse = 0;
     wishes.pending_count = 0;
-    repaint(win, canvas);
-    EXPECT(!failed && as_whole(win, canvas));
+    native_paint(win, canvas);
+    EXPECT(!failed);
+    EXPECT(drawn.whole);
+    EXPECT(as_whole(win, canvas));
     wishes.pending_count = 0;
     // Two squares far apart are asked for, and nothing else, also when several events come before a frame.
     EXPECT(moved_to(win, 0) && wishes.asked == 1);
@@ -943,6 +974,13 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
         EXPECT(deliver(win, canvas) && as_whole(win, canvas));
     }
     // What the time changes comes without an event: a digit that is held, and then the clock.
+    bool was_active = win->active;
+    if (!was_active) {
+        win->active = true;
+        wishes.pending_count = 0;
+        ask_for_changes(win);
+        EXPECT(deliver(win, canvas));
+    }
     wishes.pending_count = 0;
     native_event(win, &(im_event){.kind = IM_POINTER_LEAVE});
     EXPECT(deliver(win, canvas));
@@ -956,6 +994,12 @@ static int parts_probe(im_window *win, im_canvas *canvas) {
     native_event(win, &(im_event){.kind = IM_POINTER_CANCEL});
     native_event(win, &(im_event){.kind = IM_KEY_DOWN, .key = 27});
     EXPECT(deliver(win, canvas) && !view.lock && as_whole(win, canvas));
+    if (!was_active) {
+        win->active = false;
+        wishes.pending_count = 0;
+        ask_for_changes(win);
+        EXPECT(deliver(win, canvas) && as_whole(win, canvas));
+    }
 #undef EXPECT
     return 0;
 }
@@ -3229,6 +3273,8 @@ static void observe(im_window *win, im_canvas *canvas) {
         return;
     }
     if (step == 25) {
+        win->active = active;
+        win->backdrop_active = mica;
         int line = parts_probe(win, canvas);
         im_text said = {0};
         im_add(&said, line ? "parts failed at " : "parts ok");
@@ -3238,8 +3284,6 @@ static void observe(im_window *win, im_canvas *canvas) {
         im_print(said.data);
         im_text_free(&said);
         sample = -1;
-        win->active = active;
-        win->backdrop_active = mica;
         return;
     }
     if (step == 7) {

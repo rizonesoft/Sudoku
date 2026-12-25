@@ -366,8 +366,9 @@ static im_event over(Command c, im_event_kind kind) {
     return (im_event){0};
 }
 static int walk(int steps) {
-    for (step = 0; step < steps; step++) {
-        if (step % (steps / 8) == 0) {
+    int start_events = events;
+    for (step = 0; step < steps || events - start_events < 2000; step++) {
+        if (step < steps && step % (steps / 8) == 0) {
             static const int size[][2] = {{450, 656}, {450, 656}, {320, 420}, {620, 700}};
             const int *s = size[step / (steps / 8) % 4];
             CHECK(new_page());
@@ -403,6 +404,7 @@ static int walk(int steps) {
         if (!any(12)) // a frame after which nothing has happened
             CHECK(frame());
     }
+    CHECK(events - start_events >= 2000);
     return 0;
 }
 

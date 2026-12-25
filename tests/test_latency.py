@@ -75,6 +75,30 @@ class Latency(unittest.TestCase):
         for spot in spots:
             self.assertTrue(20 < spot & 0xFFFF < 656 and 80 < spot >> 16 < 716)
 
+    def test_digit_keys(self):
+        """Move latency presses a digit key and moves off that held key, not a grid square."""
+        keys = [latency.digit_key(i) for i in range(9)]
+        self.assertEqual(len(set(keys)), 9)
+        for spot in keys:
+            self.assertTrue(24 < spot & 0xFFFF < 651 and 843 < spot >> 16 < 862)
+        sent = []
+
+        class StubWindow:
+            def send(self, msg, wparam, lparam):
+                sent.append(("send", msg, wparam, lparam))
+
+            def settle(self):
+                pass
+
+            def answer(self, msg, wparam, lparam):
+                sent.append(("answer", msg, wparam, lparam))
+                return (5.0,)
+
+        self.assertEqual(latency.rounds(StubWindow(), "move", 1, 2), [5.0])
+        self.assertEqual(sent[0], ("send", latency.DOWN, 1, latency.digit_key(2)))
+        self.assertEqual(sent[1], ("answer", latency.MOVE, 1, latency.digit_key(3)))
+        self.assertNotEqual(sent[0][3], sent[1][3])
+
 
 if __name__ == "__main__":
     unittest.main()
