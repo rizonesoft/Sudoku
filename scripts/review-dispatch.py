@@ -220,7 +220,7 @@ def command(reviewer, executable, prompt, prompt_path, output_path, timeout, eff
     cli, model = reviewer["cli"], reviewer["model"]
     if cli == "codex":
         return [executable, "exec", "-m", model, *(["-c", f"model_reasoning_effort={effort}"] if effort else []),
-                "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "-o", str(output_path), "-"], prompt
+                "-c", "mcp_servers={}", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "-o", str(output_path), "-"], prompt
     if cli == "claude":
         return [executable, "-p", "--model", model, *(["--effort", effort] if effort else []),
                 "--permission-mode", "plan"], prompt

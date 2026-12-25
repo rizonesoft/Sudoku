@@ -566,6 +566,9 @@ class Dispatch(Harness):
         self.assertEqual(call["argv"][:3], ["exec", "-m", "gpt-6.1-sol"])
         for flag in ("--sandbox", "read-only", "--ephemeral", "model_reasoning_effort=xhigh"):
             self.assertIn(flag, call["argv"])
+        idx = call["argv"].index("mcp_servers={}")
+        self.assertGreater(idx, 0)
+        self.assertEqual(call["argv"][idx - 1], "-c")
         self.assertEqual(call["argv"][-1], "-", "the prompt goes on stdin, never on the command line")
         self.assertEqual(call["stdin"], self.prompt.read_text().rstrip("\n") + self.module().review_pin.APPENDED_TO_EVERY_PASS)
         self.assertEqual(Path(call["cwd"]).resolve(), self.repo.resolve())
