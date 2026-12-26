@@ -185,6 +185,69 @@ class Packaging(unittest.TestCase):
             package.check_notices(ROOT, sdk, BUILD_DIR, extra_sources=["vendor/mystery.c"])
         self.assertIn("vendor/mystery.c", str(ctx.exception))
 
+    def test_notices_relativize_cross_host_cmake_cache_roots(self):
+        """Cross-host builds (e.g. WSL build/linux proved on Windows) resolve via CMakeCache.txt roots."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo_dir = base / "other_repo"
+            sdk_dir = base / "other_sdk"
+            build_dir = base / "other_build"
+            repo_dir.mkdir()
+            sdk_dir.mkdir()
+            build_dir.mkdir()
+            (build_dir / "CMakeCache.txt").write_text(
+                "\n".join(
+                    [
+                        "# CMakeCache",
+                        "CMAKE_HOME_DIRECTORY:INTERNAL=/home/builder/Sudoku",
+                        "IMPOSSIBLE_SDK_DIR:UNINITIALIZED=/home/builder/.cache/impossible-sdk/sdk-abc",
+                        "CMAKE_CACHEFILE_DIR:INTERNAL=/home/builder/Sudoku/build/linux",
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            fake_deps = "\n".join(
+                [
+                    "CMakeFiles/Sudoku.dir/src/window.c.obj: #deps 8, deps mtime 1 (VALID)",
+                    "    /home/builder/Sudoku/src/window.c",
+                    "    /home/builder/Sudoku/assets/fonts/SeleniumUI-Regular.ttf",
+                    "    /home/builder/Sudoku/identity/icon-64.png",
+                    "    /home/builder/.cache/impossible-sdk/sdk-abc/include/impossible/base.h",
+                    "    /home/builder/Sudoku/build/linux/generated/version.rc",
+                    "    /home/builder/Sudoku/src/../../outside/evil.h",
+                    "    /opt/foreign/mystery.h",
+                    "    /home/builder/Sudoku/vendor/mystery.c",
+                    "",
+                ]
+            )
+            fake_proc = subprocess.CompletedProcess(
+                ["ninja"], 0, stdout=fake_deps, stderr=""
+            )
+            with mock.patch.object(package.shutil, "which", return_value="ninja"), mock.patch.object(
+                package.subprocess, "run", return_value=fake_proc
+            ):
+                got = package._collect_sudoku_deps(build_dir, repo_dir, sdk_dir)
+            self.assertEqual(
+                got,
+                [
+                    "/home/builder/Sudoku/src/../../outside/evil.h",
+                    "/opt/foreign/mystery.h",
+                    "assets/fonts/SeleniumUI-Regular.ttf",
+                    "build/generated/version.rc",
+                    "identity/icon-64.png",
+                    "sdk/include/impossible/base.h",
+                    "src/window.c",
+                    "vendor/mystery.c",
+                ],
+            )
+            for unowned in (
+                "/home/builder/Sudoku/src/../../outside/evil.h",
+                "/opt/foreign/mystery.h",
+                "vendor/mystery.c",
+            ):
+                self.assertIsNone(package._owner_for_source(unowned, sdk_dir, repo_dir))
+
     def test_refuses_test_build_and_mismatched_changelog(self):
         planted = BUILD_DIR / "planted.exe"
         if planted.is_file():

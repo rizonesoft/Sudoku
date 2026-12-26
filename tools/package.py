@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -211,6 +212,36 @@ def _build_obj_source_map(objects_json):
     return mapping
 
 
+def _cmake_cache_roots(build_dir):
+    """Return build-time (normalized_root, prefix) pairs from CMakeCache.txt, longest root first."""
+    cache_path = Path(build_dir) / "CMakeCache.txt"
+    if not cache_path.is_file():
+        return []
+    key_prefixes = {
+        "CMAKE_HOME_DIRECTORY": "",
+        "Sudoku_SOURCE_DIR": "",
+        "IMPOSSIBLE_SDK_DIR": "sdk/",
+        "CMAKE_CACHEFILE_DIR": "build/",
+        "Sudoku_BINARY_DIR": "build/",
+    }
+    found = {}
+    for line in cache_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line or line.startswith(("#", "//")) or "=" not in line:
+            continue
+        lhs, val = line.split("=", 1)
+        key = lhs.split(":", 1)[0]
+        if key not in key_prefixes:
+            continue
+        val = val.strip()
+        if not val:
+            continue
+        norm = posixpath.normpath(val.replace("\\", "/")).rstrip("/")
+        if not norm or norm == ".":
+            continue
+        found.setdefault(norm, key_prefixes[key])
+    return sorted(found.items(), key=lambda item: len(item[0]), reverse=True)
+
+
 def _collect_sudoku_deps(build_dir, repo_dir, sdk_dir):
     """Collect #embed and resource inputs from ninja -t deps for Sudoku targets."""
     ninja = shutil.which("ninja")
@@ -230,6 +261,12 @@ def _collect_sudoku_deps(build_dir, repo_dir, sdk_dir):
         raise PackageError(
             f"ninja -t deps failed for {build_dir} (exit {res.returncode}): {res.stderr.strip()}"
         )
+    live_bases = (
+        (Path(build_dir).resolve(), "build/"),
+        (Path(repo_dir).resolve(), ""),
+        (Path(sdk_dir).resolve(), "sdk/"),
+    )
+    cache_roots = _cmake_cache_roots(build_dir)
     deps = []
     keep = False
     for line in res.stdout.splitlines():
@@ -243,17 +280,31 @@ def _collect_sudoku_deps(build_dir, repo_dir, sdk_dir):
         if "/llvm-mingw-" in norm_dep and norm_dep.endswith((".h", ".def")):
             continue
         p = Path(dep)
-        for base, prefix in (
-            (Path(repo_dir).resolve(), ""),
-            (Path(sdk_dir).resolve(), "sdk/"),
-            (Path(build_dir).resolve(), "build/"),
-        ):
+        matched = False
+        for base, prefix in live_bases:
             try:
                 deps.append(prefix + p.resolve().relative_to(base).as_posix())
+                matched = True
                 break
             except ValueError:
                 continue
-        else:
+        if matched:
+            continue
+        # Fall back to build-time CMakeCache.txt roots when tests inspect a cross-host build dir (e.g. prove.py).
+        clean_dep = posixpath.normpath(norm_dep)
+        for root, prefix in cache_roots:
+            root_prefix = root + "/"
+            is_win_drive = len(root) >= 2 and root[1] == ":"
+            hit = (
+                clean_dep.lower().startswith(root_prefix.lower())
+                if is_win_drive
+                else clean_dep.startswith(root_prefix)
+            )
+            if hit:
+                deps.append(prefix + clean_dep[len(root_prefix) :])
+                matched = True
+                break
+        if not matched:
             deps.append(dep)
     found = sorted(set(deps))
     if not any("SeleniumUI-" in d and d.endswith(".ttf") for d in found):
