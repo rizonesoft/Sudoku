@@ -79,18 +79,18 @@ Then the answer is "not measured", with exit code 2, and never a pass. Exit code
 ## Release record
 <!-- D01 T01 §26 -->
 
-Measured for version 0.9.0 (commit `5e0182e19d71b3ad6f4915447ebc8fae2cb27557`) on Windows 11, build 26300.10253, 11th Gen Intel(R) Core(TM) i5-11600K @ 3.90GHz, 63.8 GB RAM.
+Measured for version 0.9.0 (commit `2b100f6743fde9ac4d5b9d749d74246351acb37e`) on Windows 11, build 26300.10253, 11th Gen Intel(R) Core(TM) i5-11600K @ 3.90GHz, 63.8 GB RAM.
 
 Command: `tools/measure.py --program /mnt/r/scratch/s26-archive/Sudoku/Sudoku.exe --archive --json /mnt/r/scratch/s26-measure.json`
 
 | Measure | Value | Limit |
 | --- | --- | --- |
-| Slowest-but-one window start | 144.8 ms | 300 ms |
-| Slowest-but-one puzzle ready | 407.9 ms | 2000 ms |
-| New 100% private bytes / working set | 12.04 / 8.80 MB | 40 MB each |
-| New 300% private bytes / working set | 26.82 / 23.31 MB | 40 MB each |
-| Kept 100% private bytes / working set | 12.28 / 8.89 MB | 40 MB each |
-| Kept 300% private bytes / working set | 27.07 / 23.30 MB | 40 MB each |
+| Slowest-but-one window start | 120.2 ms | 300 ms |
+| Slowest-but-one puzzle ready | 374.3 ms | 2000 ms |
+| New 100% private bytes / working set | 11.89 / 8.66 MB | 40 MB each |
+| New 300% private bytes / working set | 26.73 / 23.03 MB | 40 MB each |
+| Kept 100% private bytes / working set | 12.12 / 8.87 MB | 40 MB each |
+| Kept 300% private bytes / working set | 26.90 / 23.38 MB | 40 MB each |
 | Rest CPU seconds (new / kept) | 0.0 / 0.0 | 0.01 s |
 
 Full digests, endurance results, and clean Windows 11 results are in [docs/releases/0.9.0.md](releases/0.9.0.md).
