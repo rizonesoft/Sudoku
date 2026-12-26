@@ -45,7 +45,7 @@ DELIVERS = {
     r"\b[Ss]creen readers?\b|\bNarrator\b": {23},
     r"\b([Ss]mall|[Ll]arge|[Nn]arrow|[Ww]ide)(er|est)? windows?\b|\bpage scrolls\b": {24},
     r"\bcontrast\b|\b[Ll]arger (text|words)\b": {17, 25},
-    r"\b[Dd]ownload(s|ed)?\b|\breleases?\b": {26},
+    r"\b[Dd]ownload(s|ed)?\b|\breleases?\b": {26, 27},
 }  # fmt: skip
 # Three lines name a new puzzle, settings and statistics as what is in the file, which is the work of §8.
 KEPT = {

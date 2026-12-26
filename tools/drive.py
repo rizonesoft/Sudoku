@@ -14,6 +14,17 @@ from pathlib import Path
 
 user = ctypes.WinDLL("user32", use_last_error=True)
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel.CreateFileW.argtypes = [
+    w.LPCWSTR,
+    w.DWORD,
+    w.DWORD,
+    ctypes.c_void_p,
+    w.DWORD,
+    w.DWORD,
+    w.HANDLE,
+]
+kernel.CreateFileW.restype = w.HANDLE
+kernel.CloseHandle.argtypes = [w.HANDLE]
 kernel.GetProcessHandleCount.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
 kernel.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
 kernel.QueryPerformanceFrequency.argtypes = [ctypes.POINTER(ctypes.c_int64)]
@@ -93,13 +104,37 @@ def persons_file():
     return (kept.read_bytes(), kept.stat().st_mtime_ns) if kept.exists() else None
 
 
+def lock_state(path):
+    """Return 'missing', 'free', or 'held' by attempting an exclusive open of the lock file."""
+    path = Path(path)
+    handle = kernel.CreateFileW(
+        str(path), 0xC0000000, 0, None, 3, 0x80, None
+    )
+    invalid = ctypes.c_void_p(-1).value
+    if handle is not None and handle != invalid:
+        kernel.CloseHandle(handle)
+        return "free"
+    err = ctypes.get_last_error()
+    if err in (2, 3):
+        return "missing"
+    if err == 32:
+        return "held"
+    raise Failed(f"cannot inspect lock file {path}: Windows error {err}")
+
+
 class Sudoku:
     """One running program with a folder of its own."""
 
     def __init__(self, program, client, home, quick=False):
         self.home = Path(home)
         self.kept = self.home / "Sudoku" / "puzzle.sdk"
+        self.lock = self.home / "Sudoku" / "puzzle.sdk.lock"
+        if lock_state(self.lock) == "held":
+            raise Failed(f"another program already holds {self.lock}")
+        had_kept = self.kept.exists()
         env = dict(os.environ, LOCALAPPDATA=str(home), USERPROFILE=str(home))
+        if Path(env["LOCALAPPDATA"]) != self.home or Path(env["USERPROFILE"]) != self.home:
+            raise Failed("environment roots do not match the isolated folder")
         shown = subprocess.STARTUPINFO()
         shown.dwFlags, shown.wShowWindow = (
             subprocess.STARTF_USESHOWWINDOW,
@@ -119,10 +154,16 @@ class Sudoku:
             self.window = self.wait(self.find, "no window came")
             if quick:  # what is measured is not held up by a look at files
                 return
-            # It makes a puzzle at its first start and keeps it: in an empty folder that proves that it uses the folder.
+            # src/store_file.c acquires and releases puzzle.sdk.lock per transaction; prove the
+            # folder is populated (first run) or unlocked and usable (restart) before sending input.
+            if not had_kept:
+                self.wait(
+                    self.kept.exists,
+                    "its files are not in the folder that it was given",
+                )
             self.wait(
-                self.kept.exists,
-                "its files are not in the folder that it was given",
+                lambda: self.lock.exists() or self.kept.exists(),
+                "no save or lock appeared in the folder that it was given",
             )
             if client:
                 self.listen(client)
@@ -292,6 +333,8 @@ class Sudoku:
         self.stop()
         if code:
             raise Failed(f"it ended with {code}")
+        if lock_state(self.lock) == "held":
+            raise Failed(f"{self.lock} is still held after close")
 
     def size(self, width, height):
         """Make the page as large as asked for, in the measure of 100 percent."""

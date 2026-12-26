@@ -1,0 +1,744 @@
+#!/usr/bin/env python3
+"""Build, verify notices for, record, and check the deterministic Sudoku release archive.
+
+    python3 tools/package.py [--commit HEAD] [--out-dir build/release]
+    python3 tools/package.py --record --soak FILE --measure FILE --clean FILE
+    python3 tools/package.py --check [--out-dir build/release]
+"""
+
+import argparse
+import ctypes
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO_URL = "https://github.com/rizonesoft/Sudoku"
+SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
+ZIP_TIME = (2020, 1, 1, 0, 0, 0)
+WORK_DIR_NAME = ".release-at-work"
+TEST_MARKERS = (b"im_test_build_marker", b"im_file_test_marker")
+# Paths that may change after the release source commit without invalidating the archive.
+POST_RELEASE_PREFIXES = (
+    "docs/releases/",
+    "docs/performance.md",
+    "docs/reviews/",
+    "docs/phase-runs/",
+    "todo/",
+)
+BUILD_CMD = "python3 ../SDK/tools/app_build.py . --no-test"
+DOC_CHANGELOG_RE = re.compile(r"^##\s+(\d+\.\d+\.\d+)\b", re.MULTILINE)
+
+
+class PackageError(Exception):
+    """Raised whenever packaging, notice checking, recording, or verification fails."""
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path):
+    return sha256_bytes(Path(path).read_bytes())
+
+
+def read_app_json(repo_dir):
+    path = Path(repo_dir) / "app.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    version = data.get("version")
+    name = data.get("name")
+    if not version or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise PackageError(f"invalid version in {path}: {version!r}")
+    if not name:
+        raise PackageError(f"missing name in {path}")
+    return name, version
+
+
+def read_sdk_commit(repo_dir):
+    path = Path(repo_dir) / "sdk.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    commit = data.get("commit", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise PackageError(f"invalid SDK commit in {path}: {commit!r}")
+    return commit
+
+
+def check_changelog_version(repo_dir, version):
+    path = Path(repo_dir) / "CHANGELOG.md"
+    if not path.is_file():
+        raise PackageError("CHANGELOG.md is missing")
+    text = path.read_text(encoding="utf-8")
+    match = DOC_CHANGELOG_RE.search(text)
+    if not match:
+        raise PackageError("CHANGELOG.md has no ## X.Y.Z heading")
+    if match.group(1) != version:
+        raise PackageError(
+            f"CHANGELOG.md version {match.group(1)} does not match app.json version {version}"
+        )
+    return text
+
+
+def refuse_dirty(repo_dir):
+    res = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    if res.stdout.strip():
+        raise PackageError(f"repository is dirty:\n{res.stdout.strip()}")
+
+
+def refuse_test_build(exe_path, build_dir=None):
+    exe_path = Path(exe_path)
+    data = exe_path.read_bytes()
+    for marker in TEST_MARKERS:
+        if marker in data:
+            raise PackageError(f"{exe_path} is a test build (contains {marker.decode()})")
+    if build_dir is not None:
+        bdir = Path(build_dir)
+        not_shipped = bdir / ".im-parts/not-shipped.txt"
+        if not_shipped.is_file():
+            banned = set(not_shipped.read_text(encoding="utf-8").split())
+            if exe_path.name in banned:
+                raise PackageError(f"{exe_path} is listed as NOT_SHIPPED")
+            exe_sha = sha256_bytes(data)
+            for name in sorted(banned):
+                candidate = bdir / name
+                if candidate.is_file() and candidate.resolve() != exe_path.resolve():
+                    if sha256_file(candidate) == exe_sha:
+                        raise PackageError(
+                            f"{exe_path} matches NOT_SHIPPED test build {name}"
+                        )
+        said = bdir / "Sudoku.sha256"
+        if said.is_file():
+            raw = said.read_text(encoding="utf-8").strip()
+            match = re.fullmatch(r"([0-9a-f]{64})  Sudoku\.exe", raw)
+            if not match or sha256_bytes(data) != match.group(1):
+                raise PackageError(f"{exe_path} does not match {said}")
+
+
+def parse_map_inputs(map_path):
+    """Return sorted unique object/member basenames linked into Sudoku.exe from lld-link's map."""
+    text = Path(map_path).read_text(encoding="utf-8", errors="replace")
+    found = set()
+    for match in re.finditer(r"^\s*[0-9a-f]+\s+[0-9a-f]+\s+\d+\s+([^\s:]+):\(", text, re.M):
+        token = match.group(1)
+        if token.startswith("internal"):
+            continue
+        found.add(Path(token).name)
+    return sorted(found)
+
+
+def _owner_for_source(source, sdk_dir, repo_dir):
+    """Return (owner_name, list_of_(archive_rel_path, source_file_path)) or None if unowned."""
+    norm = source.replace("\\", "/")
+    if norm.startswith(("src/", "engine/", "identity/", "build/generated/", "generated/")):
+        return "Sudoku", [("LICENSE.txt", Path(repo_dir) / "LICENSE")]
+    if norm.startswith("assets/fonts/SeleniumUI-"):
+        return "Selenium UI", [("licenses/SeleniumUI-OFL.txt", Path(repo_dir) / "assets/fonts/OFL.txt")]
+    if norm.startswith("sdk/parts/unicode/"):
+        return "Unicode data", [
+            ("licenses/UNICODE-LICENSE-V3.txt", Path(sdk_dir) / "licenses/UNICODE-LICENSE-V3.txt")
+        ]
+    if norm.startswith(("sdk/src/", "sdk/ui/", "sdk/parts/", "sdk/abi/")):
+        return "Impossible SDK", [
+            ("licenses/ImpossibleSDK.txt", Path(sdk_dir) / "LICENSE"),
+            ("licenses/WinUI.txt", Path(sdk_dir) / "licenses/WinUI.txt"),
+        ]
+    if norm.startswith("llvm-runtimes/"):
+        return "LLVM runtime", [
+            ("licenses/LLVM-libcxx.txt", Path(sdk_dir) / "licenses/LLVM-libcxx.txt"),
+            ("licenses/LLVM-libcxxabi.txt", Path(sdk_dir) / "licenses/LLVM-libcxxabi.txt"),
+            ("licenses/LLVM-libunwind.txt", Path(sdk_dir) / "licenses/LLVM-libunwind.txt"),
+        ]
+    return None
+
+
+def _build_obj_source_map(objects_json):
+    """Map object basename -> set of logical source paths recorded in objects.json."""
+    mapping = {}
+    for entry in objects_json.get("objects", []):
+        path = entry.get("path", "")
+        src = entry.get("source")
+        if path.startswith("CMakeFiles/") and not path.startswith(
+            ("CMakeFiles/Sudoku.dir/", "CMakeFiles/Impossible")
+        ):
+            continue
+        if isinstance(src, str):
+            mapping.setdefault(Path(path).name, set()).add(src)
+        prov = entry.get("member_provenance")
+        if isinstance(prov, list):
+            for mem in prov:
+                rel = mem.get("rel", "")
+                origin = mem.get("origin", "")
+                if origin == "sdk":
+                    full = f"sdk/{rel}"
+                elif origin == "llvm-runtimes":
+                    full = f"llvm-runtimes/{rel}"
+                else:
+                    full = rel
+                if full:
+                    mapping.setdefault(mem.get("name", ""), set()).add(full)
+                    mapping.setdefault(Path(rel).name + ".obj", set()).add(full)
+    return mapping
+
+
+def _collect_sudoku_deps(build_dir, repo_dir, sdk_dir):
+    """Collect #embed and resource inputs from ninja -t deps for Sudoku targets."""
+    ninja = shutil.which("ninja")
+    if not ninja:
+        cache = Path.home() / ".cache/impossible-sdk"
+        candidates = sorted(cache.glob("ninja-*/ninja"))
+        ninja = str(candidates[-1]) if candidates else None
+    if not ninja:
+        raise PackageError("ninja is required to inspect #embed and resource dependencies")
+    res = subprocess.run(
+        [ninja, "-C", str(build_dir), "-t", "deps"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise PackageError(
+            f"ninja -t deps failed for {build_dir} (exit {res.returncode}): {res.stderr.strip()}"
+        )
+    deps = []
+    keep = False
+    for line in res.stdout.splitlines():
+        if not line.startswith(" "):
+            keep = line.startswith("CMakeFiles/Sudoku.dir/")
+            continue
+        if not keep:
+            continue
+        dep = line.strip()
+        if any(dep.endswith(ext) for ext in (".ttf", ".png", ".ico", ".manifest", ".rc")):
+            p = Path(dep)
+            for base, prefix in (
+                (Path(repo_dir).resolve(), ""),
+                (Path(sdk_dir).resolve(), "sdk/"),
+                (Path(build_dir).resolve(), "build/"),
+            ):
+                try:
+                    deps.append(prefix + p.resolve().relative_to(base).as_posix())
+                    break
+                except ValueError:
+                    continue
+            else:
+                deps.append(dep)
+    found = sorted(set(deps))
+    if not any("SeleniumUI-" in d and d.endswith(".ttf") for d in found):
+        raise PackageError("ninja -t deps did not report embedded SeleniumUI font dependencies")
+    if not any(d.endswith("icon-64.png") for d in found):
+        raise PackageError("ninja -t deps did not report embedded icon-64.png dependency")
+    return found
+
+
+def check_notices(repo_dir, sdk_dir, build_dir, extra_sources=()):
+    """Verify every linked object, library member, #embed, and resource has a license notice.
+
+    Returns dict of archive_rel_path -> (source_file_path, bytes) for all required notices.
+    """
+    map_path = Path(build_dir) / "Sudoku.map"
+    obj_path = Path(build_dir) / "objects.json"
+    if not map_path.is_file():
+        raise PackageError(f"{map_path} is missing")
+    if not obj_path.is_file():
+        raise PackageError(f"{obj_path} is missing")
+    objects_json = json.loads(obj_path.read_text(encoding="utf-8"))
+    obj_map = _build_obj_source_map(objects_json)
+    linked = parse_map_inputs(map_path)
+    if not linked:
+        raise PackageError("Sudoku.map listed no linked objects")
+
+    all_sources = set(extra_sources)
+    all_sources.update(_collect_sudoku_deps(build_dir, repo_dir, sdk_dir))
+    for name in linked:
+        sources = obj_map.get(name)
+        if not sources:
+            raise PackageError(f"linked object has no source record in objects.json: {name}")
+        all_sources.update(sources)
+
+    licenses = {}
+    unowned = []
+    for src in sorted(all_sources):
+        owned = _owner_for_source(src, sdk_dir, repo_dir)
+        if owned is None:
+            unowned.append(src)
+            continue
+        _, files = owned
+        for rel_path, disk_path in files:
+            if not disk_path.is_file():
+                raise PackageError(f"notice file is missing for {src}: {disk_path}")
+            data = disk_path.read_bytes()
+            if rel_path in licenses and licenses[rel_path][1] != data:
+                raise PackageError(f"conflicting notice content for {rel_path}")
+            licenses[rel_path] = (disk_path, data)
+    if unowned:
+        raise PackageError(f"unowned linked source(s) without notice: {', '.join(unowned)}")
+    return licenses
+
+
+def render_source_txt(version, commit, sdk_commit, exe_sha256):
+    return "\n".join(
+        [
+            f"Sudoku {version} source code",
+            "",
+            "Sudoku is licensed under GPL-3.0-only (see LICENSE.txt).",
+            "The exact source archives for this build are available without an account:",
+            "",
+            f"Sudoku commit: {commit}",
+            f"Sudoku source: {REPO_URL}/archive/{commit}.tar.gz",
+            "",
+            f"Impossible SDK commit: {sdk_commit}",
+            f"Impossible SDK source: {SDK_URL}/archive/{sdk_commit}.tar.gz",
+            "",
+            "Build command (with both archives unpacked as Sudoku and SDK beside each other):",
+            f"  {BUILD_CMD}",
+            "",
+            f"Expected Sudoku.exe SHA-256: {exe_sha256}",
+            "",
+        ]
+    )
+
+
+def render_readme_txt(version, repo_dir):
+    _ = Path(repo_dir)
+    release_url = f"{REPO_URL}/blob/main/docs/releases/{version}.md"
+    return "\n".join(
+        [
+            f"Sudoku {version}",
+            "",
+            "Sudoku is a single Windows 11 x64 program with no installer, no account, and no network access.",
+            "",
+            "How to unpack",
+            "  Extract the Sudoku folder from this zip archive using File Explorer (Extract All) or Expand-Archive.",
+            "  A read-only folder is enough; Sudoku never writes into its own program folder.",
+            "",
+            "How to verify the digest",
+            "  Compare the SHA-256 of the downloaded zip file against the release record in the repository:",
+            f"  {release_url}",
+            "  In PowerShell: Get-FileHash Sudoku-" + version + "-windows-x64.zip -Algorithm SHA256",
+            "",
+            "Publisher notice",
+            "  This archive is unsigned, so Windows will say that its publisher is unknown.",
+            "",
+            "Your files and privacy",
+            "  Your puzzle, history, settings, and statistics are kept locally in:",
+            r"  %LOCALAPPDATA%\Sudoku\puzzle.sdk",
+            "  Nothing is sent anywhere. Sudoku writes nothing to the registry.",
+            "",
+            "How to remove Sudoku",
+            "  1. Close Sudoku.",
+            "  2. Delete the unpacked Sudoku folder (including Sudoku.exe).",
+            r"  3. To delete your saved puzzle, settings, and statistics too, delete %LOCALAPPDATA%\Sudoku.",
+            "",
+            "Source code and licenses",
+            f"  Source repository: {REPO_URL}",
+            "  Exact commits, anonymous download URLs, and build command are in SOURCE.txt.",
+            "  The license is in LICENSE.txt; third-party notices are in licenses/.",
+            "",
+        ]
+    )
+
+
+def make_deterministic_zip(entries, zip_path):
+    """Write entries (arcname -> bytes) in fixed sorted order with fixed timestamp and modes."""
+    target = Path(zip_path)
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for arcname in sorted(entries):
+            data = entries[arcname]
+            info = zipfile.ZipInfo(arcname, date_time=ZIP_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.extra = b""
+            mode = 0o755 if arcname.endswith(".exe") else 0o644
+            info.external_attr = (0o100000 | mode) << 16
+            zf.writestr(info, data)
+
+
+def verify_zip_entries(zip_path, expected_entries):
+    """Re-read zip_path and verify every entry matches expected_entries byte for byte."""
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = zf.namelist()
+        if names != sorted(expected_entries):
+            raise PackageError(f"zip entry list mismatch: {names}")
+        for name in names:
+            got = zf.read(name)
+            if got != expected_entries[name]:
+                raise PackageError(f"zip verification failed for {name}")
+
+
+def _exchange_dir(made, kept):
+    if not kept.exists():
+        os.rename(made, kept)
+        return
+    if hasattr(ctypes, "CDLL") and os.name != "nt":
+        exchange = 2
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.renameat2(-100, os.fsencode(made), -100, os.fsencode(kept), exchange):
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code), str(kept))
+    else:
+        backup = kept.with_name(f".{kept.name}.old")
+        if backup.exists():
+            shutil.rmtree(backup)
+        os.rename(kept, backup)
+        try:
+            os.rename(made, kept)
+        except BaseException:
+            os.rename(backup, kept)
+            raise
+        shutil.rmtree(backup, ignore_errors=True)
+
+
+def publish_pair(release_dir, zip_name, zip_bytes, sha_text, expected_entries):
+    """Atomically publish zip and .sha256 together; leave old pair intact on any error."""
+    release_dir = Path(release_dir)
+    work = release_dir.parent / WORK_DIR_NAME
+    work.mkdir(parents=True, exist_ok=True)
+    made = Path(tempfile.mkdtemp(dir=work))
+    try:
+        zip_path = made / zip_name
+        sha_path = made / f"{zip_name}.sha256"
+        zip_path.write_bytes(zip_bytes)
+        sha_path.write_text(sha_text, encoding="utf-8")
+        # Re-read and verify full archive contents before publishing.
+        if sha256_file(zip_path) != sha_text.split()[0]:
+            raise PackageError("written archive digest does not match .sha256")
+        verify_zip_entries(zip_path, expected_entries)
+        os.chmod(made, 0o755)
+        os.chmod(zip_path, 0o644)
+        os.chmod(sha_path, 0o644)
+        _exchange_dir(made, release_dir)
+    finally:
+        if made.exists():
+            shutil.rmtree(made, ignore_errors=True)
+        if work.exists() and not any(work.iterdir()):
+            work.rmdir()
+
+
+def build_clean_clone(source_repo, commit, sdk_repo, sdk_commit, work_dir):
+    """Clone exact commits of Sudoku and SDK into fresh folders and build Sudoku.exe."""
+    work = Path(work_dir)
+    sudoku_dir = work / "Sudoku"
+    sdk_dir = work / "SDK"
+    subprocess.run(["git", "clone", "--no-checkout", str(source_repo), str(sudoku_dir)], check=True)
+    subprocess.run(["git", "-C", str(sudoku_dir), "checkout", "--detach", commit], check=True)
+    subprocess.run(["git", "clone", "--no-checkout", str(sdk_repo), str(sdk_dir)], check=True)
+    subprocess.run(["git", "-C", str(sdk_dir), "checkout", "--detach", sdk_commit], check=True)
+    subprocess.run(
+        [sys.executable, str(sdk_dir / "tools/app_build.py"), str(sudoku_dir), "--no-test"],
+        check=True,
+    )
+    host = "windows" if os.name == "nt" else "linux"
+    return sudoku_dir, sdk_dir, sudoku_dir / "build" / host
+
+
+def assemble_entries(repo_dir, sdk_dir, build_dir, commit, sdk_commit):
+    """Validate exe/notices/changelog and return (version, zip_entries_dict, exe_sha256)."""
+    _, version = read_app_json(repo_dir)
+    changelog_text = check_changelog_version(repo_dir, version)
+    exe_path = Path(build_dir) / "Sudoku.exe"
+    if not exe_path.is_file():
+        raise PackageError(f"{exe_path} was not built")
+    refuse_test_build(exe_path, build_dir=build_dir)
+    exe_bytes = exe_path.read_bytes()
+    exe_sha = sha256_bytes(exe_bytes)
+    notices = check_notices(repo_dir, sdk_dir, build_dir)
+    entries = {
+        "Sudoku/Sudoku.exe": exe_bytes,
+        "Sudoku/LICENSE.txt": (Path(repo_dir) / "LICENSE").read_bytes(),
+        "Sudoku/README.txt": render_readme_txt(version, repo_dir).encode("utf-8"),
+        "Sudoku/SOURCE.txt": render_source_txt(version, commit, sdk_commit, exe_sha).encode("utf-8"),
+        "Sudoku/CHANGELOG.txt": changelog_text.encode("utf-8"),
+    }
+    for rel_path, (_, data) in sorted(notices.items()):
+        if rel_path == "LICENSE.txt":
+            continue
+        entries[f"Sudoku/{rel_path}"] = data
+    return version, entries, exe_sha
+
+
+def package_release(repo_dir=ROOT, sdk_dir=None, commit="HEAD", out_dir=None):
+    refuse_dirty(repo_dir)
+    full_commit = subprocess.run(
+        ["git", "rev-parse", commit], cwd=repo_dir, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    sdk_commit = read_sdk_commit(repo_dir)
+    sdk_repo = Path(sdk_dir) if sdk_dir else (Path(repo_dir).parent / "SDK")
+    release_dir = Path(out_dir) if out_dir else (Path(repo_dir) / "build/release")
+
+    with tempfile.TemporaryDirectory(prefix="sudoku-pkg-") as tmp:
+        c_sudoku, c_sdk, c_build = build_clean_clone(
+            repo_dir, full_commit, sdk_repo, sdk_commit, tmp
+        )
+        version, entries, exe_sha = assemble_entries(
+            c_sudoku, c_sdk, c_build, full_commit, sdk_commit
+        )
+        zip_name = f"Sudoku-{version}-windows-x64.zip"
+        tmp_zip = Path(tmp) / zip_name
+        make_deterministic_zip(entries, tmp_zip)
+        zip_bytes = tmp_zip.read_bytes()
+        zip_sha = sha256_bytes(zip_bytes)
+        sha_text = f"{zip_sha}  {zip_name}\n"
+        publish_pair(release_dir, zip_name, zip_bytes, sha_text, entries)
+    print(f"packaged {release_dir / zip_name} ({zip_sha})")
+    print(f"Sudoku.exe SHA-256: {exe_sha}")
+    return 0
+
+
+def _read_exe_sha_from_zip(zip_path):
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        return sha256_bytes(zf.read("Sudoku/Sudoku.exe"))
+
+
+def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=None):
+    _, version = read_app_json(repo_dir)
+    sdk_commit = read_sdk_commit(repo_dir)
+    release_dir = Path(out_dir) if out_dir else (Path(repo_dir) / "build/release")
+    zip_name = f"Sudoku-{version}-windows-x64.zip"
+    zip_path = release_dir / zip_name
+    if not zip_path.is_file():
+        raise PackageError(f"{zip_path} does not exist; run package.py first")
+    zip_sha = sha256_file(zip_path)
+    exe_sha = _read_exe_sha_from_zip(zip_path)
+
+    soak = json.loads(Path(soak_path).read_text(encoding="utf-8"))
+    measure = json.loads(Path(measure_path).read_text(encoding="utf-8"))
+    clean = json.loads(Path(clean_path).read_text(encoding="utf-8"))
+    for label, doc in (("soak", soak), ("measure", measure), ("clean", clean)):
+        got = doc.get("program_sha256")
+        if got != exe_sha:
+            raise PackageError(
+                f"{label} result is for program {got!r}, not archived {exe_sha}"
+            )
+    source_commit = measure.get("commit") or soak.get("commit")
+    if not source_commit or not re.fullmatch(r"[0-9a-f]{40}", source_commit):
+        raise PackageError("measurement JSON is missing a valid 40-char source commit")
+
+    slow_start = sorted(measure["starts"])[-2]
+    slow_page = sorted(measure["pages"])[-2]
+    mach = measure.get("machine", {})
+    lines = [
+        f"# Release {version}",
+        "",
+        f"- Source commit: `{source_commit}`",
+        f"- SDK commit: `{sdk_commit}`",
+        f"- Archive: `{zip_name}`",
+        f"- Archive SHA-256: `{zip_sha}`",
+        f"- Program SHA-256: `{exe_sha}`",
+        "",
+        "## Start, memory, and rest",
+        "",
+        f"Measured on {mach.get('windows', 'unknown')}, {mach.get('processor', 'unknown')}, "
+        f"{mach.get('memory_gb', 'unknown')} GB RAM.",
+        "",
+        f"- Slowest-but-one window start: {slow_start:.1f} ms (limit 300 ms)",
+        f"- Slowest-but-one puzzle ready: {slow_page:.1f} ms (limit 2000 ms)",
+        f"- New puzzle 100% private bytes: {measure['new']['100%']['private bytes'] / 1e6:.2f} MB",
+        f"- New puzzle 300% private bytes: {measure['new']['300%']['private bytes'] / 1e6:.2f} MB",
+        f"- Kept puzzle 100% private bytes: {measure['kept']['100%']['private bytes'] / 1e6:.2f} MB",
+        f"- Kept puzzle 300% private bytes: {measure['kept']['300%']['private bytes'] / 1e6:.2f} MB",
+        f"- Rest CPU seconds (new / kept): "
+        f"{measure['new']['processor seconds at rest']} / {measure['kept']['processor seconds at rest']}",
+        "",
+        "## Endurance",
+        "",
+        f"Seed `{soak['seed']}`, {soak['minutes']} minutes, {soak['frames']} frames, "
+        f"{soak['saves']} saves, {soak['restarts']} restarts.",
+        "",
+        "| Metric | Baseline | Final |",
+        "| --- | --- | --- |",
+    ]
+    for key in (
+        "private bytes",
+        "kernel handles",
+        "GDI objects",
+        "USER objects",
+        "frame_p10_ms",
+        "frame_p95_ms",
+    ):
+        lines.append(f"| {key} | {soak['baseline'][key]} | {soak['final'][key]} |")
+    lines += [
+        "",
+        "## Clean Windows 11",
+        "",
+        f"- Loaded modules verified: {len(clean.get('modules', []))} (executable and Windows system files only)",
+        f"- Read-only folder unchanged: {clean.get('readonly_ok')}",
+        f"- Persistence after restart: {clean.get('persistence_ok')}",
+        f"- Unexpected profile or registry changes: {len(clean.get('unexpected', []))}",
+        "",
+    ]
+    rec_path = Path(repo_dir) / "docs/releases" / f"{version}.md"
+    rec_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_rec = rec_path.with_name(f".{rec_path.name}.tmp")
+    tmp_rec.write_text("\n".join(lines), encoding="utf-8")
+    os.replace(tmp_rec, rec_path)
+    perf_path = Path(repo_dir) / "docs/performance.md"
+    if perf_path.is_file():
+        perf_text = perf_path.read_text(encoding="utf-8")
+        section = (
+            "## Release record\n"
+            "<!-- D01 T01 §26 -->\n\n"
+            f"The recorded archive digests, start, memory, rest, endurance, and clean Windows 11 results for version {version} are in [docs/releases/{version}.md](releases/{version}.md).\n"
+        )
+        pattern = re.compile(r"## Release record\n.*?(?=\n## |\Z)", re.DOTALL)
+        if pattern.search(perf_text):
+            new_perf = pattern.sub(section.rstrip("\n"), perf_text)
+        else:
+            new_perf = perf_text.rstrip("\n") + "\n\n" + section
+        if new_perf != perf_text:
+            tmp_perf = perf_path.with_name(f".{perf_path.name}.tmp")
+            tmp_perf.write_text(new_perf, encoding="utf-8")
+            os.replace(tmp_perf, perf_path)
+    print(f"wrote {rec_path}")
+    return 0
+
+
+def parse_record(rec_path):
+    text = Path(rec_path).read_text(encoding="utf-8")
+    fields = {}
+    for label, key in (
+        ("Source commit", "source_commit"),
+        ("SDK commit", "sdk_commit"),
+        ("Archive", "archive_name"),
+        ("Archive SHA-256", "archive_sha256"),
+        ("Program SHA-256", "program_sha256"),
+    ):
+        match = re.search(rf"^- {re.escape(label)}: `([^`]+)`$", text, re.MULTILINE)
+        if not match:
+            raise PackageError(f"{rec_path} is missing field {label!r}")
+        fields[key] = match.group(1)
+    return fields
+
+
+def _download_tarball(url, dest_dir):
+    req = urllib.request.Request(url, headers={"User-Agent": "Sudoku-package-check"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        data = resp.read()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+        tf.extractall(dest_dir, filter="data")
+    entries = [p for p in Path(dest_dir).iterdir() if p.is_dir()]
+    if len(entries) != 1:
+        raise PackageError(f"unexpected archive layout from {url}")
+    return entries[0]
+
+
+def check_release(repo_dir=ROOT, out_dir=None):
+    _, version = read_app_json(repo_dir)
+    rec_path = Path(repo_dir) / "docs/releases" / f"{version}.md"
+    if not rec_path.is_file():
+        raise PackageError(f"release record is missing: {rec_path}")
+    rec = parse_record(rec_path)
+    release_dir = Path(out_dir) if out_dir else (Path(repo_dir) / "build/release")
+    zip_path = release_dir / rec["archive_name"]
+    sha_path = release_dir / f"{rec['archive_name']}.sha256"
+    if not zip_path.is_file() or not sha_path.is_file():
+        raise PackageError(f"release pair missing in {release_dir}")
+    actual_zip_sha = sha256_file(zip_path)
+    if actual_zip_sha != rec["archive_sha256"]:
+        raise PackageError(
+            f"archive SHA-256 mismatch: file has {actual_zip_sha}, record has {rec['archive_sha256']}"
+        )
+    if sha_path.read_text(encoding="utf-8").split()[0] != rec["archive_sha256"]:
+        raise PackageError(".sha256 file does not match release record")
+    actual_exe_sha = _read_exe_sha_from_zip(zip_path)
+    if actual_exe_sha != rec["program_sha256"]:
+        raise PackageError(
+            f"program SHA-256 mismatch: archive has {actual_exe_sha}, record has {rec['program_sha256']}"
+        )
+
+    diff = subprocess.run(
+        ["git", "diff", "--name-only", f"{rec['source_commit']}..HEAD"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    stale = [
+        line
+        for line in diff.stdout.splitlines()
+        if line and not any(line.startswith(p) for p in POST_RELEASE_PREFIXES)
+    ]
+    if stale:
+        raise PackageError(
+            f"release inputs changed since {rec['source_commit'][:7]}: {', '.join(stale)}"
+        )
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        source_txt = zf.read("Sudoku/SOURCE.txt").decode("utf-8")
+    urls = re.findall(r"^(?:Sudoku|Impossible SDK) source: (\S+)$", source_txt, re.MULTILINE)
+    if len(urls) != 2:
+        raise PackageError("SOURCE.txt does not list both anonymous source URLs")
+    if rec["source_commit"] not in urls[0] or rec["sdk_commit"] not in urls[1]:
+        raise PackageError("SOURCE.txt URLs do not match release record commits")
+
+    with tempfile.TemporaryDirectory(prefix="sudoku-check-") as tmp:
+        sudoku_dl = _download_tarball(urls[0], Path(tmp) / "s")
+        sdk_dl = _download_tarball(urls[1], Path(tmp) / "k")
+        work_sudoku = Path(tmp) / "Sudoku"
+        work_sdk = Path(tmp) / "SDK"
+        sudoku_dl.rename(work_sudoku)
+        sdk_dl.rename(work_sdk)
+        subprocess.run(
+            [sys.executable, str(work_sdk / "tools/app_build.py"), str(work_sudoku), "--no-test"],
+            check=True,
+        )
+        host = "windows" if os.name == "nt" else "linux"
+        rebuilt_exe = work_sudoku / "build" / host / "Sudoku.exe"
+        rebuilt_sha = sha256_file(rebuilt_exe)
+        if rebuilt_sha != rec["program_sha256"]:
+            raise PackageError(
+                f"rebuilt program from anonymous source is {rebuilt_sha}, expected {rec['program_sha256']}"
+            )
+        rebuilt_ver, rebuilt_entries, _ = assemble_entries(
+            work_sudoku, work_sdk, work_sudoku / "build" / host, rec["source_commit"], rec["sdk_commit"]
+        )
+        rebuilt_zip = Path(tmp) / f"Sudoku-{rebuilt_ver}-windows-x64.zip"
+        make_deterministic_zip(rebuilt_entries, rebuilt_zip)
+        rebuilt_zip_sha = sha256_file(rebuilt_zip)
+        if rebuilt_zip_sha != rec["archive_sha256"]:
+            raise PackageError(
+                f"rebuilt archive from anonymous source is {rebuilt_zip_sha}, expected {rec['archive_sha256']}"
+            )
+    print(f"release {version} verified against record and anonymous source")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--commit", default="HEAD")
+    parser.add_argument("--out-dir", type=Path)
+    parser.add_argument("--record", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--soak", type=Path)
+    parser.add_argument("--measure", type=Path)
+    parser.add_argument("--clean", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.record:
+            if not (args.soak and args.measure and args.clean):
+                parser.error("--record requires --soak, --measure, and --clean")
+            return record_release(args.soak, args.measure, args.clean, out_dir=args.out_dir)
+        if args.check:
+            return check_release(out_dir=args.out_dir)
+        return package_release(commit=args.commit, out_dir=args.out_dir)
+    except (OSError, ValueError, PackageError, subprocess.CalledProcessError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

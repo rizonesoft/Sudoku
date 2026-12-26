@@ -5,7 +5,27 @@ include_directories(engine src)
 set(ENGINE engine/engine.c engine/solve.c engine/techniques.c engine/make.c engine/game.c engine/daily.c engine/own.c engine/hint.c engine/store.c)
 set(STYLE src/typeface.c src/colours.c src/surface.c)
 
-impossible_add_program(Sudoku WINDOW TIER 2 SOURCES src/main.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c src/store_file.c ${ENGINE} ${STYLE})
+set(SUDOKU_RC "${CMAKE_BINARY_DIR}/generated/Sudoku.rc")
+set(SUDOKU_ICO "${CMAKE_BINARY_DIR}/generated/icon.ico")
+add_custom_command(
+    OUTPUT "${SUDOKU_RC}" "${SUDOKU_ICO}"
+    COMMAND Python3::Interpreter -B "${CMAKE_SOURCE_DIR}/tools/make_resource.py"
+        --app "${CMAKE_SOURCE_DIR}/app.json"
+        --icon "${CMAKE_SOURCE_DIR}/identity/icon.ico"
+        --out "${SUDOKU_RC}"
+    DEPENDS
+        "${CMAKE_SOURCE_DIR}/app.json"
+        "${CMAKE_SOURCE_DIR}/identity/icon.ico"
+        "${CMAKE_SOURCE_DIR}/tools/make_resource.py"
+    COMMENT "Generating Sudoku version and icon resource"
+    VERBATIM
+)
+set_source_files_properties("${SUDOKU_RC}" PROPERTIES
+    GENERATED TRUE
+    OBJECT_DEPENDS "${SUDOKU_ICO}")
+
+impossible_add_program(Sudoku WINDOW TIER 2 SOURCES src/main.c src/accessible.c src/telling.c src/place.c src/flow.c src/opening.c src/reading.c src/own_view.c src/maker.c src/window.c src/parts.c src/keys.c src/scroll.c src/play.c src/message.c src/menus.c src/calendar.c src/question.c src/settings.c src/grid.c src/store_file.c ${ENGINE} ${STYLE} "${SUDOKU_RC}")
+target_link_options(Sudoku PRIVATE "-Wl,-Map=${CMAKE_BINARY_DIR}/Sudoku.map")
 # What the build linked last, so that the tools that measure it refuse any other program of that name.
 add_custom_command(TARGET Sudoku POST_BUILD COMMAND "${CMAKE_COMMAND}" -E sha256sum Sudoku.exe > Sudoku.sha256 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" VERBATIM)
 impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c ${ENGINE})

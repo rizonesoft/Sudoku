@@ -87,7 +87,7 @@ FEATURES = (
     ("Settings", (21,)),
     ("Screen readers", (23,)),
     ("Small windows, contrast themes and larger text", (24, 25)),
-    ("A release to download", (26,)),
+    ("A release to download", (26, 27)),
 )
 ABOUT = {
     "description": "Sudoku with a generator, a solver and hints that explain themselves, "

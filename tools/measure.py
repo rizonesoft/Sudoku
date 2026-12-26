@@ -10,6 +10,8 @@ Exit code: 0 when each is within its limit, 1 when one is not, and 2 when it cou
 """
 
 import argparse
+import ctypes
+import hashlib
 import json
 import os
 import shutil
@@ -17,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +31,27 @@ PAGE_MS = 2000
 MEMORY = 40 * 1000 * 1000
 REST_SECONDS = 10
 QUIET_WITHIN = 60  # seconds, or it never rests
+
+
+def _total_memory_gb():
+    class MemoryStatusEx(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", ctypes.c_uint32),
+            ("dwMemoryLoad", ctypes.c_uint32),
+            ("ullTotalPhys", ctypes.c_uint64),
+            ("ullAvailPhys", ctypes.c_uint64),
+            ("ullTotalPageFile", ctypes.c_uint64),
+            ("ullAvailPageFile", ctypes.c_uint64),
+            ("ullTotalVirtual", ctypes.c_uint64),
+            ("ullAvailVirtual", ctypes.c_uint64),
+            ("ullAvailExtendedVirtual", ctypes.c_uint64),
+        ]
+
+    status = MemoryStatusEx()
+    status.dwLength = ctypes.sizeof(status)
+    if ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(status)):
+        return round(status.ullTotalPhys / (1024**3), 1)
+    return None
 
 
 def machine():
@@ -42,10 +66,13 @@ def machine():
     processor = value(
         r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"
     )
-    return {
+    info = {
         "processor": processor.strip(),
         "windows": f"Windows 11, build {value(windows, 'CurrentBuild')}.{value(windows, 'UBR')}",
     }
+    if (mem := _total_memory_gb()) is not None:
+        info["memory_gb"] = mem
+    return info
 
 
 def one_start(program, client, home, kept):
@@ -222,6 +249,12 @@ def main():
     parser.add_argument(
         "--planted", action="store_true", help="it is no released program"
     )
+    parser.add_argument(
+        "--archive",
+        action="store_true",
+        help="measure an executable extracted from a release archive",
+    )
+    parser.add_argument("--commit", help="source commit SHA to record")
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--client", help=argparse.SUPPRESS)
     parser.add_argument("--sdk", help=argparse.SUPPRESS)
@@ -240,9 +273,17 @@ def main():
         windows_python,
     )
 
-    if not options.planted and (wrong := released(options.program)):
+    if not options.planted and not options.archive and (wrong := released(options.program)):
         print(f"not measured: {wrong}", file=sys.stderr)
         return 2
+    if options.archive and not options.program.is_file():
+        print(f"not measured: {options.program} is not there", file=sys.stderr)
+        return 2
+    program_sha256 = (
+        hashlib.sha256(options.program.read_bytes()).hexdigest()
+        if options.program.is_file()
+        else None
+    )
 
     sdk = Path(launcher()["__file__"]).parents[1]
     with tempfile.TemporaryDirectory() as folder:
@@ -278,6 +319,20 @@ def main():
     except ValueError:
         print("not measured: its answer stops half way", file=sys.stderr)
         return 2
+    commit = options.commit
+    if not commit:
+        git = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        commit = git.stdout.strip() if git.returncode == 0 else None
+    found["program_sha256"] = program_sha256
+    found["commit"] = commit
+    found["command"] = " ".join(sys.argv)
+    found["measured_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if options.json:
         options.json.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(found, indent=2))
