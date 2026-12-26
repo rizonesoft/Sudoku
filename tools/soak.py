@@ -669,11 +669,15 @@ def inside(options):
             # under identical alternating Colour/Undo saves and 200-repaint looks without switching
             # levels and restarting background stock refills past the 45s baseline.
             if not options.control:
-                for op in OPERATIONS:
-                    recent_ops = (recent_ops + [op])[-15:]
-                    _run_op(app, op, rng, counters)
-                    if op in ("digit", "erase", "colour", "undo", "redo"):
-                        saves_done += 1
+                for _ in range(3):
+                    for op in OPERATIONS:
+                        recent_ops = (recent_ops + [op])[-15:]
+                        _run_op(app, op, rng, counters)
+                        if op in ("digit", "erase", "colour", "undo", "redo"):
+                            saves_done += 1
+                _bring_canonical(app, force_easy=True)
+                for _ in range(FRAME_LOOKS):
+                    app.repaint()
 
             if options.control:
                 for _ in range(1000):
