@@ -395,6 +395,138 @@ class Packaging(unittest.TestCase):
                 package.check_release(repo_dir=repo, out_dir=release)
             self.assertIn("changed since", str(ctx.exception))
 
+    def test_download_tarball_verifies_commit_and_rejects_mismatch(self):
+        import tarfile
+
+        def make_tar(dir_name, pax_comment=None):
+            buf = io.BytesIO()
+            with tarfile.open(
+                fileobj=buf,
+                mode="w:gz",
+                format=tarfile.PAX_FORMAT,
+                pax_headers={"comment": pax_comment} if pax_comment else None,
+            ) as tf:
+                data = b"hello"
+                info = tarfile.TarInfo(f"{dir_name}/file.txt")
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+            return buf.getvalue()
+
+        class FakeResp:
+            def __init__(self, blob):
+                self._blob = blob
+
+            def read(self):
+                return self._blob
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        good_sha = "a" * 40
+        bad_sha = "b" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            blob = make_tar(f"Sudoku-{good_sha}", pax_comment=good_sha)
+            with mock.patch("urllib.request.urlopen", return_value=FakeResp(blob)):
+                out = package._download_tarball(
+                    "https://example.invalid/a.tar.gz", Path(tmp) / "ok", expected_commit=good_sha
+                )
+            self.assertTrue(out.name.endswith(good_sha))
+
+            blob_bad_dir = make_tar(f"Sudoku-{bad_sha}", pax_comment=good_sha)
+            with mock.patch("urllib.request.urlopen", return_value=FakeResp(blob_bad_dir)):
+                with self.assertRaises(package.PackageError) as ctx:
+                    package._download_tarball(
+                        "https://example.invalid/b.tar.gz",
+                        Path(tmp) / "bad_dir",
+                        expected_commit=good_sha,
+                    )
+            self.assertIn("directory", str(ctx.exception))
+
+            blob_bad_pax = make_tar(f"Sudoku-{good_sha}", pax_comment=bad_sha)
+            with mock.patch("urllib.request.urlopen", return_value=FakeResp(blob_bad_pax)):
+                with self.assertRaises(package.PackageError) as ctx:
+                    package._download_tarball(
+                        "https://example.invalid/c.tar.gz",
+                        Path(tmp) / "bad_pax",
+                        expected_commit=good_sha,
+                    )
+            self.assertIn("source archive commit", str(ctx.exception))
+
+    def test_source_txt_uses_any_sdk_and_check_refuses_tampered_rebuild(self):
+        src_sha = "a" * 40
+        sdk_sha = "b" * 40
+        exe_bytes = b"good-exe"
+        exe_sha = package.sha256_bytes(exe_bytes)
+        source_txt = package.render_source_txt("0.9.0", src_sha, sdk_sha, exe_sha)
+        self.assertIn("python3 ../SDK/tools/app_build.py . --no-test --any-sdk", source_txt)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            (repo / "app.json").write_text(json.dumps({"name": "Sudoku", "version": "0.9.0"}), encoding="utf-8")
+            subprocess.run(["git", "add", "app.json"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+            release = Path(tmp) / "release"
+            release.mkdir()
+            zip_name = "Sudoku-0.9.0-windows-x64.zip"
+            zip_path = release / zip_name
+            good_source_txt = package.render_source_txt("0.9.0", head_sha, sdk_sha, exe_sha)
+            package.make_deterministic_zip(
+                {"Sudoku/Sudoku.exe": exe_bytes, "Sudoku/SOURCE.txt": good_source_txt.encode("utf-8")},
+                zip_path,
+            )
+            good_zip_sha = package.sha256_file(zip_path)
+            (release / f"{zip_name}.sha256").write_text(f"{good_zip_sha}  {zip_name}\n", encoding="utf-8")
+            rec = repo / "docs/releases/0.9.0.md"
+            rec.parent.mkdir(parents=True)
+            rec.write_text(
+                "\n".join(
+                    [
+                        "# Release 0.9.0",
+                        f"- Source commit: `{head_sha}`",
+                        f"- SDK commit: `{sdk_sha}`",
+                        f"- Archive: `{zip_name}`",
+                        f"- Archive SHA-256: `{good_zip_sha}`",
+                        f"- Program SHA-256: `{exe_sha}`",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            host = "windows" if os.name == "nt" else "linux"
+
+            def fake_dl(url, dest_dir, expected_commit=None):
+                d = Path(dest_dir) / f"repo-{expected_commit}"
+                d.mkdir(parents=True)
+                return d
+
+            real_run = subprocess.run
+
+            def fake_run(cmd, *args, **kwargs):
+                if isinstance(cmd, list) and "../SDK/tools/app_build.py" in cmd:
+                    self.assertIn("--any-sdk", cmd)
+                    built = Path(kwargs["cwd"]) / "build" / host
+                    built.mkdir(parents=True, exist_ok=True)
+                    (built / "Sudoku.exe").write_bytes(b"good-exf")
+                    return subprocess.CompletedProcess(cmd, 0)
+                return real_run(cmd, *args, **kwargs)
+
+            with (
+                mock.patch.object(package, "_download_tarball", side_effect=fake_dl),
+                mock.patch.object(package.subprocess, "run", side_effect=fake_run),
+            ):
+                with self.assertRaises(package.PackageError) as ctx:
+                    package.check_release(repo_dir=repo, out_dir=release)
+            self.assertIn("rebuilt program from anonymous source", str(ctx.exception))
+
 
 class SoakLogic(unittest.TestCase):
     def _base(self):

@@ -36,7 +36,7 @@ POST_RELEASE_PREFIXES = (
     "docs/phase-runs/",
     "todo/",
 )
-BUILD_CMD = "python3 ../SDK/tools/app_build.py . --no-test"
+BUILD_CMD = "python3 ../SDK/tools/app_build.py . --no-test --any-sdk"
 DOC_CHANGELOG_RE = re.compile(r"^##\s+(\d+\.\d+\.\d+)\b", re.MULTILINE)
 
 
@@ -439,7 +439,14 @@ def build_clean_clone(source_repo, commit, sdk_repo, sdk_commit, work_dir):
     subprocess.run(["git", "clone", "--no-checkout", str(sdk_repo), str(sdk_dir)], check=True)
     subprocess.run(["git", "-C", str(sdk_dir), "checkout", "--detach", sdk_commit], check=True)
     subprocess.run(
-        [sys.executable, str(sdk_dir / "tools/app_build.py"), str(sudoku_dir), "--no-test"],
+        [
+            sys.executable,
+            str(sdk_dir / "tools/app_build.py"),
+            ".",
+            "--no-test",
+            "--any-sdk",
+        ],
+        cwd=sudoku_dir,
         check=True,
     )
     host = "windows" if os.name == "nt" else "linux"
@@ -629,7 +636,7 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
         section = "\n".join(section_lines)
         pattern = re.compile(r"## Release record\n.*?(?=\n## |\Z)", re.DOTALL)
         if pattern.search(perf_text):
-            new_perf = pattern.sub(section.rstrip("\n"), perf_text)
+            new_perf = pattern.sub(lambda _: section.rstrip("\n"), perf_text)
         else:
             new_perf = perf_text.rstrip("\n") + "\n\n" + section
         if new_perf != perf_text:
@@ -657,15 +664,25 @@ def parse_record(rec_path):
     return fields
 
 
-def _download_tarball(url, dest_dir):
+def _download_tarball(url, dest_dir, expected_commit=None):
     req = urllib.request.Request(url, headers={"User-Agent": "Sudoku-package-check"})
     with urllib.request.urlopen(req, timeout=120) as resp:
         data = resp.read()
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+        if expected_commit:
+            comment = (tf.pax_headers.get("comment") or "").strip()
+            if comment and comment != expected_commit:
+                raise PackageError(
+                    f"source archive commit {comment!r} from {url} does not match {expected_commit}"
+                )
         tf.extractall(dest_dir, filter="data")
     entries = [p for p in Path(dest_dir).iterdir() if p.is_dir()]
     if len(entries) != 1:
         raise PackageError(f"unexpected archive layout from {url}")
+    if expected_commit and not entries[0].name.endswith(expected_commit):
+        raise PackageError(
+            f"source archive directory {entries[0].name!r} from {url} does not match commit {expected_commit}"
+        )
     return entries[0]
 
 
@@ -717,16 +734,23 @@ def check_release(repo_dir=ROOT, out_dir=None):
         raise PackageError("SOURCE.txt does not list both anonymous source URLs")
     if rec["source_commit"] not in urls[0] or rec["sdk_commit"] not in urls[1]:
         raise PackageError("SOURCE.txt URLs do not match release record commits")
+    if f"  {BUILD_CMD}" not in source_txt:
+        raise PackageError("SOURCE.txt build command does not match documented BUILD_CMD")
 
     with tempfile.TemporaryDirectory(prefix="sudoku-check-") as tmp:
-        sudoku_dl = _download_tarball(urls[0], Path(tmp) / "s")
-        sdk_dl = _download_tarball(urls[1], Path(tmp) / "k")
+        sudoku_dl = _download_tarball(
+            urls[0], Path(tmp) / "s", expected_commit=rec["source_commit"]
+        )
+        sdk_dl = _download_tarball(
+            urls[1], Path(tmp) / "k", expected_commit=rec["sdk_commit"]
+        )
         work_sudoku = Path(tmp) / "Sudoku"
         work_sdk = Path(tmp) / "SDK"
         sudoku_dl.rename(work_sudoku)
         sdk_dl.rename(work_sdk)
         subprocess.run(
-            [sys.executable, str(work_sdk / "tools/app_build.py"), str(work_sudoku), "--no-test"],
+            [sys.executable, "../SDK/tools/app_build.py", ".", "--no-test", "--any-sdk"],
+            cwd=work_sudoku,
             check=True,
         )
         host = "windows" if os.name == "nt" else "linux"
