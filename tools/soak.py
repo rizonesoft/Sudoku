@@ -506,13 +506,10 @@ def _hide_clock(app):
 
 
 def _bring_canonical(app, force_easy=False):
-    """Reset to a clean Easy puzzle at 450x656 with nothing open and clock hidden."""
+    """Reset to a clean new Easy puzzle at 450x656 with nothing open and clock hidden."""
     _dismiss_overlay(app)
     if force_easy:
-        got = app.ask("get Difficulty")
-        parts = got.split("|")
-        if len(parts) >= 2 and parts[1] != "Easy":
-            _select_level(app, "Easy")
+        _select_level(app, "Easy")
         _hide_clock(app)
     app.size(*CANONICAL_SIZE)
     app.send(0)
@@ -724,9 +721,9 @@ def inside(options):
                 if now >= next_look or now >= deadline:
                     if not options.control:
                         _bring_canonical(app, force_easy=True)
-                    counts = _sample_counts(app)
                     ft, ran = _measure_frames(app, busy)
                     frames_done += ran
+                    counts = _sample_counts(app)
                     entry = {
                         "elapsed_s": round(now - start, 1),
                         **counts,
