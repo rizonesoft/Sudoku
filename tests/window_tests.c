@@ -577,6 +577,60 @@ int im_main(void) {
     if (v.nodes[1].box.bottom > v.nodes[3].box.top || v.nodes[0].box.right >= v.nodes[4].box.left ||
         v.nodes[1].size != 18 || v.nodes[3].size != 16 || !im_equal(v.clock, "307445734561825:51"))
         return 58;
+    // Bucketed allocator preserves contents, reuses within a bucket, and clears stale bytes on regrowth.
+    {
+        im_allocator a = v.allocator;
+        if (a.alloc(a.ctx, 0))
+            return 160;
+        unsigned char *p = a.alloc(a.ctx, 1200);
+        if (!p)
+            return 161;
+        for (size_t i = 0; i < 1200; i++)
+            if (p[i])
+                return 162;
+        for (size_t i = 0; i < 1200; i++)
+            p[i] = (unsigned char)(i % 251 + 1);
+        unsigned char *q = a.realloc(a.ctx, p, 1200, 1100);
+        if (q != p)
+            return 163;
+        for (size_t i = 0; i < 1100; i++)
+            if (q[i] != (unsigned char)(i % 251 + 1))
+                return 164;
+        unsigned char *r = a.realloc(a.ctx, q, 1100, 1500);
+        if (r != p)
+            return 165;
+        for (size_t i = 0; i < 1100; i++)
+            if (r[i] != (unsigned char)(i % 251 + 1))
+                return 166;
+        for (size_t i = 1100; i < 1500; i++)
+            if (r[i])
+                return 167;
+        unsigned char *s = a.realloc(a.ctx, r, 1500, 3000);
+        if (!s)
+            return 168;
+        for (size_t i = 0; i < 1100; i++)
+            if (s[i] != (unsigned char)(i % 251 + 1))
+                return 169;
+        for (size_t i = 1100; i < 3000; i++)
+            if (s[i])
+                return 170;
+        unsigned char *big = a.alloc(a.ctx, 9000);
+        if (!big)
+            return 171;
+        for (size_t i = 0; i < 9000; i++)
+            big[i] = 0x5au;
+        unsigned char *grown = a.realloc(a.ctx, big, 9000, 15000);
+        if (grown != big)
+            return 172;
+        for (size_t i = 0; i < 9000; i++)
+            if (grown[i] != 0x5au)
+                return 173;
+        for (size_t i = 9000; i < 15000; i++)
+            if (grown[i])
+                return 174;
+        if (a.realloc(a.ctx, s, 3000, 0) || a.realloc(a.ctx, grown, 15000, 0))
+            return 175;
+    }
     view_release(&v);
     int keys = key_tests();
     if (!keys)

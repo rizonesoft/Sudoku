@@ -719,16 +719,40 @@ Command handle(View *v, const im_event *e) {
     return cmd;
 }
 
+/* Bucket allocator requests like ../SDK/src/host.c so Windows LFH opens at most a fixed
+   number of size-class stores instead of one permanent store per distinct allocation size. */
+static size_t heap_size(size_t bytes) {
+    if (!bytes || bytes > 17408u)
+        return bytes;
+    if (bytes > 8192u)
+        return 17408u;
+    size_t whole = 64u;
+    while (whole < bytes)
+        whole *= 2u;
+    return whole;
+}
 static void *allocate(void *ctx, size_t bytes) {
     (void)ctx;
-    return im_alloc(bytes);
+    return bytes ? im_alloc(heap_size(bytes)) : NULL;
 }
 static void *resize(void *ctx, void *ptr, size_t old, size_t size) {
-    void *next = allocate(ctx, size);
-    if (next && ptr) {
-        memcpy(next, ptr, old < size ? old : size);
+    if (!size) {
         im_free(ptr);
+        return NULL;
     }
+    if (!ptr)
+        return allocate(ctx, size);
+    size_t had = heap_size(old), want = heap_size(size);
+    if (had == want) {
+        if (size > old)
+            memset((unsigned char *)ptr + old, 0, size - old);
+        return ptr;
+    }
+    void *next = im_alloc(want);
+    if (!next)
+        return NULL;
+    memcpy(next, ptr, old < size ? old : size);
+    im_free(ptr);
     return next;
 }
 static void release(void *ctx, void *ptr, size_t size) {
