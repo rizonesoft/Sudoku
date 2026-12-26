@@ -1437,6 +1437,61 @@ class CleanWindows(unittest.TestCase):
                             )
                     mock_killpg.assert_called_once()
 
+    def test_clean_windows_proves_userassist_via_probe_and_rot13(self):
+        ps_text = (ROOT / "tests/clean_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn("function ConvertTo-Rot13([string]$Text)", ps_text)
+        noise_fn = ps_text.split("function Invoke-NoiseApps", 1)[1].split("# Control mode:", 1)[0]
+        self.assertIn("[SudokuWin32]::BringWindowToTop($hwnd)", noise_fn)
+        self.assertIn("[SudokuWin32]::SetForegroundWindow($hwnd)", noise_fn)
+        self.assertIn("[SudokuWin32]::NativeClick(", noise_fn)
+        self.assertIn("[SudokuWin32]::NativeKey([uint16]0x41)", noise_fn)
+        self.assertIn('$probeRot13 = ConvertTo-Rot13 "probe.exe"', ps_text)
+        self.assertIn(
+            r'Explorer\\UserAssist\\(\{[^}]+\})\\Count::.*" + [regex]::Escape($probeRot13)',
+            ps_text,
+        )
+        self.assertIn("$allowedUserAssist.Contains($regPath)", ps_text)
+        ua_block = ps_text.split("$allowedUserAssist =", 1)[1].split("$osNoiseObserved =", 1)[0]
+        self.assertIn("${uaPrefix}<KEY>", ua_block)
+        self.assertIn("${uaPrefix}${exeRot13}", ua_block)
+        self.assertIn("${uaPrefix}${roExeRot13}", ua_block)
+        uv_list = ua_block.split("foreach ($uv in @(", 1)[1].split("))", 1)[0]
+        self.assertEqual(
+            [line.strip().strip(",") for line in uv_list.splitlines() if line.strip()],
+            ['"${uaPrefix}<KEY>"', '"${uaPrefix}${exeRot13}"', '"${uaPrefix}${roExeRot13}"'],
+        )
+
+    def test_control_filter_normalizes_onedrive_rotating_logs_only(self):
+        sys.path.insert(0, str(ROOT / "tests"))
+        import clean_windows
+
+        a = r"new:C:\Users\tester\AppData\Local\Microsoft\OneDrive\logs\Common\FileCoAuth-2026-12-26.2106.9012.2.aodl"
+        b = r"new:C:\Users\tester\AppData\Local\Microsoft\OneDrive\logs\Common\FileCoAuth-2026-12-26.2110.4321.1.aodl"
+        c = r"new:C:\Users\tester\AppData\Local\Microsoft\OneDrive\logs\Common\FileCoAuth-2026-12-26.2106.9012.1.odl"
+        d = r"new:C:\Users\tester\AppData\Local\Microsoft\OneDrive\logs\Common\FileCoAuth-2026-12-26.2110.4321.2.odl"
+        self.assertEqual(
+            clean_windows._normalize_control_entry(a),
+            clean_windows._normalize_control_entry(b),
+        )
+        self.assertEqual(
+            clean_windows._normalize_control_entry(c),
+            clean_windows._normalize_control_entry(d),
+        )
+        self.assertNotEqual(
+            clean_windows._normalize_control_entry(a),
+            clean_windows._normalize_control_entry(c),
+        )
+        outside = r"new:C:\Users\tester\AppData\Local\Other\FileCoAuth-2026-12-26.2106.9012.2.aodl"
+        self.assertEqual(clean_windows._normalize_control_entry(outside), outside.lower())
+        for forbidden in (
+            r"new:C:\Users\tester\AppData\Local\Microsoft\OneDrive\logs\Common\Sudoku-2026-12-26.2106.9012.1.odl",
+            r"new:HKEY_CURRENT_USER\Software\Rizonesoft\Sudoku::Mark",
+            r"new:HKEY_CURRENT_USER\Software\Impossible\Thing",
+            r"new:HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run\Thing",
+            r"new:C:\Users\tester\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\a.lnk",
+        ):
+            self.assertTrue(clean_windows._is_forbidden_control_entry(forbidden), forbidden)
+
 
 if __name__ == "__main__":
     unittest.main()

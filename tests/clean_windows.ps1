@@ -49,6 +49,21 @@ function Get-FileSnapshot([string[]]$Roots) {
 
 function Say([string]$Msg) { Write-Host ("clean: {0} {1}" -f (Get-Date -Format "HH:mm:ss"), $Msg) }
 
+function ConvertTo-Rot13([string]$Text) {
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in $Text.ToCharArray()) {
+        $code = [int][char]$ch
+        if ($code -ge 65 -and $code -le 90) {
+            [void]$sb.Append([char]((($code - 65 + 13) % 26) + 65))
+        } elseif ($code -ge 97 -and $code -le 122) {
+            [void]$sb.Append([char]((($code - 97 + 13) % 26) + 97))
+        } else {
+            [void]$sb.Append($ch)
+        }
+    }
+    return $sb.ToString()
+}
+
 function Get-RegSnapshot([string]$RootKey) {
     $map = @{}
     if (-not (Test-Path -LiteralPath $RootKey)) { return $map }
@@ -477,11 +492,22 @@ static class CleanProbeProgram {
             }
             if ($hwnd -ne [IntPtr]::Zero) {
                 if ($ctrlApp -eq $ctrlProbe) {
+                    [SudokuWin32]::BringWindowToTop($hwnd) | Out-Null
                     [SudokuWin32]::SetForegroundWindow($hwnd) | Out-Null
+                    Start-Sleep -Milliseconds 200
                 }
                 try {
                     $elem = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
                     if ($ctrlApp -eq $ctrlProbe) {
+                        $rect = $elem.Current.BoundingRectangle
+                        if ($rect.Width -gt 0 -and $rect.Height -gt 0) {
+                            [SudokuWin32]::NativeClick(
+                                [int]($rect.Left + $rect.Width / 2),
+                                [int]($rect.Top + $rect.Height / 2)
+                            )
+                            Start-Sleep -Milliseconds 150
+                            [SudokuWin32]::NativeKey([uint16]0x41)
+                        }
                         $null = $elem.FindAll(
                             [System.Windows.Automation.TreeScope]::Subtree,
                             [System.Windows.Automation.Condition]::TrueCondition
@@ -597,9 +623,13 @@ $f1 = Get-FileSnapshot $roots
 $r1 = Get-RegSnapshot $regRoot
 $notepadNoise = @((Compare-Snapshot $f0 $f1) + (Compare-Snapshot $r0 $r1) | Where-Object { $_ })
 $muiNoise = @($notepadNoise | Where-Object { $_ -match "Shell\\MuiCache" })
-Say ("notepad+probe noise entries: " + $notepadNoise.Count + " (muicache: " + $muiNoise.Count + ")")
+$uaNoise = @($notepadNoise | Where-Object { $_ -match "Explorer\\UserAssist\\" })
+Say ("notepad+probe noise entries: " + $notepadNoise.Count + " (muicache: " + $muiNoise.Count + ", userassist: " + $uaNoise.Count + ")")
 if ($muiNoise.Count -gt 0) {
     Say ("muicache entries: " + ($muiNoise -join "; "))
+}
+if ($uaNoise.Count -gt 0) {
+    Say ("userassist entries: " + ($uaNoise -join "; "))
 }
 
 # Unpack into a path with a space and a non-English letter (outside Desktop to avoid IconLayouts churn).
@@ -724,6 +754,25 @@ if ($sawMuiCache) {
         "${muiPrefix}LangID"
     )) { [void]$allowedMui.Add($mv) }
 }
+$probeRot13 = ConvertTo-Rot13 "probe.exe"
+$observedUaGuids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$uaProbePattern = "Explorer\\UserAssist\\(\{[^}]+\})\\Count::.*" + [regex]::Escape($probeRot13)
+foreach ($item in $notepadNoise) {
+    if ($item -match $uaProbePattern) {
+        [void]$observedUaGuids.Add($Matches[1])
+    }
+}
+$allowedUserAssist = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$exeRot13 = ConvertTo-Rot13 $exe
+$roExeRot13 = ConvertTo-Rot13 $roExe
+foreach ($guid in $observedUaGuids) {
+    $uaPrefix = "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\${guid}\Count::"
+    foreach ($uv in @(
+        "${uaPrefix}<KEY>",
+        "${uaPrefix}${exeRot13}",
+        "${uaPrefix}${roExeRot13}"
+    )) { [void]$allowedUserAssist.Add($uv) }
+}
 
 $osNoiseObserved = @()
 $unexpected = @()
@@ -748,6 +797,10 @@ foreach ($entry in (Compare-Snapshot $rBase $rAfter | Where-Object { $_ })) {
         $regPath = $regPath.Substring("Microsoft.PowerShell.Core\Registry::".Length)
     }
     if ($allowedMui.Contains($regPath)) {
+        $osNoiseObserved += $entry
+        continue
+    }
+    if ($allowedUserAssist.Contains($regPath)) {
         $osNoiseObserved += $entry
         continue
     }

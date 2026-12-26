@@ -125,6 +125,16 @@ def _is_forbidden_control_entry(entry):
     )
 
 
+_ONEDRIVE_LOG_RE = re.compile(
+    r"^((?:new|changed|removed):[a-z]:\\users\\[^\\]+\\appdata\\local\\microsoft\\onedrive\\logs\\.+?-)\d{4}-\d{2}-\d{2}\.\d{4}\.\d+\.\d+(\.a?odl)$"
+)
+
+
+def _normalize_control_entry(entry):
+    low = entry.lower()
+    return _ONEDRIVE_LOG_RE.sub(r"\1<date>.<hhmm>.<pid>.<seq>\2", low)
+
+
 def _run_vm(in_dir, out_dir, ps_args, settings, hard_sec=270):
     ps_cmd = [
         powershell_exe(),
@@ -303,9 +313,17 @@ def run_once(archive, sha256_file, settings, record_path=None, allow_unrecorded=
         ctrl_code, ctrl_entries = run_control(settings)
         if ctrl_code != 0 or ctrl_entries is None:
             return ctrl_code or 1, None
-        ctrl_set = {e.lower() for e in ctrl_entries}
-        matched = [e for e in unexpected if e.lower() in ctrl_set]
-        remaining = [e for e in unexpected if e.lower() not in ctrl_set]
+        ctrl_set = {_normalize_control_entry(e) for e in ctrl_entries}
+        matched = [
+            e
+            for e in unexpected
+            if not _is_forbidden_control_entry(e) and _normalize_control_entry(e) in ctrl_set
+        ]
+        remaining = [
+            e
+            for e in unexpected
+            if _is_forbidden_control_entry(e) or _normalize_control_entry(e) not in ctrl_set
+        ]
         result["os_noise_observed"] = list(result.get("os_noise_observed") or []) + matched
         result["control_noise_count"] = len(matched)
         result["unexpected"] = remaining
