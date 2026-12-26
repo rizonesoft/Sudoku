@@ -553,14 +553,51 @@ def build_clean_clone(source_repo, commit, sdk_repo, sdk_commit, work_dir):
     return sudoku_dir, sdk_dir, sudoku_dir / "build" / host
 
 
+def verify_imports(exe_path, sdk_dir, build_dir):
+    """Run the SDK's shipping import check against exe_path and refuse failures."""
+    exe_path = Path(exe_path)
+    sdk_dir = Path(sdk_dir)
+    build_dir = Path(build_dir)
+    checker = sdk_dir / "tools/check_imports.py"
+    targets = build_dir / ".im-parts/targets.txt"
+    parts_json = sdk_dir / "parts.json"
+    objects_dir = build_dir / ".objects"
+    if not checker.is_file():
+        raise PackageError(f"missing SDK import checker: {checker}")
+    if not targets.is_file():
+        raise PackageError(f"missing parts target list: {targets}")
+    cmd = [
+        sys.executable,
+        str(checker),
+        str(exe_path),
+        "--tier",
+        "2",
+        "--parts-file",
+        str(targets),
+        "--target",
+        "Sudoku",
+        "--parts-json",
+        str(parts_json),
+        "--objects-dir",
+        str(objects_dir),
+        "--build-dir",
+        str(build_dir),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout).strip() or f"exit {res.returncode}"
+        raise PackageError(f"import check failed for {exe_path}: {detail}")
+
+
 def assemble_entries(repo_dir, sdk_dir, build_dir, commit, sdk_commit):
-    """Validate exe/notices/changelog and return (version, zip_entries_dict, exe_sha256)."""
+    """Validate exe/imports/notices/changelog and return (version, zip_entries_dict, exe_sha256)."""
     _, version = read_app_json(repo_dir)
     changelog_text = check_changelog_version(repo_dir, version)
     exe_path = Path(build_dir) / "Sudoku.exe"
     if not exe_path.is_file():
         raise PackageError(f"{exe_path} was not built")
     refuse_test_build(exe_path, build_dir=build_dir)
+    verify_imports(exe_path, sdk_dir, build_dir)
     exe_bytes = exe_path.read_bytes()
     exe_sha = sha256_bytes(exe_bytes)
     notices = check_notices(repo_dir, sdk_dir, build_dir)
@@ -756,6 +793,7 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
         "frame_p95_ms",
     ):
         lines.append(f"| {key} | {soak['baseline'][key]} | {soak['final'][key]} |")
+    kept_path = clean.get("kept_path") or r"%LOCALAPPDATA%\Sudoku\puzzle.sdk"
     lines += [
         "",
         "## Clean Windows 11",
@@ -763,6 +801,7 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
         f"- Loaded modules verified: {len(clean.get('modules', []))} (executable and Windows system files only)",
         f"- Read-only folder unchanged: {clean.get('readonly_ok')}",
         f"- Persistence after restart: {clean.get('persistence_ok')}",
+        f"- Kept puzzle path: `{kept_path}`",
         f"- Unexpected profile or registry changes: {len(clean.get('unexpected', []))}",
         "",
     ]
@@ -771,40 +810,6 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
     tmp_rec = rec_path.with_name(f".{rec_path.name}.tmp")
     tmp_rec.write_text("\n".join(lines), encoding="utf-8")
     os.replace(tmp_rec, rec_path)
-    perf_path = Path(repo_dir) / "docs/performance.md"
-    if perf_path.is_file():
-        perf_text = perf_path.read_text(encoding="utf-8")
-        section_lines = [
-            "## Release record",
-            "<!-- D01 T01 §26 -->",
-            "",
-            f"Measured for version {version} (commit `{source_commit}`) on {windows_ver}, {processor}, {memory_gb} GB RAM.",
-            "",
-            f"Command: `{measure_cmd}`",
-            "",
-            "| Measure | Value | Limit |",
-            "| --- | --- | --- |",
-            f"| Slowest-but-one window start | {slow_start:.1f} ms | 300 ms |",
-            f"| Slowest-but-one puzzle ready | {slow_page:.1f} ms | 2000 ms |",
-            f"| New 100% private bytes / working set | {new_100['private bytes'] / 1e6:.2f} / {new_100['private working set'] / 1e6:.2f} MB | 40 MB each |",
-            f"| New 300% private bytes / working set | {new_300['private bytes'] / 1e6:.2f} / {new_300['private working set'] / 1e6:.2f} MB | 40 MB each |",
-            f"| Kept 100% private bytes / working set | {kept_100['private bytes'] / 1e6:.2f} / {kept_100['private working set'] / 1e6:.2f} MB | 40 MB each |",
-            f"| Kept 300% private bytes / working set | {kept_300['private bytes'] / 1e6:.2f} / {kept_300['private working set'] / 1e6:.2f} MB | 40 MB each |",
-            f"| Rest CPU seconds (new / kept) | {rest_new} / {rest_kept} | 0.01 s |",
-            "",
-            f"Full digests, endurance results, and clean Windows 11 results are in [docs/releases/{version}.md](releases/{version}.md).",
-            "",
-        ]
-        section = "\n".join(section_lines)
-        pattern = re.compile(r"## Release record\n.*?(?=\n## |\Z)", re.DOTALL)
-        if pattern.search(perf_text):
-            new_perf = pattern.sub(lambda _: section.rstrip("\n"), perf_text)
-        else:
-            new_perf = perf_text.rstrip("\n") + "\n\n" + section
-        if new_perf != perf_text:
-            tmp_perf = perf_path.with_name(f".{perf_path.name}.tmp")
-            tmp_perf.write_text(new_perf, encoding="utf-8")
-            os.replace(tmp_perf, perf_path)
     print(f"wrote {rec_path}")
     return 0
 

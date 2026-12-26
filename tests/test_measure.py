@@ -312,6 +312,174 @@ class NotMeasured(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIs(run_win.call_args.kwargs.get("normal_priority"), True, "soak.py")
 
+    def test_verify_isolation_checks_live_env_and_fresh_lock(self):
+        if os.name == "nt":
+            from tools import drive as drive_mod
+        else:
+            fake_win = SimpleNamespace(
+                WinDLL=lambda *a, **k: mock.MagicMock(),
+                Structure=object,
+                c_void_p=int,
+                c_size_t=int,
+                c_int64=int,
+                c_uint64=int,
+                POINTER=lambda x: x,
+                byref=lambda x: x,
+            )
+            fake_wt = SimpleNamespace(
+                HANDLE=int,
+                LPCWSTR=str,
+                DWORD=int,
+                BOOL=int,
+                LONG=int,
+                HWND=int,
+                LPWSTR=str,
+                UINT=int,
+                WPARAM=int,
+                LPARAM=int,
+                HRGN=int,
+                POINT=object,
+                RECT=object,
+                FILETIME=object,
+            )
+            with mock.patch.dict(sys.modules, {"ctypes.wintypes": fake_wt}):
+                with mock.patch("ctypes.WinDLL", create=True, return_value=mock.MagicMock()):
+                    import importlib
+
+                    sys.modules.pop("tools.drive", None)
+                    drive_mod = importlib.import_module("tools.drive")
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "iso"
+            (home / "Sudoku").mkdir(parents=True)
+            kept = home / "Sudoku/puzzle.sdk"
+            lock = home / "Sudoku/puzzle.sdk.lock"
+            kept.write_bytes(b"preexisting")
+
+            app = object.__new__(drive_mod.Sudoku)
+            app.home = home
+            app.kept = kept
+            app.lock = lock
+            app._had_kept = True
+            app._isolation_checked = False
+            app.process = SimpleNamespace(_handle=123)
+            app.stop = mock.Mock()
+
+            def fail_wait(fn, msg, timeout=15):
+                if not fn():
+                    raise drive_mod.Failed(msg)
+                return True
+
+            app.wait = fail_wait
+            # Mismatched live process PEB env stops process and raises Failed.
+            with mock.patch.object(
+                drive_mod,
+                "read_process_env",
+                return_value={"LOCALAPPDATA": str(Path(tmp) / "other"), "USERPROFILE": str(home)},
+            ):
+                with self.assertRaisesRegex(drive_mod.Failed, "LOCALAPPDATA"):
+                    app.verify_isolation()
+            app.stop.assert_called_once()
+
+            # Matching env but no lock created by THIS launch fails even though puzzle.sdk exists.
+            app.stop.reset_mock()
+            with mock.patch.object(
+                drive_mod,
+                "read_process_env",
+                return_value={"LOCALAPPDATA": str(home), "USERPROFILE": str(home)},
+            ):
+                with self.assertRaisesRegex(drive_mod.Failed, "lock file"):
+                    app.verify_isolation()
+            app.stop.assert_called_once()
+
+            # Fresh lock created by THIS launch passes.
+            app.stop.reset_mock()
+            lock.write_bytes(b"")
+            with mock.patch.object(
+                drive_mod,
+                "read_process_env",
+                return_value={"LOCALAPPDATA": str(home), "USERPROFILE": str(home)},
+            ):
+                app.verify_isolation()
+            self.assertTrue(app._isolation_checked)
+            app.stop.assert_not_called()
+
+    def test_one_start_verifies_isolation_before_listen_and_restored_board(self):
+        events = []
+        sig = tuple(f"Row 1, column {c}, 1, fixed" for c in range(1, 10))
+        restored_names = {s: True for s in sig}
+        restored_names["Notes"] = True
+        restored_names["Undo"] = True
+
+        class FakeSudoku:
+            def __init__(self, program, client, home, quick=False):
+                self.started = time.perf_counter()
+                events.append(("init", quick, client is None))
+
+            def first_frame(self):
+                events.append(("first_frame",))
+                return 42.0
+
+            def verify_isolation(self):
+                events.append(("verify_isolation",))
+
+            def listen(self, client):
+                events.append(("listen",))
+
+            def wait(self, fn, msg, timeout=60):
+                if not fn():
+                    raise RuntimeError(msg)
+
+            def names(self):
+                return self._names
+
+            def stop(self):
+                events.append(("stop",))
+
+        FakeSudoku._names = restored_names
+        fake_drive = SimpleNamespace(Sudoku=FakeSudoku, Failed=RuntimeError)
+        with tempfile.TemporaryDirectory() as tmp:
+            kept = Path(tmp) / "kept.sdk"
+            kept.write_bytes(b"saved")
+            with mock.patch.dict(sys.modules, {"drive": fake_drive}):
+                app, shown, _ready = measure.one_start(
+                    Path(tmp) / "Sudoku.exe",
+                    Path(tmp) / "uia.exe",
+                    Path(tmp) / "h1",
+                    kept,
+                    expected_sig=sig,
+                )
+            self.assertEqual(shown, 42.0)
+            self.assertEqual(
+                events,
+                [("init", True, True), ("first_frame",), ("verify_isolation",), ("listen",)],
+            )
+            # Wrong restored board signature or missing Undo fails with Failed.
+            FakeSudoku._names = {"Notes": True, "Undo": False, **{f"Row 1, column {c}, empty": True for c in range(1, 10)}}
+            with mock.patch.dict(sys.modules, {"drive": fake_drive}):
+                with self.assertRaisesRegex(RuntimeError, "not restored"):
+                    measure.one_start(
+                        Path(tmp) / "Sudoku.exe",
+                        Path(tmp) / "uia.exe",
+                        Path(tmp) / "h2",
+                        kept,
+                        expected_sig=sig,
+                    )
+
+    def test_select_slowest_kept_picks_slowest_fixture(self):
+        candidates = [
+            ("easy_history", Path("easy.sdk"), ("e",)),
+            ("master_history", Path("master.sdk"), ("m",)),
+            ("hard_search_history", Path("hard.sdk"), ("h",)),
+        ]
+        timings = {"easy_history": 210.4, "master_history": 390.8, "hard_search_history": 275.1}
+        name, path, sig, table = measure.select_slowest_kept(
+            candidates, lambda n, _p, _s: timings[n]
+        )
+        self.assertEqual(name, "master_history")
+        self.assertEqual(path, Path("master.sdk"))
+        self.assertEqual(sig, ("m",))
+        self.assertEqual(table, timings)
+
     def test_busy_starts_not_measured(self):
         _, limits = sdk()
         found = {
@@ -330,8 +498,12 @@ class NotMeasured(unittest.TestCase):
         }
         with self.assertRaises(limits.NotMeasured):
             measure.check_busy(found, [20.0] * 10, limits.too_busy)
+        self.assertEqual(measure.cpu_busy_pct((0, 0, 0), (20, 80, 20)), 80.0)
+        self.assertEqual(measure.cpu_busy_pct((10, 10, 10), (10, 10, 10)), 0.0)
+        with self.assertRaises(limits.NotMeasured):
+            measure.check_busy(found, [1.0] * 10, limits.too_busy, busy_pct=65.0)
         # Quiet machine still reports a slow start instead of raising NotMeasured.
-        measure.check_busy(found, [1.0] * 10, limits.too_busy)
+        measure.check_busy(found, [1.0] * 10, limits.too_busy, busy_pct=20.0)
 
     def test_measure_inside_requires_private_job(self):
         fake_pd = SimpleNamespace(

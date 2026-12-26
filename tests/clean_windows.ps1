@@ -102,11 +102,27 @@ function Find-SudokuWindow([int]$TargetPid, [int]$TimeoutSec = 15) {
 
 Add-Type -TypeDefinition @"
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Runtime.InteropServices;
 
 public static class SudokuWin32 {
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT {
+        public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT {
+        public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct HARDWAREINPUT {
+        public uint uMsg; public ushort wParamL; public ushort wParamH;
+    }
+    [StructLayout(LayoutKind.Explicit, Size = 40)] public struct INPUT {
+        [FieldOffset(0)] public uint type;
+        [FieldOffset(8)] public MOUSEINPUT mi;
+        [FieldOffset(8)] public KEYBDINPUT ki;
+        [FieldOffset(8)] public HARDWAREINPUT hi;
+    }
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
@@ -114,7 +130,75 @@ public static class SudokuWin32 {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
     [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr hWnd, ref POINT pt);
+    [DllImport("ntdll.dll")] public static extern int NtQueryInformationProcess(IntPtr hProcess, int pic, byte[] pbi, int cb, out int retLen);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr baseAddr, byte[] buf, IntPtr size, out IntPtr read);
+
+    private static byte[] ReadMem(IntPtr hProcess, long addr, int size) {
+        byte[] buf = new byte[size];
+        IntPtr read;
+        if (!ReadProcessMemory(hProcess, new IntPtr(addr), buf, new IntPtr(size), out read)) {
+            throw new InvalidOperationException("ReadProcessMemory failed at 0x" + addr.ToString("x") + " err=" + Marshal.GetLastWin32Error());
+        }
+        return buf;
+    }
+
+    public static Dictionary<string, string> GetProcessEnv(IntPtr hProcess) {
+        byte[] pbi = new byte[48];
+        int retLen;
+        int status = NtQueryInformationProcess(hProcess, 0, pbi, 48, out retLen);
+        if (status != 0) throw new InvalidOperationException("NtQueryInformationProcess failed: 0x" + status.ToString("x"));
+        long peb = BitConverter.ToInt64(pbi, 8);
+        long paramsPtr = BitConverter.ToInt64(ReadMem(hProcess, peb + 0x20, 8), 0);
+        long envPtr = BitConverter.ToInt64(ReadMem(hProcess, paramsPtr + 0x80, 8), 0);
+        var raw = new List<byte>();
+        for (int off = 0; off < 256 * 1024; off += 4096) {
+            byte[] chunk = ReadMem(hProcess, envPtr + off, 4096);
+            raw.AddRange(chunk);
+            bool found = false;
+            for (int i = 0; i + 3 < raw.Count; i += 2) {
+                if (raw[i] == 0 && raw[i + 1] == 0 && raw[i + 2] == 0 && raw[i + 3] == 0) {
+                    raw.RemoveRange(i + 2, raw.Count - (i + 2));
+                    found = true;
+                    break;
+                }
+            }
+            if (found) break;
+        }
+        string text = Encoding.Unicode.GetString(raw.ToArray());
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string part in text.Split('\0')) {
+            int eq = part.IndexOf('=');
+            if (eq > 0) dict[part.Substring(0, eq)] = part.Substring(eq + 1);
+        }
+        return dict;
+    }
+
+    public static void NativeClick(int screenX, int screenY) {
+        int vx = GetSystemMetrics(76); // SM_XVIRTUALSCREEN
+        int vy = GetSystemMetrics(77); // SM_YVIRTUALSCREEN
+        int vw = Math.Max(1, GetSystemMetrics(78)); // SM_CXVIRTUALSCREEN
+        int vh = Math.Max(1, GetSystemMetrics(79)); // SM_CYVIRTUALSCREEN
+        int ax = (int)(((long)(screenX - vx) * 65535L) / Math.Max(1, vw - 1));
+        int ay = (int)(((long)(screenY - vy) * 65535L) / Math.Max(1, vh - 1));
+        INPUT[] inputs = new INPUT[3];
+        inputs[0].type = 0; inputs[0].mi = new MOUSEINPUT { dx = ax, dy = ay, dwFlags = 0xC001 }; // MOVE | VIRTUALDESK | ABSOLUTE
+        inputs[1].type = 0; inputs[1].mi = new MOUSEINPUT { dx = ax, dy = ay, dwFlags = 0x0002 }; // LEFTDOWN
+        inputs[2].type = 0; inputs[2].mi = new MOUSEINPUT { dx = ax, dy = ay, dwFlags = 0x0004 }; // LEFTUP
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        if (sent != inputs.Length) throw new InvalidOperationException("SendInput mouse sent " + sent + "/" + inputs.Length);
+    }
+
+    public static void NativeKey(ushort vk) {
+        INPUT[] inputs = new INPUT[2];
+        inputs[0].type = 1; inputs[0].ki = new KEYBDINPUT { wVk = vk, dwFlags = 0 };
+        inputs[1].type = 1; inputs[1].ki = new KEYBDINPUT { wVk = vk, dwFlags = 0x0002 }; // KEYUP
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        if (sent != inputs.Length) throw new InvalidOperationException("SendInput key sent " + sent + "/" + inputs.Length);
+    }
 
     public static IntPtr FindByPid(int targetPid) {
         IntPtr match = IntPtr.Zero;
@@ -172,6 +256,13 @@ function Invoke-SudokuRun([string]$ExePath, [string]$IsolatedHome, [bool]$PlayMo
     if (-not (Test-LockFree $lockFile)) {
         throw "Lock file is already held before launch: $lockFile"
     }
+    # Clear any stale free lock file so subsequent creation is attributable to THIS launch.
+    if (Test-Path -LiteralPath $lockFile) {
+        Remove-Item -LiteralPath $lockFile -Force
+    }
+    if (Test-Path -LiteralPath $lockFile) {
+        throw "Could not remove old lock file before launch: $lockFile"
+    }
     if (-not $ExpectExistingKept -and (Test-Path -LiteralPath $keptFile)) {
         throw "Unexpected pre-existing kept file before fresh run: $keptFile"
     }
@@ -194,18 +285,40 @@ function Invoke-SudokuRun([string]$ExePath, [string]$IsolatedHome, [bool]$PlayMo
         if ($hwnd -eq [IntPtr]::Zero) {
             throw "Sudoku window did not appear for $ExePath"
         }
-        # Confirm the process created/touched its save or lock inside IsolatedHome before any input.
+        # Confirm live process PEB env roots and that THIS launch created its lock inside IsolatedHome.
+        $wantHome = [System.IO.Path]::GetFullPath($IsolatedHome).TrimEnd('\')
+        $liveEnv = [SudokuWin32]::GetProcessEnv($proc.Handle)
+        foreach ($envKey in @("LOCALAPPDATA", "USERPROFILE")) {
+            $gotVal = if ($liveEnv.ContainsKey($envKey)) { [System.IO.Path]::GetFullPath($liveEnv[$envKey]).TrimEnd('\') } else { "" }
+            if ($gotVal -ine $wantHome) {
+                throw "Child process $envKey='$gotVal' does not match isolated folder '$wantHome'"
+            }
+        }
         $waitEnd = (Get-Date).AddSeconds(15)
-        $touched = $false
+        $lockTouched = $false
         while ((Get-Date) -lt $waitEnd) {
-            if ((Test-Path -LiteralPath $lockFile) -or (Test-Path -LiteralPath $keptFile)) {
-                $touched = $true
+            if (Test-Path -LiteralPath $lockFile) {
+                $lockTouched = $true
                 break
             }
-            Start-Sleep -Milliseconds 100
+            Start-Sleep -Milliseconds 50
         }
-        if (-not $touched) {
-            throw "Sudoku did not create puzzle.sdk or puzzle.sdk.lock in isolated folder $IsolatedHome"
+        if (-not $lockTouched) {
+            throw "Sudoku did not create puzzle.sdk.lock in isolated folder $IsolatedHome"
+        }
+        if (-not $ExpectExistingKept) {
+            $keptEnd = (Get-Date).AddSeconds(15)
+            $keptReady = $false
+            while ((Get-Date) -lt $keptEnd) {
+                if (Test-Path -LiteralPath $keptFile) {
+                    $keptReady = $true
+                    break
+                }
+                Start-Sleep -Milliseconds 50
+            }
+            if (-not $keptReady) {
+                throw "Sudoku did not create puzzle.sdk in isolated folder $IsolatedHome"
+            }
         }
         if (-not $hadDefaultKept -and (Test-Path -LiteralPath $defaultKept)) {
             throw "Sudoku wrote to the VM default LOCALAPPDATA instead of isolated folder: $defaultKept"
@@ -239,20 +352,20 @@ function Invoke-SudokuRun([string]$ExePath, [string]$IsolatedHome, [bool]$PlayMo
             $rect = $target.Current.BoundingRectangle
             $cx = [int]($rect.Left + $rect.Width / 2)
             $cy = [int]($rect.Top + $rect.Height / 2)
-            $pt = New-Object SudokuWin32+POINT
-            $pt.X = $cx
-            $pt.Y = $cy
-            [SudokuWin32]::ScreenToClient($hwnd, [ref]$pt) | Out-Null
-            $lparam = [IntPtr]((($pt.Y -band 0xFFFF) -shl 16) -bor ($pt.X -band 0xFFFF))
-            [SudokuWin32]::PostMessageW($hwnd, 0x0200, [IntPtr]0, $lparam) | Out-Null
-            [SudokuWin32]::PostMessageW($hwnd, 0x0201, [IntPtr]1, $lparam) | Out-Null
-            [SudokuWin32]::PostMessageW($hwnd, 0x0202, [IntPtr]0, $lparam) | Out-Null
-            [SudokuWin32]::PostMessageW($hwnd, 0x0100, [IntPtr]0x35, [IntPtr]0) | Out-Null
-            [SudokuWin32]::PostMessageW($hwnd, 0x0101, [IntPtr]0x35, [IntPtr]0) | Out-Null
-            Start-Sleep -Milliseconds 400
-            $afterCells = Get-UiaCellNames $hwnd
-            $playedCell = $afterCells | Where-Object { $_.StartsWith($prefix) -and $_ -match ", 5\b" } | Select-Object -First 1
-            if (-not $playedCell) { throw "Playing digit 5 did not appear in UI Automation for $prefix" }
+            [SudokuWin32]::BringWindowToTop($hwnd) | Out-Null
+            [SudokuWin32]::SetForegroundWindow($hwnd) | Out-Null
+            Start-Sleep -Milliseconds 200
+            [SudokuWin32]::NativeClick($cx, $cy)
+            Start-Sleep -Milliseconds 150
+            [SudokuWin32]::NativeKey([uint16]0x35)
+            $pollEnd = (Get-Date).AddSeconds(5)
+            while ((Get-Date) -lt $pollEnd) {
+                $afterCells = Get-UiaCellNames $hwnd
+                $playedCell = $afterCells | Where-Object { $_.StartsWith($prefix) -and $_ -match ", 5\b" } | Select-Object -First 1
+                if ($playedCell) { break }
+                Start-Sleep -Milliseconds 100
+            }
+            if (-not $playedCell) { throw "Playing digit 5 via native SendInput did not appear in UI Automation for $prefix" }
         }
         [SudokuWin32]::PostMessageW($hwnd, 0x0010, [IntPtr]0, [IntPtr]0) | Out-Null
         if (-not $proc.WaitForExit(15000)) {
@@ -271,7 +384,8 @@ function Invoke-SudokuRun([string]$ExePath, [string]$IsolatedHome, [bool]$PlayMo
     } finally {
         if (-not $proc.HasExited) { $proc.Kill() }
     }
-    return @{ modules = $modules; played_cell = $playedCell }
+    $keptRel = $keptFile.Substring($IsolatedHome.Length).TrimStart('\')
+    return @{ modules = $modules; played_cell = $playedCell; kept_path = "%LOCALAPPDATA%\$keptRel" }
 }
 
 # Self-test mode for proving the diff detects all four planted mutations.
@@ -649,6 +763,7 @@ $result = [ordered]@{
     unexpected = $unexpected
     readonly_ok = $roOk
     persistence_ok = $persistenceOk
+    kept_path = $run1.kept_path
 }
 $result | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $OutDir "clean-result.json") -Encoding UTF8
 if ($unexpected.Count -gt 0) {

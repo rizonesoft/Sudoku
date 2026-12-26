@@ -42,6 +42,21 @@ MIN_CONTROL_SAVES = 100
 CELL_RE = re.compile(r"^Row ([1-9]), column ([1-9]), (.*)$")
 FAILED_SAVE_WORDS = ("not saved", "could not be saved", "could not be read", "newer sudoku")
 
+SAVE_OPS = ("digit", "erase", "colour", "undo", "redo")
+LEVEL_OPS = {
+    "level_easy": "Easy",
+    "level_medium": "Medium",
+    "level_hard": "Hard",
+    "level_expert": "Expert",
+    "level_master": "Master",
+}
+
+
+def save_increment(op, ran):
+    """Return 1 only when a save-producing operation actually ran and succeeded."""
+    return 1 if (ran and op in SAVE_OPS) else 0
+
+
 # Catalog of operations verified via UI Automation during the soak run.
 OPERATIONS = (
     "select_cell",
@@ -55,7 +70,11 @@ OPERATIONS = (
     "check",
     "hint",
     "pause",
-    "level_menu",
+    "level_easy",
+    "level_medium",
+    "level_hard",
+    "level_expert",
+    "level_master",
     "daily_menu",
     "own_puzzle",
     "more_menu",
@@ -397,9 +416,8 @@ def _run_op(app, op, rng, counters):
             return True
         return False
 
-    if op == "level_menu":
-        level = rng.choice(("Easy", "Medium", "Hard", "Expert", "Master"))
-        _select_level(app, level)
+    if op in LEVEL_OPS:
+        _select_level(app, LEVEL_OPS[op])
         counters[op] += 1
         return True
 
@@ -902,9 +920,8 @@ def inside(options):
                     else:
                         op = rng.choice(OPERATIONS)
                     recent_ops = (recent_ops + [op])[-15:]
-                    _run_op(app, op, rng, counters)
-                    if op in ("digit", "erase", "colour", "undo", "redo"):
-                        saves_done += 1
+                    ran = _run_op(app, op, rng, counters)
+                    saves_done += save_increment(op, ran)
 
                 now = time.monotonic()
                 if now >= next_look or now >= deadline:

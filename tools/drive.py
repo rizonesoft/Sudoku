@@ -14,6 +14,7 @@ from pathlib import Path
 
 user = ctypes.WinDLL("user32", use_last_error=True)
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
 kernel.CreateFileW.argtypes = [
     w.LPCWSTR,
     w.DWORD,
@@ -25,6 +26,22 @@ kernel.CreateFileW.argtypes = [
 ]
 kernel.CreateFileW.restype = w.HANDLE
 kernel.CloseHandle.argtypes = [w.HANDLE]
+kernel.ReadProcessMemory.argtypes = [
+    w.HANDLE,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    ctypes.c_size_t,
+    ctypes.POINTER(ctypes.c_size_t),
+]
+kernel.ReadProcessMemory.restype = w.BOOL
+ntdll.NtQueryInformationProcess.argtypes = [
+    w.HANDLE,
+    w.DWORD,
+    ctypes.c_void_p,
+    w.DWORD,
+    ctypes.POINTER(w.DWORD),
+]
+ntdll.NtQueryInformationProcess.restype = w.LONG
 kernel.GetProcessHandleCount.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
 kernel.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
 kernel.QueryPerformanceFrequency.argtypes = [ctypes.POINTER(ctypes.c_int64)]
@@ -122,6 +139,61 @@ def lock_state(path):
     raise Failed(f"cannot inspect lock file {path}: Windows error {err}")
 
 
+def read_process_env(handle):
+    """Read environment variables from a live 64-bit Windows child process via its PEB."""
+    import struct
+
+    def read_bytes(addr, size):
+        buf = ctypes.create_string_buffer(size)
+        got = ctypes.c_size_t()
+        if not kernel.ReadProcessMemory(
+            handle, ctypes.c_void_p(addr), buf, size, ctypes.byref(got)
+        ):
+            raise Failed(f"ReadProcessMemory failed at {addr:#x} (error {ctypes.get_last_error()})")
+        return buf.raw[: got.value]
+
+    pbi = ctypes.create_string_buffer(48)
+    ret_len = w.DWORD()
+    status = ntdll.NtQueryInformationProcess(handle, 0, pbi, 48, ctypes.byref(ret_len))
+    if status != 0:
+        raise Failed(f"NtQueryInformationProcess failed (status {status:#x})")
+    peb_addr = struct.unpack_from("<Q", pbi.raw, 8)[0]
+    if not peb_addr:
+        raise Failed("child process PEB address is null")
+    params_ptr = struct.unpack_from("<Q", read_bytes(peb_addr + 0x20, 8), 0)[0]
+    if not params_ptr:
+        raise Failed("child process parameters pointer is null")
+    env_ptr = struct.unpack_from("<Q", read_bytes(params_ptr + 0x80, 8), 0)[0]
+    if not env_ptr:
+        raise Failed("child process environment pointer is null")
+    raw = bytearray()
+    max_bytes = 256 * 1024
+    for offset in range(0, max_bytes, 4096):
+        chunk = read_bytes(env_ptr + offset, 4096)
+        raw.extend(chunk)
+        idx = raw.find(b"\x00\x00\x00\x00")
+        if idx != -1:
+            # Align terminator to an even UTF-16LE code unit boundary.
+            if idx % 2:
+                idx = raw.find(b"\x00\x00\x00\x00", idx + 1)
+            if idx != -1:
+                raw = raw[: idx + 2]
+                break
+    text = raw.decode("utf-16-le", errors="replace")
+    found = {}
+    for entry in text.split("\x00"):
+        if not entry or "=" not in entry:
+            continue
+        k, v = entry.split("=", 1)
+        if k:
+            found[k.upper()] = v
+    return found
+
+
+def _norm_win_path(value):
+    return os.path.normcase(os.path.normpath(str(value)))
+
+
 class Sudoku:
     """One running program with a folder of its own."""
 
@@ -131,7 +203,14 @@ class Sudoku:
         self.lock = self.home / "Sudoku" / "puzzle.sdk.lock"
         if lock_state(self.lock) == "held":
             raise Failed(f"another program already holds {self.lock}")
+        # Remove any leftover free lock file so subsequent creation is attributable to THIS launch.
+        if self.lock.exists():
+            self.lock.unlink()
+        if self.lock.exists():
+            raise Failed(f"could not clear old lock file {self.lock}")
         had_kept = self.kept.exists()
+        self._had_kept = had_kept
+        self._isolation_checked = False
         env = dict(os.environ, LOCALAPPDATA=str(home), USERPROFILE=str(home))
         if Path(env["LOCALAPPDATA"]) != self.home or Path(env["USERPROFILE"]) != self.home:
             raise Failed("environment roots do not match the isolated folder")
@@ -152,21 +231,38 @@ class Sudoku:
         )
         try:
             self.window = self.wait(self.find, "no window came")
-            if quick:  # what is measured is not held up by a look at files
+            if quick:  # caller verifies isolation immediately after first_frame() before input
                 return
-            # src/store_file.c acquires and releases puzzle.sdk.lock per transaction; prove the
-            # folder is populated (first run) or unlocked and usable (restart) before sending input.
-            if not had_kept:
+            self.verify_isolation()
+            if client:
+                self.listen(client)
+        except BaseException:
+            self.stop()
+            raise
+
+    def verify_isolation(self):
+        """Prove this launched process points at self.home and created self.lock itself."""
+        try:
+            live_env = read_process_env(int(self.process._handle))
+            want = _norm_win_path(self.home)
+            for key in ("LOCALAPPDATA", "USERPROFILE"):
+                got = live_env.get(key)
+                if not got or _norm_win_path(got) != want:
+                    raise Failed(
+                        f"child process {key}={got!r} does not match isolated folder {str(self.home)!r}"
+                    )
+            self.wait(
+                self.lock.exists,
+                "this launch did not create its lock file in the isolated folder",
+                15,
+            )
+            if not self._had_kept:
                 self.wait(
                     self.kept.exists,
                     "its files are not in the folder that it was given",
+                    15,
                 )
-            self.wait(
-                lambda: self.lock.exists() or self.kept.exists(),
-                "no save or lock appeared in the folder that it was given",
-            )
-            if client:
-                self.listen(client)
+            self._isolation_checked = True
         except BaseException:
             self.stop()
             raise

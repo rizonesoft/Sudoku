@@ -151,6 +151,73 @@ class Resources(unittest.TestCase):
                 ).getbbox(alpha_only=False)
                 self.assertIsNone(diff, f"icon {dim}x{dim} pixels differed from identity/")
 
+    @needs_windows
+    def test_changed_app_json_rebuilds_exe_version(self):
+        cmake_text = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn('"${CMAKE_SOURCE_DIR}/app.json"', cmake_text)
+        self.assertIn('"${SUDOKU_RC}"', cmake_text)
+        ninja = (BUILD_DIR / "build.ninja").read_text(encoding="utf-8")
+        match = re.search(r"^build Sudoku\.exe: \S+ (.+?) \|", ninja, re.M)
+        self.assertIsNotNone(match, "build Sudoku.exe rule not found in build.ninja")
+        obj_tokens = [t for t in match.group(1).split() if not t.endswith("Sudoku.rc.res")]
+        objs = [str(BUILD_DIR / t) for t in obj_tokens]
+        from windows_test import sdk_parts
+
+        bootstrap, parts = sdk_parts()
+        bin_dir = bootstrap.home(parts["llvm-mingw"]) / "bin"
+        windres = bin_dir / ("x86_64-w64-mingw32-windres.exe" if os.name == "nt" else "x86_64-w64-mingw32-windres")
+        clang = bin_dir / ("x86_64-w64-mingw32-clang.exe" if os.name == "nt" else "x86_64-w64-mingw32-clang")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            app = tmp_path / "app.json"
+            rc = tmp_path / "Sudoku.rc"
+            res = tmp_path / "Sudoku.rc.res"
+            rebuilt = tmp_path / "Sudoku-rebuilt.exe"
+            app.write_text(json.dumps({"name": "Sudoku", "version": "9.8.7"}), encoding="utf-8")
+            make_resource.generate(app, ROOT / "identity/icon.ico", rc)
+            subprocess.run([str(windres), "-I", str(tmp_path), str(rc), "-O", "coff", "-o", str(res)], check=True)
+            libs = [
+                str(BUILD_DIR / "libImpossibleParts.a"),
+                str(BUILD_DIR / "libImpossibleUI.a"),
+                str(BUILD_DIR / "libImpossibleSDK.a"),
+                str(BUILD_DIR / "libImpossibleUI.a"),
+                str(BUILD_DIR / "libImpossibleParts.a"),
+                str(BUILD_DIR / "generated/libim_win.a"),
+            ]
+            subprocess.run(
+                [
+                    str(clang),
+                    "-O3",
+                    "-DNDEBUG",
+                    "-nostdlib",
+                    "-Wl,--entry=impossible_start",
+                    "-Wl,--subsystem,windows",
+                    "-Wl,--gc-sections",
+                    "-Wl,--no-insert-timestamp",
+                    "-Wl,--dynamicbase",
+                    "-Wl,--nxcompat",
+                    "-Wl,--high-entropy-va",
+                    "-s",
+                    *objs,
+                    str(res),
+                    *libs,
+                    "-o",
+                    str(rebuilt),
+                ],
+                check=True,
+            )
+            self.assertNotEqual(rebuilt.read_bytes(), (BUILD_DIR / "Sudoku.exe").read_bytes())
+            done = run_windows(
+                [windows_python(), "-I", "-c", _read_pe_version_and_icons_py(), native(rebuilt)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            fields = json.loads(done.stdout)["fields"]
+            self.assertEqual(fields["FileVersion"], "9.8.7")
+            self.assertEqual(fields["ProductVersion"], "9.8.7")
+
 
 class Packaging(unittest.TestCase):
     def _sdk_dir(self):
@@ -261,8 +328,9 @@ class Packaging(unittest.TestCase):
                 package.check_changelog_version(tmp, "0.9.0")
 
     def test_readme_txt_has_every_required_section(self):
-        text = package.render_readme_txt("0.9.0", ROOT)
-        for phrase in (
+        import zipfile
+
+        required = (
             "Extract the Sudoku folder",
             "docs/releases/0.9.0.md",
             "publisher is unknown",
@@ -272,8 +340,134 @@ class Packaging(unittest.TestCase):
             "How to remove Sudoku",
             "SOURCE.txt",
             "https://github.com/rizonesoft/Sudoku",
-        ):
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            zpath = Path(tmp) / "test.zip"
+            package.make_deterministic_zip(
+                {"Sudoku/README.txt": package.render_readme_txt("0.9.0", ROOT).encode("utf-8")},
+                zpath,
+            )
+            with zipfile.ZipFile(zpath, "r") as zf:
+                text = zf.read("Sudoku/README.txt").decode("utf-8")
+        for phrase in required:
             self.assertIn(phrase, text)
+        real_zip = ROOT / "build/release/Sudoku-0.9.0-windows-x64.zip"
+        if real_zip.is_file():
+            with zipfile.ZipFile(real_zip, "r") as zf:
+                real_text = zf.read("Sudoku/README.txt").decode("utf-8")
+            for phrase in required:
+                self.assertIn(phrase, real_text)
+            m = re.search(r"%LOCALAPPDATA%\\[^\s]+puzzle\.sdk", real_text)
+            self.assertIsNotNone(m, "missing kept puzzle path in archive README.txt")
+            rec = ROOT / "docs/releases/0.9.0.md"
+            if rec.is_file():
+                rec_text = rec.read_text(encoding="utf-8")
+                km = re.search(r"^- Kept puzzle path: `([^`]+)`$", rec_text, re.M)
+                if km:
+                    self.assertEqual(m.group(0), km.group(1))
+        ps1 = (ROOT / "tests/clean_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn('kept_path = "%LOCALAPPDATA%\\$keptRel"', ps1)
+
+    def test_soak_save_accounting_and_level_coverage(self):
+        self.assertEqual(soak.save_increment("undo", False), 0)
+        self.assertEqual(soak.save_increment("redo", False), 0)
+        self.assertEqual(soak.save_increment("digit", False), 0)
+        self.assertEqual(soak.save_increment("undo", True), 1)
+        self.assertEqual(soak.save_increment("hint", True), 0)
+        for lvl in ("level_easy", "level_medium", "level_hard", "level_expert", "level_master"):
+            self.assertIn(lvl, soak.OPERATIONS)
+        base = {
+            "private bytes": 15000000,
+            "kernel handles": 420,
+            "GDI objects": 45,
+            "USER objects": 55,
+            "frame_p10_ms": 10.0,
+            "frame_p95_ms": 15.0,
+        }
+        ops = {op: 10 for op in soak.OPERATIONS}
+        ops["level_master"] = 3
+        wrong = soak.judge(
+            {
+                "baseline": base,
+                "final": base,
+                "looks": [base],
+                "min_ops_enforced": True,
+                "operations": ops,
+            }
+        )
+        self.assertTrue(any("level_master" in w for w in wrong), wrong)
+
+    def test_package_ignores_stale_build_and_refuses_renamed_test_or_bad_imports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            sdk = tmp_path / "sdk"
+            (repo / "identity").mkdir(parents=True)
+            (repo / "licenses").mkdir(parents=True)
+            (repo / "build/linux").mkdir(parents=True)
+            (repo / "build/windows").mkdir(parents=True)
+            (repo / "build/linux/Sudoku.exe").write_bytes(b"stale-linux-exe")
+            (repo / "build/windows/Sudoku.exe").write_bytes(b"stale-windows-exe")
+            (repo / "app.json").write_text(json.dumps({"name": "Sudoku", "version": "0.9.0"}), encoding="utf-8")
+            (repo / "sdk.json").write_text(json.dumps({"commit": "b" * 40}), encoding="utf-8")
+            (repo / "CHANGELOG.md").write_text("# Changelog\n\n## 0.9.0\n", encoding="utf-8")
+            (repo / "LICENSE").write_text("GPL", encoding="utf-8")
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            subprocess.run(["git", "add", "app.json", "sdk.json", "CHANGELOG.md", "LICENSE"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+            (repo / "build").mkdir(exist_ok=True)
+            clean_build = tmp_path / "clean_build"
+            (clean_build / ".im-parts").mkdir(parents=True)
+            (clean_build / ".im-parts/targets.txt").write_text("Sudoku\n", encoding="utf-8")
+            (clean_build / "Sudoku.exe").write_bytes(b"fresh-clean-exe")
+            (sdk / "tools").mkdir(parents=True)
+            (sdk / "tools/check_imports.py").write_text("import sys; sys.exit(0)\n", encoding="utf-8")
+            (sdk / "parts.json").write_text("{}", encoding="utf-8")
+            out_dir = tmp_path / "out"
+            with (
+                mock.patch.object(package, "refuse_dirty"),
+                mock.patch.object(package, "build_clean_clone", return_value=(repo, sdk, clean_build)),
+                mock.patch.object(package, "check_notices", return_value={}),
+            ):
+                package.package_release(repo_dir=repo, sdk_dir=sdk, out_dir=out_dir)
+            import zipfile
+
+            with zipfile.ZipFile(out_dir / "Sudoku-0.9.0-windows-x64.zip", "r") as zf:
+                self.assertEqual(zf.read("Sudoku/Sudoku.exe"), b"fresh-clean-exe")
+
+            # Renamed test executable inside build_dir is refused by assemble_entries().
+            (clean_build / "Sudoku.exe").write_bytes(b"prefix im_test_build_marker suffix")
+            with self.assertRaises(package.PackageError):
+                package.assemble_entries(repo, sdk, clean_build, "a" * 40, "b" * 40)
+
+            # NOT_SHIPPED test executable renamed to Sudoku.exe is refused too.
+            (clean_build / "planted.exe").write_bytes(b"same-bytes-planted")
+            (clean_build / "Sudoku.exe").write_bytes(b"same-bytes-planted")
+            (clean_build / ".im-parts/not-shipped.txt").write_text("planted.exe\n", encoding="utf-8")
+            with self.assertRaises(package.PackageError):
+                package.assemble_entries(repo, sdk, clean_build, "a" * 40, "b" * 40)
+
+            # Failed check_imports.py refuses packaging through assemble_entries().
+            (clean_build / "Sudoku.exe").write_bytes(b"bad-imports-exe")
+            (sdk / "tools/check_imports.py").write_text(
+                "import sys; sys.stderr.write('forbidden import'); sys.exit(1)\n", encoding="utf-8"
+            )
+            with self.assertRaises(package.PackageError) as ctx:
+                package.assemble_entries(repo, sdk, clean_build, "a" * 40, "b" * 40)
+            self.assertIn("import check failed", str(ctx.exception))
+
+        if (BUILD_DIR / "Sudoku.exe").is_file() and (BUILD_DIR / ".im-parts/targets.txt").is_file():
+            package.verify_imports(BUILD_DIR / "Sudoku.exe", self._sdk_dir(), BUILD_DIR)
+
+    def test_clean_windows_uses_native_sendinput(self):
+        ps1 = (ROOT / "tests/clean_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn("SendInput", ps1)
+        self.assertIn("NativeClick", ps1)
+        self.assertIn("NativeKey", ps1)
+        self.assertNotIn("PostMessageW($hwnd, 0x0201", ps1)
+        self.assertNotIn("PostMessageW($hwnd, 0x0100", ps1)
 
     def test_deterministic_zip_and_atomic_publish_rollback(self):
         entries = {"Sudoku/a.txt": b"alpha", "Sudoku/Sudoku.exe": b"bin"}
@@ -454,20 +648,21 @@ class Packaging(unittest.TestCase):
 
             rec_text = (repo / "docs/releases/0.9.0.md").read_text(encoding="utf-8")
             perf_text = (repo / "docs/performance.md").read_text(encoding="utf-8")
-            for text in (rec_text, perf_text):
-                self.assertNotIn("unknown", text.lower())
-                self.assertIn(src_commit, text)
-                self.assertIn("Windows 11, build 26300.10253", text)
-                self.assertIn("Test CPU @ 4.00GHz", text)
-                self.assertIn("63.8 GB RAM", text)
-                self.assertIn("tools/measure.py --archive --json out.json", text)
-                self.assertIn("120.5 ms", text)
-                self.assertIn("410.2 ms", text)
-                self.assertIn("8.80", text)
-                self.assertIn("23.10", text)
-                self.assertNotIn("\u2014", text)
-                self.assertNotIn("\u2013", text)
-            for line in perf_text.splitlines():
+            self.assertEqual(perf_text, "# Speed\n\nIntro.\n")
+            self.assertNotIn("unknown", rec_text.lower())
+            self.assertIn(src_commit, rec_text)
+            self.assertIn("Windows 11, build 26300.10253", rec_text)
+            self.assertIn("Test CPU @ 4.00GHz", rec_text)
+            self.assertIn("63.8 GB RAM", rec_text)
+            self.assertIn("tools/measure.py --archive --json out.json", rec_text)
+            self.assertIn("120.5 ms", rec_text)
+            self.assertIn("410.2 ms", rec_text)
+            self.assertIn("8.80", rec_text)
+            self.assertIn("23.10", rec_text)
+            self.assertIn(r"- Kept puzzle path: `%LOCALAPPDATA%\Sudoku\puzzle.sdk`", rec_text)
+            self.assertNotIn("\u2014", rec_text)
+            self.assertNotIn("\u2013", rec_text)
+            for line in rec_text.splitlines():
                 if line.startswith("|"):
                     self.assertLessEqual(len(line), 120, line)
 

@@ -79,18 +79,6 @@ Then the answer is "not measured", with exit code 2, and never a pass. Exit code
 ## Release record
 <!-- D01 T01 §26 -->
 
-Measured for version 0.9.0 (commit `e22b71755d1c4eb99cd7d1785ba9de8868ac1a39`) on Windows 11, build 26300.10253, 11th Gen Intel(R) Core(TM) i5-11600K @ 3.90GHz, 63.8 GB RAM.
+Each release archive has its own committed record in `docs/releases/<version>.md` written by `tools/package.py --record`, so recording a release updates only that single page. The record binds the source commit, SDK commit, archive SHA-256, and `Sudoku.exe` SHA-256 to start time (window painted and answering under 300 ms, kept puzzle restored under 2000 ms), memory at 100% and 300% (private bytes and private working set under 40 MB each), rest CPU (0.0 s over 10 s), 20-minute endurance soak numbers, and clean Windows 11 verification including the observed kept puzzle path.
 
-Command: `tools/measure.py --program /mnt/r/scratch/s26-archive/Sudoku/Sudoku.exe --archive --commit e22b71755d1c4eb99cd7d1785ba9de8868ac1a39 --json /mnt/r/scratch/s26-measure.json`
-
-| Measure | Value | Limit |
-| --- | --- | --- |
-| Slowest-but-one window start | 154.3 ms | 300 ms |
-| Slowest-but-one puzzle ready | 395.5 ms | 2000 ms |
-| New 100% private bytes / working set | 11.95 / 8.74 MB | 40 MB each |
-| New 300% private bytes / working set | 26.73 / 23.27 MB | 40 MB each |
-| Kept 100% private bytes / working set | 11.90 / 8.65 MB | 40 MB each |
-| Kept 300% private bytes / working set | 26.69 / 23.03 MB | 40 MB each |
-| Rest CPU seconds (new / kept) | 0.0 / 0.0 | 0.01 s |
-
-Full digests, endurance results, and clean Windows 11 results are in [docs/releases/0.9.0.md](releases/0.9.0.md).
+The current release record is [docs/releases/0.9.0.md](releases/0.9.0.md).
