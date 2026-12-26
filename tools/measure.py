@@ -305,7 +305,13 @@ def main():
             str(options.starts),
         ]
         try:
-            done = run_windows(command, capture_output=True, text=True, timeout=600)
+            done = run_windows(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=600,
+                normal_priority=True,
+            )
         except subprocess.TimeoutExpired:
             print("not measured: no end within ten minutes", file=sys.stderr)
             return 2

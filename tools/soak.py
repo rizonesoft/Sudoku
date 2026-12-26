@@ -1041,7 +1041,13 @@ def run_one(program, minutes, seed, archive=False, control=False, planted=False)
             cmd.append("--control")
         timeout = max(300, int(minutes * 60 * 3 + 300))
         try:
-            done = run_windows(cmd, capture_output=True, text=True, timeout=timeout)
+            done = run_windows(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                normal_priority=True,
+            )
         except subprocess.TimeoutExpired:
             print(f"not measured: timed out after {timeout} s", file=sys.stderr)
             return 2, None

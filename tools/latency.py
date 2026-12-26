@@ -356,6 +356,7 @@ def main():
             capture_output=True,
             text=True,
             timeout=600,
+            normal_priority=True,
         )
     except subprocess.TimeoutExpired:
         print("not measured: no end within ten minutes", file=sys.stderr)

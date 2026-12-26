@@ -16,7 +16,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import latency, measure
+from tools import latency, measure, soak
 from tools.windows_test import (
     capture_root,
     launcher,
@@ -280,6 +280,37 @@ class NotMeasured(unittest.TestCase):
             ),
             2,
         )
+
+    def test_timing_tools_request_normal_priority(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_exe = Path(tmp) / "Sudoku.exe"
+            fake_exe.write_bytes(b"fake")
+            stop = subprocess.CompletedProcess([], 2, "", "stop")
+            with (
+                mock.patch("tools.windows_test.released", return_value=None),
+                mock.patch("tools.windows_test.build_client", return_value=Path("x")),
+                mock.patch(
+                    "tools.windows_test.launcher",
+                    return_value={"__file__": str(ROOT / "sdk/tools/private_desktop.py")},
+                ),
+                mock.patch("tools.windows_test.windows_python", return_value="python.exe"),
+                mock.patch("tools.windows_test.native", side_effect=lambda p: str(p)),
+                mock.patch("tools.windows_test.run_windows", return_value=stop) as run_win,
+                mock.patch("sys.stderr"),
+            ):
+                with mock.patch("sys.argv", ["measure.py", "--program", str(fake_exe)]):
+                    self.assertEqual(measure.main(), 2)
+                self.assertIs(run_win.call_args.kwargs.get("normal_priority"), True, "measure.py")
+                run_win.reset_mock()
+
+                with mock.patch("sys.argv", ["latency.py", "--program", str(fake_exe)]):
+                    self.assertEqual(latency.main(), 2)
+                self.assertIs(run_win.call_args.kwargs.get("normal_priority"), True, "latency.py")
+                run_win.reset_mock()
+
+                code, _ = soak.run_one(fake_exe, minutes=1, seed=1, planted=True)
+                self.assertEqual(code, 2)
+                self.assertIs(run_win.call_args.kwargs.get("normal_priority"), True, "soak.py")
 
     def test_busy_starts_not_measured(self):
         _, limits = sdk()
