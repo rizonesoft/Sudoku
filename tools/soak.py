@@ -772,8 +772,9 @@ def inside(options):
                     app.key("C")
                     if app.names().get("Undo"):
                         app.do("invoke Undo")
-                for _ in range(400):
+                for _ in range(1500):
                     app.repaint()
+                time.sleep(3.0)
 
             start = time.monotonic()
             next_look = start + look_interval_s
@@ -801,7 +802,7 @@ def inside(options):
                         next_save = now + 0.4
                     app.repaint()
                     frames_done += 1
-                    time.sleep(0.04)
+                    time.sleep(0.02)
                 else:
                     remaining = deadline - time.monotonic()
                     under = [o for o in OPERATIONS if counters[o] < MIN_OP_COUNT]
