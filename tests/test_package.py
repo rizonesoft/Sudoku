@@ -434,6 +434,45 @@ class SoakLogic(unittest.TestCase):
         self.assertEqual(snap["givens"], [((1, 1), 5)])
         self.assertEqual(snap["empty"], 1)
 
+    def test_click_cell_scrolls_offscreen_cell_before_clicking(self):
+        class FakeApp:
+            def __init__(self):
+                self.calls = []
+                self.scrolled = False
+
+            def ask(self, cmd):
+                self.calls.append(cmd)
+                if cmd.startswith("where "):
+                    return "seen|Row 1, column 1, empty" if self.scrolled else "out of sight|"
+                if cmd.startswith("scroll "):
+                    self.scrolled = True
+                    return "done"
+                if cmd.startswith("get "):
+                    return "Row 1, column 1, empty||1|-1|-1|1"
+                return ""
+
+            def repaint(self):
+                self.calls.append("repaint")
+
+            def click(self, name):
+                self.calls.append(f"click:{name}")
+
+            def wait(self, pred, msg, timeout):
+                if not pred():
+                    raise RuntimeError(msg)
+
+        app = FakeApp()
+        soak._click_cell(app, "Row 1, column 1, empty")
+        self.assertEqual(
+            app.calls[:4],
+            [
+                "where Row 1, column 1, empty",
+                "scroll Row 1, column 1, empty",
+                "repaint",
+                "click:Row 1, column 1, empty",
+            ],
+        )
+
 
 class CleanWindows(unittest.TestCase):
     @needs_windows

@@ -203,13 +203,21 @@ def _cell_empty(names):
 
 
 def _click_cell(app, name):
-    """Click a cell via posted mouse messages and wait until UIA reports it selected."""
+    """Scroll a cell into view if obscured or offscreen, click it, and wait until selected."""
+    where = app.ask("where " + name)
+    if where.startswith("out of sight|") or where.partition("|")[2] != name:
+        app.ask("scroll " + name)
+        app.repaint()
     app.click(name)
-    app.wait(
-        lambda: app.ask("get " + name).split("|")[5:6] == ["1"],
-        f"click did not select {name!r}",
-        5,
-    )
+    try:
+        app.wait(
+            lambda: app.ask("get " + name).split("|")[5:6] == ["1"],
+            f"click did not select {name!r}",
+            5,
+        )
+    except Exception as exc:
+        diag = f"where={app.ask('where ' + name)!r}, get={app.ask('get ' + name)!r}"
+        raise type(exc)(f"{exc} ({diag})") from exc
 
 
 def _run_op(app, op, rng, counters):
@@ -445,6 +453,7 @@ def _run_op(app, op, rng, counters):
         time.sleep(0.03)
         app.size(*CANONICAL_SIZE)
         app.send(0)
+        app.repaint()
         counters[op] += 1
         return True
 
@@ -454,14 +463,25 @@ def _run_op(app, op, rng, counters):
         return True
 
     if op == "minimise":
+        from ctypes import wintypes
+
         user = ctypes.WinDLL("user32", use_last_error=True)
         user.ShowWindow(app.window, 6)  # SW_MINIMIZE
         time.sleep(0.03)
         user.ShowWindow(app.window, 9)  # SW_RESTORE
+        rect = wintypes.RECT()
         wait_end = time.monotonic() + 2.0
-        while user.IsIconic(app.window) and time.monotonic() < wait_end:
+        while time.monotonic() < wait_end:
+            if (
+                not user.IsIconic(app.window)
+                and user.GetClientRect(app.window, ctypes.byref(rect))
+                and rect.right > 0
+                and rect.bottom > 0
+            ):
+                break
             time.sleep(0.02)
         app.send(0)
+        app.repaint()
         time.sleep(0.03)
         counters[op] += 1
         return True
@@ -625,6 +645,7 @@ def inside(options):
     saves_done = 0
     restarts_done = 0
     looks = []
+    recent_ops = []
 
     with tempfile.TemporaryDirectory(
         prefix="sudoku-soak-", ignore_cleanup_errors=True
@@ -652,6 +673,7 @@ def inside(options):
             # levels and restarting background stock refills past the 45s baseline.
             if not options.control:
                 for op in OPERATIONS:
+                    recent_ops = (recent_ops + [op])[-15:]
                     _run_op(app, op, rng, counters)
                     if op in ("digit", "erase", "colour", "undo", "redo"):
                         saves_done += 1
@@ -693,6 +715,7 @@ def inside(options):
                         op = rng.choice(under)
                     else:
                         op = rng.choice(OPERATIONS)
+                    recent_ops = (recent_ops + [op])[-15:]
                     _run_op(app, op, rng, counters)
                     if op in ("digit", "erase", "colour", "undo", "redo"):
                         saves_done += 1
@@ -735,6 +758,10 @@ def inside(options):
         except program_limits.NotMeasured as why:
             print(f"not measured: {why}", file=sys.stderr)
             return 2
+        except Exception:
+            print(f"recent_ops: {recent_ops}", file=sys.stderr)
+            print(f"looks: {looks}", file=sys.stderr)
+            raise
         finally:
             app.stop()
 
