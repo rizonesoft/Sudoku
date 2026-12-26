@@ -308,6 +308,106 @@ if ($Plant) {
 
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
+function Invoke-NoiseApps {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $ctrlDir = Join-Path $env:USERPROFILE ("SudokuCtrlProbe-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $ctrlDir -Force | Out-Null
+    $ctrlProbe = Join-Path $ctrlDir "probe.exe"
+    $probeSource = @"
+using System;
+using System.Reflection;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("Clean Probe")]
+[assembly: AssemblyDescription("Clean Probe")]
+[assembly: AssemblyCompany("Clean Probe Co")]
+
+static class CleanProbeProgram {
+    [STAThread]
+    static void Main() {
+        var f = new Form();
+        f.Text = "Clean Probe";
+        f.Width = 320;
+        f.Height = 200;
+        Application.Run(f);
+    }
+}
+"@
+    try {
+        Add-Type -TypeDefinition $probeSource `
+            -ReferencedAssemblies @("System.Windows.Forms", "System.Drawing") `
+            -OutputAssembly $ctrlProbe `
+            -OutputType WindowsApplication
+        foreach ($ctrlApp in @("notepad.exe", $ctrlProbe)) {
+            if ($ctrlApp -eq $ctrlProbe) {
+                $psi = New-Object System.Diagnostics.ProcessStartInfo
+                $psi.FileName = $ctrlApp
+                $psi.WorkingDirectory = $ctrlDir
+                $psi.UseShellExecute = $false
+                $cp = [System.Diagnostics.Process]::Start($psi)
+            } else {
+                $cp = Start-Process -FilePath $ctrlApp -PassThru
+            }
+            $hwnd = [IntPtr]::Zero
+            $deadline = (Get-Date).AddSeconds(5)
+            while ((Get-Date) -lt $deadline -and -not $cp.HasExited) {
+                $cp.Refresh()
+                if ($cp.MainWindowHandle -ne [IntPtr]::Zero) {
+                    $hwnd = $cp.MainWindowHandle
+                    break
+                }
+                Start-Sleep -Milliseconds 100
+            }
+            if ($ctrlApp -eq $ctrlProbe) {
+                Say ("probe window handle: " + $hwnd)
+            }
+            if ($hwnd -ne [IntPtr]::Zero) {
+                if ($ctrlApp -eq $ctrlProbe) {
+                    [SudokuWin32]::SetForegroundWindow($hwnd) | Out-Null
+                }
+                try {
+                    $elem = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+                    if ($ctrlApp -eq $ctrlProbe) {
+                        $null = $elem.FindAll(
+                            [System.Windows.Automation.TreeScope]::Subtree,
+                            [System.Windows.Automation.Condition]::TrueCondition
+                        )
+                    }
+                } catch {
+                    # Ignore UIA probe errors on control apps.
+                }
+            }
+            Start-Sleep -Milliseconds 1200
+            if (-not $cp.HasExited) {
+                $cp.CloseMainWindow() | Out-Null
+                if (-not $cp.WaitForExit(5000)) { $cp.Kill() }
+            }
+        }
+        # Windows 11 notepad.exe hands off to packaged Notepad.exe; stop any lingering instance before baseline.
+        foreach ($procName in @("Notepad", "probe")) {
+            # WORKAROUND: Get-Process throws when no process matches; ignore missing processes.
+            $procs = @(Get-Process -Name $procName -ErrorAction SilentlyContinue)
+            foreach ($p in $procs) {
+                if (-not $p.HasExited) {
+                    $p.CloseMainWindow() | Out-Null
+                    if (-not $p.WaitForExit(3000) -and -not $p.HasExited) {
+                        try {
+                            Stop-Process -Id $p.Id -Force -ErrorAction Stop
+                        } catch [Microsoft.PowerShell.Commands.ProcessCommandException] {
+                            # Process exited between check and Stop-Process.
+                        }
+                    }
+                }
+            }
+        }
+        Start-Sleep -Seconds 3
+    } finally {
+        if (Test-Path -LiteralPath $ctrlDir) {
+            Remove-Item -LiteralPath $ctrlDir -Recurse -Force
+        }
+    }
+}
+
 # Control mode: measure what the clean VM and Notepad change on their own across the post-restore window.
 if ($Control) {
     $roots = @($env:USERPROFILE, "C:\Users\Public")
@@ -316,25 +416,35 @@ if ($Control) {
     Say "control snapshot before"
     $f0 = Get-FileSnapshot $roots
     $r0 = Get-RegSnapshot $regRoot
-    Say "control notepad+charmap run"
-    foreach ($ctrlApp in @("notepad.exe", "C:\Windows\System32\charmap.exe")) {
-        $cp = Start-Process -FilePath $ctrlApp -PassThru
-        Start-Sleep -Milliseconds 800
-        if (-not $cp.HasExited) {
-            $cp.CloseMainWindow() | Out-Null
-            if (-not $cp.WaitForExit(5000)) { $cp.Kill() }
-        }
-    }
-    Start-Sleep -Milliseconds 2000
+    Say "control notepad+probe run"
+    Invoke-NoiseApps
+    Say "control snapshot baseline"
+    $fBase = Get-FileSnapshot $roots
+    $rBase = Get-RegSnapshot $regRoot
+    Start-Sleep -Seconds 15
+    Say "control snapshot mid"
+    $fMid = Get-FileSnapshot $roots
+    $rMid = Get-RegSnapshot $regRoot
     $rem = $ControlWaitSec - ((Get-Date) - $started).TotalSeconds
     if ($rem -gt 0) {
         Say ("control settle {0:N0}s" -f $rem)
         Start-Sleep -Seconds ([int][math]::Ceiling($rem))
     }
-    Say "control snapshot after"
-    $f1 = Get-FileSnapshot $roots
-    $r1 = Get-RegSnapshot $regRoot
-    $controlChanges = @((Compare-Snapshot $f0 $f1) + (Compare-Snapshot $r0 $r1) | Where-Object { $_ })
+    Say "control snapshot end"
+    $fEnd = Get-FileSnapshot $roots
+    $rEnd = Get-RegSnapshot $regRoot
+    $controlChanges = @(
+        (Compare-Snapshot $f0 $fBase) +
+        (Compare-Snapshot $r0 $rBase) +
+        (Compare-Snapshot $fBase $fMid) +
+        (Compare-Snapshot $rBase $rMid) +
+        (Compare-Snapshot $fBase $fEnd) +
+        (Compare-Snapshot $rBase $rEnd) +
+        (Compare-Snapshot $f0 $fEnd) +
+        (Compare-Snapshot $r0 $rEnd) |
+        Where-Object { $_ } |
+        Sort-Object -Unique
+    )
     Say ("control changes: " + $controlChanges.Count)
     $controlResult = [ordered]@{
         control_changes = $controlChanges
@@ -367,20 +477,16 @@ $regRoot = "HKCU:\"
 Say "snapshot baseline"
 $f0 = Get-FileSnapshot $roots
 $r0 = Get-RegSnapshot $regRoot
-Say "notepad+charmap noise check"
-foreach ($ctrlApp in @("notepad.exe", "C:\Windows\System32\charmap.exe")) {
-    $cp = Start-Process -FilePath $ctrlApp -PassThru
-    Start-Sleep -Milliseconds 800
-    if (-not $cp.HasExited) {
-        $cp.CloseMainWindow() | Out-Null
-        if (-not $cp.WaitForExit(5000)) { $cp.Kill() }
-    }
-}
-Start-Sleep -Milliseconds 2000
+Say "notepad+probe noise check"
+Invoke-NoiseApps
 $f1 = Get-FileSnapshot $roots
 $r1 = Get-RegSnapshot $regRoot
 $notepadNoise = @((Compare-Snapshot $f0 $f1) + (Compare-Snapshot $r0 $r1) | Where-Object { $_ })
-Say ("notepad+charmap noise entries: " + $notepadNoise.Count)
+$muiNoise = @($notepadNoise | Where-Object { $_ -match "Shell\\MuiCache" })
+Say ("notepad+probe noise entries: " + $notepadNoise.Count + " (muicache: " + $muiNoise.Count + ")")
+if ($muiNoise.Count -gt 0) {
+    Say ("muicache entries: " + ($muiNoise -join "; "))
+}
 
 # Unpack into a path with a space and a non-English letter (outside Desktop to avoid IconLayouts churn).
 $cafe = Join-Path $env:USERPROFILE "Sudoku Café"
@@ -488,7 +594,7 @@ $noiseSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::
 $sawMuiCache = $false
 foreach ($item in $notepadNoise) {
     [void]$noiseSet.Add($item)
-    if ($item -match "Shell\\MuiCache::.*charmap\.exe") {
+    if ($item -match "Shell\\MuiCache::.*probe\.exe") {
         $sawMuiCache = $true
     }
 }
@@ -496,6 +602,7 @@ $allowedMui = [System.Collections.Generic.HashSet[string]]::new([StringComparer]
 if ($sawMuiCache) {
     $muiPrefix = "HKEY_CURRENT_USER\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache::"
     foreach ($mv in @(
+        "${muiPrefix}<KEY>",
         "${muiPrefix}${exe}.FriendlyAppName",
         "${muiPrefix}${exe}.ApplicationCompany",
         "${muiPrefix}${roExe}.FriendlyAppName",
@@ -545,6 +652,14 @@ $result = [ordered]@{
 }
 $result | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $OutDir "clean-result.json") -Encoding UTF8
 if ($unexpected.Count -gt 0) {
+    foreach ($u in $unexpected) {
+        $uPath = $u.Substring($u.IndexOf(":") + 1)
+        if ($fBase.ContainsKey($uPath) -or $fAfter.ContainsKey($uPath)) {
+            $bVal = if ($fBase.ContainsKey($uPath)) { $fBase[$uPath] } else { "<absent>" }
+            $aVal = if ($fAfter.ContainsKey($uPath)) { $fAfter[$uPath] } else { "<absent>" }
+            Say ("diag file " + $u + " base=" + $bVal + " after=" + $aVal)
+        }
+    }
     throw ("Unexpected profile or registry changes: " + ($unexpected -join ", "))
 }
 exit 0

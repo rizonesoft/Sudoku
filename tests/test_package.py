@@ -155,9 +155,17 @@ class Resources(unittest.TestCase):
 class Packaging(unittest.TestCase):
     def _sdk_dir(self):
         sdk_commit = package.read_sdk_commit(ROOT)
-        cached = Path.home() / f".cache/impossible-sdk/sdk-{sdk_commit}"
-        if cached.is_dir():
-            return cached
+        env_sdk = os.environ.get("IMPOSSIBLE_SDK_DIR")
+        if env_sdk and Path(env_sdk).is_dir():
+            return Path(env_sdk)
+        candidates = []
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            candidates.append(Path(local_app_data) / f"ImpossibleSDK/sdk-{sdk_commit}")
+        candidates.append(Path.home() / f".cache/impossible-sdk/sdk-{sdk_commit}")
+        for cached in candidates:
+            if cached.is_dir():
+                return cached
         return ROOT.parent / "SDK"
 
     def test_notices_cover_all_linked_inputs_and_refuse_unowned(self):
@@ -1120,14 +1128,22 @@ class CleanWindows(unittest.TestCase):
                 mock.patch.object(clean_windows, "win_path", return_value="C:\\vm.ps1"),
                 mock.patch.object(clean_windows.shutil, "which", return_value=None),
                 mock.patch.object(clean_windows.subprocess, "Popen", return_value=fake_proc),
-                mock.patch.object(clean_windows.os, "killpg") as mock_killpg,
             ):
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    clean_windows._run_vm(
-                        Path(tmp), Path(tmp), "", {"name": "vm", "path": "p"}, hard_sec=1
-                    )
-            if os.name != "nt":
-                mock_killpg.assert_called_once()
+                if os.name == "nt":
+                    with mock.patch.object(clean_windows.subprocess, "run") as mock_run:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            clean_windows._run_vm(
+                                Path(tmp), Path(tmp), "", {"name": "vm", "path": "p"}, hard_sec=1
+                            )
+                    mock_run.assert_called_once()
+                    self.assertEqual(mock_run.call_args[0][0][:4], ["taskkill", "/F", "/T", "/PID"])
+                else:
+                    with mock.patch.object(clean_windows.os, "killpg") as mock_killpg:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            clean_windows._run_vm(
+                                Path(tmp), Path(tmp), "", {"name": "vm", "path": "p"}, hard_sec=1
+                            )
+                    mock_killpg.assert_called_once()
 
 
 if __name__ == "__main__":
