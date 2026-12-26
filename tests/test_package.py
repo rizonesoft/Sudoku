@@ -473,6 +473,30 @@ class SoakLogic(unittest.TestCase):
             ],
         )
 
+    def test_dismiss_overlay_resumes_when_paused_with_disabled_tools(self):
+        class PausedApp:
+            def __init__(self):
+                self.paused = True
+                self.done = []
+
+            def names(self):
+                if self.paused:
+                    return {"Notes": False, "Undo": False, "Resume": True, "Difficulty": False}
+                return {"Notes": True, "Undo": True, "Difficulty": True}
+
+            def do(self, cmd):
+                self.done.append(cmd)
+                if cmd == "invoke Resume":
+                    self.paused = False
+
+            def key(self, k):
+                self.done.append(f"key:{k}")
+
+        app = PausedApp()
+        soak._dismiss_overlay(app)
+        self.assertFalse(app.paused)
+        self.assertEqual(app.done, ["invoke Resume"])
+
 
 class CleanWindows(unittest.TestCase):
     @needs_windows

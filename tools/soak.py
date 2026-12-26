@@ -160,7 +160,12 @@ def check_no_save_error(names):
 def _dismiss_overlay(app):
     for _ in range(6):
         names = app.names()
-        if "Notes" in names and "Undo" in names and "Previous month" not in names:
+        if (
+            "Notes" in names
+            and "Undo" in names
+            and "Resume" not in names
+            and "Previous month" not in names
+        ):
             return
         if "Cancel" in names:
             app.do("invoke Cancel")
