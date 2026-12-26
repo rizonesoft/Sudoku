@@ -75,3 +75,22 @@ Then the answer is "not measured", with exit code 2, and never a pass. Exit code
 <!-- D01 T01 §29 -->
 
 `tests/test_measure.py` starts copies of the program with one fault each: a wait of 60 ms in one kind of input or in one frame of eight, a start that is 300 ms late, 48 MB that are held, a page that never rests, and memory, handles or windows that are lost. Each has to fail by the name of its limit. A drawing object cannot be lost from here, because a program reaches Windows only through Impossible SDK; the SDK plants that fault in a program of its own (`tests/test_program_limits.py` there).
+
+## Release record
+<!-- D01 T01 §26 -->
+
+Measured for version 0.9.0 (commit `883e9d4666a4d90bcf1839946dc464b8362af2b7`) on Windows 11, build 26300.10253, 11th Gen Intel(R) Core(TM) i5-11600K @ 3.90GHz, 63.8 GB RAM.
+
+Command: `tools/measure.py --program /mnt/r/scratch/s26-archive/Sudoku/Sudoku.exe --archive --json /mnt/r/scratch/s26-measure.json`
+
+| Measure | Value | Limit |
+| --- | --- | --- |
+| Slowest-but-one window start | 125.3 ms | 300 ms |
+| Slowest-but-one puzzle ready | 330.5 ms | 2000 ms |
+| New 100% private bytes / working set | 11.95 / 8.69 MB | 40 MB each |
+| New 300% private bytes / working set | 26.74 / 22.97 MB | 40 MB each |
+| Kept 100% private bytes / working set | 11.90 / 8.65 MB | 40 MB each |
+| Kept 300% private bytes / working set | 26.69 / 22.94 MB | 40 MB each |
+| Rest CPU seconds (new / kept) | 0.0 / 0.0 | 0.01 s |
+
+Full digests, endurance results, and clean Windows 11 results are in [docs/releases/0.9.0.md](releases/0.9.0.md).
