@@ -531,6 +531,18 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
     slow_start = sorted(measure["starts"])[-2]
     slow_page = sorted(measure["pages"])[-2]
     mach = measure.get("machine", {})
+    windows_ver = measure.get("windows") or mach.get("windows") or "unknown"
+    processor = measure.get("processor") or mach.get("processor") or "unknown"
+    memory_gb = measure.get("memory_gb")
+    if memory_gb is None:
+        memory_gb = mach.get("memory_gb", "unknown")
+    measure_cmd = measure.get("command") or mach.get("command") or "unknown"
+    new_100 = measure["new"]["100%"]
+    new_300 = measure["new"]["300%"]
+    kept_100 = measure["kept"]["100%"]
+    kept_300 = measure["kept"]["300%"]
+    rest_new = measure["new"]["processor seconds at rest"]
+    rest_kept = measure["kept"]["processor seconds at rest"]
     lines = [
         f"# Release {version}",
         "",
@@ -542,17 +554,21 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
         "",
         "## Start, memory, and rest",
         "",
-        f"Measured on {mach.get('windows', 'unknown')}, {mach.get('processor', 'unknown')}, "
-        f"{mach.get('memory_gb', 'unknown')} GB RAM.",
+        f"Measured on {windows_ver}, {processor}, {memory_gb} GB RAM.",
+        "",
+        f"Command: `{measure_cmd}`",
         "",
         f"- Slowest-but-one window start: {slow_start:.1f} ms (limit 300 ms)",
         f"- Slowest-but-one puzzle ready: {slow_page:.1f} ms (limit 2000 ms)",
-        f"- New puzzle 100% private bytes: {measure['new']['100%']['private bytes'] / 1e6:.2f} MB",
-        f"- New puzzle 300% private bytes: {measure['new']['300%']['private bytes'] / 1e6:.2f} MB",
-        f"- Kept puzzle 100% private bytes: {measure['kept']['100%']['private bytes'] / 1e6:.2f} MB",
-        f"- Kept puzzle 300% private bytes: {measure['kept']['300%']['private bytes'] / 1e6:.2f} MB",
-        f"- Rest CPU seconds (new / kept): "
-        f"{measure['new']['processor seconds at rest']} / {measure['kept']['processor seconds at rest']}",
+        f"- New puzzle 100% private bytes / working set: "
+        f"{new_100['private bytes'] / 1e6:.2f} MB / {new_100['private working set'] / 1e6:.2f} MB",
+        f"- New puzzle 300% private bytes / working set: "
+        f"{new_300['private bytes'] / 1e6:.2f} MB / {new_300['private working set'] / 1e6:.2f} MB",
+        f"- Kept puzzle 100% private bytes / working set: "
+        f"{kept_100['private bytes'] / 1e6:.2f} MB / {kept_100['private working set'] / 1e6:.2f} MB",
+        f"- Kept puzzle 300% private bytes / working set: "
+        f"{kept_300['private bytes'] / 1e6:.2f} MB / {kept_300['private working set'] / 1e6:.2f} MB",
+        f"- Rest CPU seconds (new / kept): {rest_new} / {rest_kept}",
         "",
         "## Endurance",
         "",
@@ -589,11 +605,28 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
     perf_path = Path(repo_dir) / "docs/performance.md"
     if perf_path.is_file():
         perf_text = perf_path.read_text(encoding="utf-8")
-        section = (
-            "## Release record\n"
-            "<!-- D01 T01 §26 -->\n\n"
-            f"The recorded archive digests, start, memory, rest, endurance, and clean Windows 11 results for version {version} are in [docs/releases/{version}.md](releases/{version}.md).\n"
-        )
+        section_lines = [
+            "## Release record",
+            "<!-- D01 T01 §26 -->",
+            "",
+            f"Measured for version {version} (commit `{source_commit}`) on {windows_ver}, {processor}, {memory_gb} GB RAM.",
+            "",
+            f"Command: `{measure_cmd}`",
+            "",
+            "| Measure | Value | Limit |",
+            "| --- | --- | --- |",
+            f"| Slowest-but-one window start | {slow_start:.1f} ms | 300 ms |",
+            f"| Slowest-but-one puzzle ready | {slow_page:.1f} ms | 2000 ms |",
+            f"| New 100% private bytes / working set | {new_100['private bytes'] / 1e6:.2f} / {new_100['private working set'] / 1e6:.2f} MB | 40 MB each |",
+            f"| New 300% private bytes / working set | {new_300['private bytes'] / 1e6:.2f} / {new_300['private working set'] / 1e6:.2f} MB | 40 MB each |",
+            f"| Kept 100% private bytes / working set | {kept_100['private bytes'] / 1e6:.2f} / {kept_100['private working set'] / 1e6:.2f} MB | 40 MB each |",
+            f"| Kept 300% private bytes / working set | {kept_300['private bytes'] / 1e6:.2f} / {kept_300['private working set'] / 1e6:.2f} MB | 40 MB each |",
+            f"| Rest CPU seconds (new / kept) | {rest_new} / {rest_kept} | 0.01 s |",
+            "",
+            f"Full digests, endurance results, and clean Windows 11 results are in [docs/releases/{version}.md](releases/{version}.md).",
+            "",
+        ]
+        section = "\n".join(section_lines)
         pattern = re.compile(r"## Release record\n.*?(?=\n## |\Z)", re.DOTALL)
         if pattern.search(perf_text):
             new_perf = pattern.sub(section.rstrip("\n"), perf_text)

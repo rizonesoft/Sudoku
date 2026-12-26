@@ -4,7 +4,9 @@ param(
     [string]$Sha256File = "",
     [string]$OutDir = "C:\job\out",
     [ValidateSet("", "new-file", "overwrite-file", "remove-file", "change-reg")]
-    [string]$Plant = ""
+    [string]$Plant = "",
+    [switch]$Control,
+    [int]$ControlWaitSec = 120
 )
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -49,15 +51,15 @@ function Say([string]$Msg) { Write-Host ("clean: {0} {1}" -f (Get-Date -Format "
 
 function Get-RegSnapshot([string]$RootKey) {
     $map = @{}
-    if (-not (Test-Path $RootKey)) { return $map }
+    if (-not (Test-Path -LiteralPath $RootKey)) { return $map }
     $keys = @($RootKey)
     # WORKAROUND: HKCU contains OS-protected subkeys inaccessible to non-elevated users.
-    Get-ChildItem -Path $RootKey -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    Get-ChildItem -LiteralPath $RootKey -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
         $keys += $_.PSPath
     }
     foreach ($k in $keys) {
         try {
-            $props = Get-ItemProperty -Path $k -ErrorAction Stop
+            $props = Get-ItemProperty -LiteralPath $k -ErrorAction Stop
             foreach ($prop in $props.PSObject.Properties) {
                 if ($prop.Name -like "PS*") { continue }
                 $val = [string]$prop.Value
@@ -246,6 +248,40 @@ if ($Plant) {
 }
 
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+
+# Control mode: measure what the clean VM and Notepad change on their own across the post-restore window.
+if ($Control) {
+    $roots = @($env:USERPROFILE, "C:\Users\Public")
+    $regRoot = "HKCU:\"
+    $started = Get-Date
+    Say "control snapshot before"
+    $f0 = Get-FileSnapshot $roots
+    $r0 = Get-RegSnapshot $regRoot
+    Say "control notepad run"
+    $np = Start-Process -FilePath "notepad.exe" -PassThru
+    Start-Sleep -Milliseconds 800
+    if (-not $np.HasExited) {
+        $np.CloseMainWindow() | Out-Null
+        if (-not $np.WaitForExit(5000)) { $np.Kill() }
+    }
+    Start-Sleep -Milliseconds 1000
+    $rem = $ControlWaitSec - ((Get-Date) - $started).TotalSeconds
+    if ($rem -gt 0) {
+        Say ("control settle {0:N0}s" -f $rem)
+        Start-Sleep -Seconds ([int][math]::Ceiling($rem))
+    }
+    Say "control snapshot after"
+    $f1 = Get-FileSnapshot $roots
+    $r1 = Get-RegSnapshot $regRoot
+    $controlChanges = @((Compare-Snapshot $f0 $f1) + (Compare-Snapshot $r0 $r1) | Where-Object { $_ })
+    Say ("control changes: " + $controlChanges.Count)
+    $controlResult = [ordered]@{
+        control_changes = $controlChanges
+    }
+    $controlResult | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $OutDir "control-result.json") -Encoding UTF8
+    exit 0
+}
+
 if (-not $Archive) {
     $zip = Get-ChildItem -Path "C:\job\in" -Filter "Sudoku-*.zip" | Select-Object -First 1
     if (-not $zip) { throw "No Sudoku archive found in C:\job\in" }

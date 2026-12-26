@@ -248,6 +248,100 @@ class Packaging(unittest.TestCase):
                 package.record_release(p_soak, p_meas, p_clean, repo_dir=ROOT, out_dir=release)
             self.assertIn("not archived", str(ctx.exception))
 
+    def test_record_writes_top_level_machine_and_performance_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / "docs").mkdir(parents=True)
+            (repo / "app.json").write_text(json.dumps({"name": "Sudoku", "version": "0.9.0"}), encoding="utf-8")
+            (repo / "sdk.json").write_text(json.dumps({"commit": "b" * 40}), encoding="utf-8")
+            (repo / "docs/performance.md").write_text("# Speed\n\nIntro.\n", encoding="utf-8")
+            release = Path(tmp) / "release"
+            release.mkdir()
+            exe_bytes = b"release-exe"
+            zip_path = release / "Sudoku-0.9.0-windows-x64.zip"
+            package.make_deterministic_zip({"Sudoku/Sudoku.exe": exe_bytes}, zip_path)
+            exe_sha = package.sha256_bytes(exe_bytes)
+            src_commit = "c" * 40
+            soak_doc = {
+                "program_sha256": exe_sha,
+                "commit": src_commit,
+                "seed": 20261226,
+                "minutes": 20,
+                "frames": 1000,
+                "saves": 100,
+                "restarts": 10,
+                "baseline": {
+                    "private bytes": 15000000,
+                    "kernel handles": 420,
+                    "GDI objects": 45,
+                    "USER objects": 55,
+                    "frame_p10_ms": 10.0,
+                    "frame_p95_ms": 15.0,
+                },
+                "final": {
+                    "private bytes": 15100000,
+                    "kernel handles": 421,
+                    "GDI objects": 45,
+                    "USER objects": 55,
+                    "frame_p10_ms": 10.1,
+                    "frame_p95_ms": 15.2,
+                },
+            }
+            measure_doc = {
+                "program_sha256": exe_sha,
+                "commit": src_commit,
+                "windows": "Windows 11, build 26300.10253",
+                "processor": "Test CPU @ 4.00GHz",
+                "memory_gb": 63.8,
+                "command": "tools/measure.py --archive --json out.json",
+                "starts": [90.0] * 18 + [120.5, 140.0],
+                "pages": [300.0] * 18 + [410.2, 450.0],
+                "new": {
+                    "100%": {"private bytes": 12000000, "private working set": 8800000},
+                    "300%": {"private bytes": 26800000, "private working set": 23000000},
+                    "processor seconds at rest": 0.0,
+                },
+                "kept": {
+                    "100%": {"private bytes": 12100000, "private working set": 8900000},
+                    "300%": {"private bytes": 26900000, "private working set": 23100000},
+                    "processor seconds at rest": 0.0,
+                },
+            }
+            clean_doc = {
+                "program_sha256": exe_sha,
+                "modules": ["Sudoku.exe", "C:\\Windows\\System32\\ntdll.dll"],
+                "readonly_ok": True,
+                "persistence_ok": True,
+                "unexpected": [],
+            }
+            p_soak = Path(tmp) / "soak.json"
+            p_meas = Path(tmp) / "meas.json"
+            p_clean = Path(tmp) / "clean.json"
+            p_soak.write_text(json.dumps(soak_doc), encoding="utf-8")
+            p_meas.write_text(json.dumps(measure_doc), encoding="utf-8")
+            p_clean.write_text(json.dumps(clean_doc), encoding="utf-8")
+
+            package.record_release(p_soak, p_meas, p_clean, repo_dir=repo, out_dir=release)
+
+            rec_text = (repo / "docs/releases/0.9.0.md").read_text(encoding="utf-8")
+            perf_text = (repo / "docs/performance.md").read_text(encoding="utf-8")
+            for text in (rec_text, perf_text):
+                self.assertNotIn("unknown", text.lower())
+                self.assertIn(src_commit, text)
+                self.assertIn("Windows 11, build 26300.10253", text)
+                self.assertIn("Test CPU @ 4.00GHz", text)
+                self.assertIn("63.8 GB RAM", text)
+                self.assertIn("tools/measure.py --archive --json out.json", text)
+                self.assertIn("120.5 ms", text)
+                self.assertIn("410.2 ms", text)
+                self.assertIn("8.80", text)
+                self.assertIn("23.10", text)
+                self.assertNotIn("\u2014", text)
+                self.assertNotIn("\u2013", text)
+            for line in perf_text.splitlines():
+                if line.startswith("|"):
+                    self.assertLessEqual(len(line), 120, line)
+
     def test_refuse_dirty_and_check_release_tampering(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
@@ -369,6 +463,31 @@ class CleanWindows(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, f"{kind}: {done.stderr}")
             self.assertIn("detected:", done.stdout, f"{kind}: {done.stdout}")
+
+    def test_control_filter_never_hides_app_or_startup_entries(self):
+        sys.path.insert(0, str(ROOT / "tests"))
+        import clean_windows
+
+        self.assertTrue(
+            clean_windows._is_forbidden_control_entry(
+                r"new:HKEY_CURRENT_USER\Software\Rizonesoft\Sudoku::Mark"
+            )
+        )
+        self.assertTrue(
+            clean_windows._is_forbidden_control_entry(
+                r"new:HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run\Thing"
+            )
+        )
+        self.assertTrue(
+            clean_windows._is_forbidden_control_entry(
+                r"new:C:\Users\tester\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\a.lnk"
+            )
+        )
+        self.assertFalse(
+            clean_windows._is_forbidden_control_entry(
+                r"new:C:\Users\tester\AppData\Local\Packages\Microsoft.WidgetsPlatformRuntime_8wekyb3d8bbwe\Settings\roaming.lock"
+            )
+        )
 
 
 if __name__ == "__main__":

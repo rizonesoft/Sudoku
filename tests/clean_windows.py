@@ -76,6 +76,106 @@ def default_archive_and_sha(root=ROOT):
     return archive, sha
 
 
+def _is_forbidden_control_entry(entry):
+    low = entry.lower()
+    return any(
+        token in low
+        for token in (
+            "sudoku",
+            "rizonesoft",
+            "impossible",
+            "\\currentversion\\run\\",
+            "\\start menu\\programs\\startup\\",
+        )
+    )
+
+
+def _run_vm(in_dir, out_dir, ps_args, settings, hard_sec=270):
+    ps_cmd = [
+        powershell_exe(),
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        win_path(VM_SCRIPT),
+        "-Run",
+        "-Name",
+        settings["name"],
+        "-VmPath",
+        settings["path"],
+        "-In",
+        win_path(in_dir),
+        "-Out",
+        win_path(out_dir),
+        "-Command",
+        "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\\job\\in\\clean_windows.ps1"
+        + (f" {ps_args}" if ps_args else ""),
+        "-HardSec",
+        str(hard_sec),
+    ]
+    if settings.get("avoid"):
+        ps_cmd += ["-Avoid", ",".join(settings["avoid"])]
+    if shutil.which("bosun"):
+        cmd = [
+            "bosun",
+            "run",
+            "--ns",
+            "Bosun.VM",
+            "--slots",
+            "1",
+            "--min-avail-mb",
+            "5120",
+            "--max-wait",
+            "10",
+            "--or-skip",
+            "--",
+            *ps_cmd,
+        ]
+    else:
+        cmd = ps_cmd
+    done = subprocess.run(cmd, stdin=subprocess.DEVNULL, check=False, timeout=hard_sec + 120)
+    res_file = out_dir / "result.json"
+    meta = json.loads(res_file.read_text(encoding="utf-8")) if res_file.is_file() else {}
+    return done, meta
+
+
+def _print_stdout_tail(out_dir):
+    stdout_log = out_dir / "stdout.txt"
+    if stdout_log.is_file():
+        text = stdout_log.read_text(encoding="utf-8", errors="replace")
+        clean_lines = [ln for ln in text.splitlines() if ln.startswith("clean:")]
+        if clean_lines:
+            print("\n".join(clean_lines), file=sys.stderr)
+        print(text[-3000:], file=sys.stderr)
+
+
+def run_control(settings, wait_sec=120):
+    work = win_temp() / f"sudoku-clean-ctrl-{os.getpid()}-{int(time.time())}"
+    in_dir = work / "in"
+    out_dir = work / "out"
+    in_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        shutil.copyfile(ROOT / "tests/clean_windows.ps1", in_dir / "clean_windows.ps1")
+        done, meta = _run_vm(
+            in_dir,
+            out_dir,
+            f"-Control -ControlWaitSec {wait_sec}",
+            settings,
+            hard_sec=max(270, wait_sec + 180),
+        )
+        if done.returncode in (NOT_NOW, 4) or meta.get("outcome") == "not-now":
+            print(f"not now: {meta.get('reason', 'VM is busy or unavailable')}", file=sys.stderr)
+            return NOT_NOW, None
+        ctrl_file = out_dir / "control-result.json"
+        if done.returncode != 0 or meta.get("exit") != 0 or not ctrl_file.is_file():
+            _print_stdout_tail(out_dir)
+            return 1, None
+        data = json.loads(ctrl_file.read_text(encoding="utf-8-sig"))
+        return 0, [e for e in data.get("control_changes", []) if not _is_forbidden_control_entry(e)]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def run_once(archive, sha256_file, settings):
     if not settings.get("name") or not settings.get("path"):
         print("not now: no [winvm] settings found in .conclave/local.toml", file=sys.stderr)
@@ -96,69 +196,48 @@ def run_once(archive, sha256_file, settings):
         shutil.copyfile(sha256_file, in_dir / sha256_file.name)
         shutil.copyfile(ROOT / "tests/clean_windows.ps1", in_dir / "clean_windows.ps1")
 
-        ps_cmd = [
-            powershell_exe(),
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            win_path(VM_SCRIPT),
-            "-Run",
-            "-Name",
-            settings["name"],
-            "-VmPath",
-            settings["path"],
-            "-In",
-            win_path(in_dir),
-            "-Out",
-            win_path(out_dir),
-            "-Command",
-            r"powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\job\in\clean_windows.ps1",
-            "-HardSec",
-            "270",
-        ]
-        if settings.get("avoid"):
-            ps_cmd += ["-Avoid", ",".join(settings["avoid"])]
-        if shutil.which("bosun"):
-            cmd = [
-                "bosun",
-                "run",
-                "--ns",
-                "Bosun.VM",
-                "--slots",
-                "1",
-                "--min-avail-mb",
-                "5120",
-                "--max-wait",
-                "10",
-                "--or-skip",
-                "--",
-                *ps_cmd,
-            ]
-        else:
-            cmd = ps_cmd
-
-        done = subprocess.run(cmd, stdin=subprocess.DEVNULL, check=False, timeout=360)
-        res_file = out_dir / "result.json"
-        meta = json.loads(res_file.read_text(encoding="utf-8")) if res_file.is_file() else {}
+        done, meta = _run_vm(in_dir, out_dir, "", settings, hard_sec=270)
         if done.returncode in (NOT_NOW, 4) or meta.get("outcome") == "not-now":
             print(f"not now: {meta.get('reason', 'VM is busy or unavailable')}", file=sys.stderr)
             return NOT_NOW, None
         clean_file = out_dir / "clean-result.json"
-        if done.returncode != 0 or meta.get("exit") != 0 or not clean_file.is_file():
-            if clean_file.is_file():
-                partial = json.loads(clean_file.read_text(encoding="utf-8-sig"))
-                if partial.get("unexpected"):
-                    print(
-                        "unexpected changes:\n"
-                        + "\n".join(f"  {item}" for item in partial["unexpected"]),
-                        file=sys.stderr,
-                    )
-            stdout_log = out_dir / "stdout.txt"
-            if stdout_log.is_file():
-                print(stdout_log.read_text(encoding="utf-8", errors="replace")[-3000:], file=sys.stderr)
+        if not clean_file.is_file():
+            _print_stdout_tail(out_dir)
             return 1, None
-        return 0, json.loads(clean_file.read_text(encoding="utf-8-sig"))
+        result = json.loads(clean_file.read_text(encoding="utf-8-sig"))
+        if done.returncode == 0 and meta.get("exit") == 0 and not result.get("unexpected"):
+            return 0, result
+        unexpected = result.get("unexpected") or []
+        if not unexpected or not result.get("readonly_ok") or not result.get("persistence_ok"):
+            if unexpected:
+                print(
+                    "unexpected changes:\n" + "\n".join(f"  {item}" for item in unexpected),
+                    file=sys.stderr,
+                )
+            _print_stdout_tail(out_dir)
+            return 1, None
+        print(
+            f"clean_windows: {len(unexpected)} unexpected entries; running clean-VM Notepad control",
+            file=sys.stderr,
+        )
+        ctrl_code, ctrl_entries = run_control(settings)
+        if ctrl_code != 0 or ctrl_entries is None:
+            return ctrl_code or 1, None
+        ctrl_set = {e.lower() for e in ctrl_entries}
+        matched = [e for e in unexpected if e.lower() in ctrl_set]
+        remaining = [e for e in unexpected if e.lower() not in ctrl_set]
+        result["os_noise_observed"] = list(result.get("os_noise_observed") or []) + matched
+        result["control_noise_count"] = len(matched)
+        result["unexpected"] = remaining
+        if remaining:
+            print(
+                "unexpected changes after clean-VM control:\n"
+                + "\n".join(f"  {item}" for item in remaining),
+                file=sys.stderr,
+            )
+            _print_stdout_tail(out_dir)
+            return 1, None
+        return 0, result
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

@@ -174,6 +174,7 @@ def _dismiss_overlay(app):
 
 
 def _open_menu(app, button_name):
+    app.send(0)
     _dismiss_overlay(app)
     app.wait(lambda: app.names().get(button_name, False), f"{button_name} was not enabled", 15)
     app.do(f"expand {button_name}")
@@ -185,7 +186,7 @@ def _select_level(app, level):
     menu = _open_menu(app, "Difficulty")
     if level not in menu:
         raise RuntimeError(f"difficulty menu did not show {level}")
-    app.do(f"select {level}")
+    app.do(f"invoke {level}")
     time.sleep(0.05)
     after = app.names()
     if "Start" in after and "Cancel" in after:
@@ -201,6 +202,16 @@ def _cell_empty(names):
     return None
 
 
+def _click_cell(app, name):
+    """Click a cell via posted mouse messages and wait until UIA reports it selected."""
+    app.click(name)
+    app.wait(
+        lambda: app.ask("get " + name).split("|")[5:6] == ["1"],
+        f"click did not select {name!r}",
+        5,
+    )
+
+
 def _run_op(app, op, rng, counters):
     """Execute one named operation and verify via UIA that it had an effect."""
     names = app.names()
@@ -212,7 +223,7 @@ def _run_op(app, op, rng, counters):
     if op == "select_cell":
         cell = _cell_empty(names)
         if cell:
-            app.click(cell[2])
+            _click_cell(app, cell[2])
         else:
             app.key("right")
         counters[op] += 1
@@ -222,8 +233,13 @@ def _run_op(app, op, rng, counters):
         cell = _cell_empty(names)
         if not cell:
             return False
-        app.click(cell[2])
-        d = str(rng.randint(1, 9))
+        enabled_digits = [
+            n[0] for n, en in names.items() if en and re.match(r"^[1-9](,|$)", n)
+        ]
+        if not enabled_digits:
+            return False
+        _click_cell(app, cell[2])
+        d = rng.choice(enabled_digits)
         app.key(d)
         time.sleep(0.02)
         after = app.names()
@@ -242,9 +258,19 @@ def _run_op(app, op, rng, counters):
 
     if op == "notes":
         if "Notes" in names:
+            before = app.ask("get Notes").split("|")[3:4]
             app.click("Notes")
-            time.sleep(0.02)
+            app.wait(
+                lambda: app.ask("get Notes").split("|")[3:4] != before,
+                "Notes click did not toggle",
+                5,
+            )
             app.click("Notes")
+            app.wait(
+                lambda: app.ask("get Notes").split("|")[3:4] == before,
+                "second Notes click did not restore toggle",
+                5,
+            )
             counters[op] += 1
             return True
         return False
@@ -277,14 +303,14 @@ def _run_op(app, op, rng, counters):
 
     if op == "check":
         if "Check" in names:
-            app.click("Check")
+            app.do("invoke Check")
             counters[op] += 1
             return True
         return False
 
     if op == "hint":
         if "Hint" in names:
-            app.click("Hint")
+            app.do("invoke Hint")
             time.sleep(0.03)
             app.key("escape")
             counters[op] += 1
@@ -294,10 +320,7 @@ def _run_op(app, op, rng, counters):
     if op == "pause":
         if "Pause (P)" in names:
             app.click("Pause (P)")
-            time.sleep(0.03)
-            paused = app.names()
-            if "Resume" not in paused:
-                raise RuntimeError("pause did not show Resume")
+            app.wait(lambda: "Resume" in app.names(), "pause did not show Resume", 5)
             app.key("escape")
             counters[op] += 1
             return True
@@ -418,8 +441,10 @@ def _run_op(app, op, rng, counters):
     if op == "resize":
         w, h = rng.choice(((380, 560), (540, 760), CANONICAL_SIZE))
         app.size(w, h)
+        app.send(0)
         time.sleep(0.03)
         app.size(*CANONICAL_SIZE)
+        app.send(0)
         counters[op] += 1
         return True
 
@@ -433,6 +458,10 @@ def _run_op(app, op, rng, counters):
         user.ShowWindow(app.window, 6)  # SW_MINIMIZE
         time.sleep(0.03)
         user.ShowWindow(app.window, 9)  # SW_RESTORE
+        wait_end = time.monotonic() + 2.0
+        while user.IsIconic(app.window) and time.monotonic() < wait_end:
+            time.sleep(0.02)
+        app.send(0)
         time.sleep(0.03)
         counters[op] += 1
         return True
@@ -466,6 +495,7 @@ def _bring_canonical(app, force_easy=False):
             _select_level(app, "Easy")
         _hide_clock(app)
     app.size(*CANONICAL_SIZE)
+    app.send(0)
     time.sleep(0.05)
 
 
@@ -511,7 +541,7 @@ def _restart_cycle(program, client, folder, round_num):
             app.key("escape")
             raise RuntimeError("restart puzzle had no empty cell")
         digit = str((round_num % 9) + 1)
-        app.click(cell[2])
+        _click_cell(app, cell[2])
         app.key(digit)
         time.sleep(0.05)
         after_edit = app.names()
@@ -639,7 +669,7 @@ def inside(options):
             if options.control:
                 cell = _cell_empty(app.names())
                 if cell:
-                    app.click(cell[2])
+                    _click_cell(app, cell[2])
             next_save = start
             control_undo = False
 
