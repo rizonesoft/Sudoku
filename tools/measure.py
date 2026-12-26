@@ -288,8 +288,10 @@ def cpu_busy_pct(before, after):
     return max(0.0, min(100.0, pct))
 
 
-def check_busy(found, waits, too_busy, busy_pct=None):
+def check_busy(found, waits, too_busy, busy_pct=None, planted=False):
     """Raise NotMeasured when a timing failure happens on a contended or CPU-saturated machine."""
+    if planted:
+        return
     if any(line.startswith(("the window took", "the puzzle took")) for line in judge(found)):
         too_busy(waits)
         if busy_pct is not None and busy_pct >= BUSY_CPU_PCT:
@@ -395,9 +397,15 @@ def inside(options):
     if drive.persons_file() != mine:
         raise drive.Failed("the kept puzzle of whoever runs this has changed")
     try:
-        check_busy(found, waits, program_limits.too_busy, busy_pct=busy_pct)
+        check_busy(
+            found,
+            waits,
+            program_limits.too_busy,
+            busy_pct=busy_pct,
+            planted=bool(getattr(options, "planted", False)),
+        )
     except program_limits.NotMeasured as why:
-        print(f"not measured: {why}", file=sys.stderr)
+        print(why, file=sys.stderr)
         return 2
     print("FOUND " + json.dumps(found), flush=True)
     return 0
@@ -494,6 +502,8 @@ def main():
             "--starts",
             str(options.starts),
         ]
+        if options.planted:
+            command.append("--planted")
         try:
             done = run_windows(
                 command,

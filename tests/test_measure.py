@@ -505,6 +505,52 @@ class NotMeasured(unittest.TestCase):
         # Quiet machine still reports a slow start instead of raising NotMeasured.
         measure.check_busy(found, [1.0] * 10, limits.too_busy, busy_pct=20.0)
 
+    def test_planted_measure_forwards_flag_and_skips_busy_refusal(self):
+        _, limits = sdk()
+        found = {
+            "starts": [400.0] * 4,
+            "pages": [500.0] * 4,
+            "new": {
+                "100%": {"private bytes": 10_000_000, "private working set": 8_000_000},
+                "300%": {"private bytes": 25_000_000, "private working set": 22_000_000},
+                "processor seconds at rest": 0.0,
+            },
+            "kept": {
+                "100%": {"private bytes": 10_000_000, "private working set": 8_000_000},
+                "300%": {"private bytes": 25_000_000, "private working set": 22_000_000},
+                "processor seconds at rest": 0.0,
+            },
+        }
+        measure.check_busy(found, [20.0] * 10, limits.too_busy, busy_pct=85.0, planted=True)
+        with self.assertRaises(limits.NotMeasured):
+            measure.check_busy(found, [20.0] * 10, limits.too_busy, busy_pct=0.0, planted=False)
+        with self.assertRaises(limits.NotMeasured):
+            measure.check_busy(found, [1.0] * 10, limits.too_busy, busy_pct=65.0, planted=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_exe = Path(tmp) / "Sudoku.exe"
+            fake_exe.write_bytes(b"fake")
+            stop = subprocess.CompletedProcess([], 2, "", "stop")
+            with (
+                mock.patch("tools.windows_test.released", return_value=None),
+                mock.patch("tools.windows_test.build_client", return_value=Path("x")),
+                mock.patch(
+                    "tools.windows_test.launcher",
+                    return_value={"__file__": str(ROOT / "sdk/tools/private_desktop.py")},
+                ),
+                mock.patch("tools.windows_test.windows_python", return_value="python.exe"),
+                mock.patch("tools.windows_test.native", side_effect=lambda p: str(p)),
+                mock.patch("tools.windows_test.run_windows", return_value=stop) as run_win,
+                mock.patch("sys.stderr"),
+            ):
+                with mock.patch("sys.argv", ["measure.py", "--planted", "--program", str(fake_exe)]):
+                    self.assertEqual(measure.main(), 2)
+                self.assertIn("--planted", run_win.call_args.args[0])
+                run_win.reset_mock()
+
+                with mock.patch("sys.argv", ["measure.py", "--program", str(fake_exe)]):
+                    self.assertEqual(measure.main(), 2)
+                self.assertNotIn("--planted", run_win.call_args.args[0])
+
     def test_measure_inside_requires_private_job(self):
         fake_pd = SimpleNamespace(
             require_private_job=mock.Mock(side_effect=RuntimeError("not private"))
