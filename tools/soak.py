@@ -521,6 +521,18 @@ def _bring_canonical(app, force_easy=False):
     time.sleep(0.05)
 
 
+def _wait_quiet(app, timeout_s=10.0):
+    """Wait until background puzzle stock refills stop using CPU (same idiom as tools/measure.py)."""
+    end = time.monotonic() + timeout_s
+    before = app.processor()
+    while time.monotonic() < end:
+        time.sleep(0.3)
+        now = app.processor()
+        if now == before:
+            return
+        before = now
+
+
 def _sample_counts(app):
     """Settle transient save/paint buffers, then take median of SAMPLE_COUNT snapshots."""
     app.send(0)
@@ -681,6 +693,7 @@ def inside(options):
                         if op in ("digit", "erase", "colour", "undo", "redo"):
                             saves_done += 1
                 _bring_canonical(app, force_easy=True)
+                _wait_quiet(app)
                 for _ in range(FRAME_LOOKS):
                     app.repaint()
 
@@ -730,6 +743,7 @@ def inside(options):
                 if now >= next_look or now >= deadline:
                     if not options.control:
                         _bring_canonical(app, force_easy=True)
+                        _wait_quiet(app)
                     ft, ran = _measure_frames(app, busy)
                     frames_done += ran
                     counts = _sample_counts(app)

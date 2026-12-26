@@ -497,6 +497,21 @@ class SoakLogic(unittest.TestCase):
         self.assertFalse(app.paused)
         self.assertEqual(app.done, ["invoke Resume"])
 
+    def test_wait_quiet_returns_when_processor_stops_advancing(self):
+        readings = iter([1.0, 1.2, 1.4, 1.4])
+
+        class BusyThenQuiet:
+            def __init__(self):
+                self.calls = 0
+
+            def processor(self):
+                self.calls += 1
+                return next(readings)
+
+        app = BusyThenQuiet()
+        soak._wait_quiet(app, timeout_s=5.0)
+        self.assertEqual(app.calls, 4)
+
 
 class CleanWindows(unittest.TestCase):
     @needs_windows
