@@ -60,7 +60,7 @@ title: "TODO-01 -- Sudoku"
 | 26 | §26 | Endurance, notices and the archive | §23, §25, §29, §32 | [ ] |
 | 27 | §27 | The operator's look | §26 | [ ] |
 | 28 | §28 | Drawing only what changed | §25 | [x] |
-| 29 | §29 | Speed and resource limits | §28 | [ ] |
+| 29 | §29 | Speed and resource limits | §28 | [x] |
 | 30 | §30 | README, pictures and docs | §16 | [-] |
 | 31 | §31 | Website and drift | §32 | [ ] |
 | 32 | §32 | README, pictures and docs, reviewed whole | §16 | [x] |
@@ -1573,6 +1573,9 @@ Operator's decision, 2026-12-22 20:44: "Speed tests and low resource usage tests
 - [x] Commit: `tests: speed and resource limits`
 
 **Test checkpoint:** `python3 ../SDK/tools/app_build.py .` exits 0 with every limit measured, and exits with another code for each planted fault of `tests/test_measure.py`.
+
+> **Verified:** 2026-12-26 | §29 | 16201489244545aefbd8ef6ab1dc4247090e40fb
+> **Review:** `docs/reviews/d01-t01-s29.json`
 
 ## 30. README, pictures and docs
 

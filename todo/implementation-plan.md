@@ -62,7 +62,7 @@ Sections: 3 | Checklist items: 20
 | Status | Reference   | Deliverable                        | Needs           | Items |
 | ------ | ----------- | ---------------------------------- | --------------- | ----- |
 | [x]    | D01 T01 §28 | Drawing only what changed          | display-session | 6     |
-| [ ]    | D01 T01 §29 | Speed and resource limits          | display-session | 7     |
+| [x]    | D01 T01 §29 | Speed and resource limits          | display-session | 7     |
 | [ ]    | D01 T01 §26 | Endurance, notices and the archive | display-session | 7     |
 
 ### Phase 99: Manual, operator only
@@ -74,6 +74,6 @@ Sections: 2 | Checklist items: 8
 | [ ]    | D01 T01 §27 | The operator's look                       | operator | 5     |
 | [ ]    | D01 T01 §33 | Comparative responsiveness against HoDoKu | operator | 3     |
 
-Progress: 27/33 verified sections, 1 withdrawn, 2 ready to run now.
+Progress: 28/33 verified sections, 1 withdrawn, 2 ready to run now.
 
 Checklist: 197/221 items completed (includes Commit items).
