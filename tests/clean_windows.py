@@ -146,6 +146,14 @@ def run_once(archive, sha256_file, settings):
             return NOT_NOW, None
         clean_file = out_dir / "clean-result.json"
         if done.returncode != 0 or meta.get("exit") != 0 or not clean_file.is_file():
+            if clean_file.is_file():
+                partial = json.loads(clean_file.read_text(encoding="utf-8-sig"))
+                if partial.get("unexpected"):
+                    print(
+                        "unexpected changes:\n"
+                        + "\n".join(f"  {item}" for item in partial["unexpected"]),
+                        file=sys.stderr,
+                    )
             stdout_log = out_dir / "stdout.txt"
             if stdout_log.is_file():
                 print(stdout_log.read_text(encoding="utf-8", errors="replace")[-3000:], file=sys.stderr)

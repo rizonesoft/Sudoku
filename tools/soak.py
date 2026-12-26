@@ -139,7 +139,7 @@ def board_snapshot(names):
             continue
         r, c, rest = int(match.group(1)), int(match.group(2)), match.group(3)
         pos = (r, c)
-        is_given = "given" in rest.lower()
+        is_given = "fixed" in rest.lower() or "given" in rest.lower()
         digit_match = re.match(r"^([1-9])\b", rest)
         val = int(digit_match.group(1)) if digit_match else 0
         cells[pos] = val
@@ -158,22 +158,39 @@ def check_no_save_error(names):
 
 
 def _dismiss_overlay(app):
-    for _ in range(4):
+    for _ in range(6):
         names = app.names()
-        if "Resume" in names:
-            app.key("escape")
-            continue
-        if "Notes" in names and "Undo" in names:
+        if "Notes" in names and "Undo" in names and "Previous month" not in names:
             return
-        app.key("escape")
+        if "Cancel" in names:
+            app.do("invoke Cancel")
+        elif "Close" in names:
+            app.do("invoke Close")
+        elif "Resume" in names:
+            app.do("invoke Resume")
+        else:
+            app.key("escape")
         time.sleep(0.05)
 
 
 def _open_menu(app, button_name):
     _dismiss_overlay(app)
-    app.click(button_name)
-    time.sleep(0.05)
+    app.wait(lambda: app.names().get(button_name, False), f"{button_name} was not enabled", 15)
+    app.do(f"expand {button_name}")
+    time.sleep(0.04)
     return app.names()
+
+
+def _select_level(app, level):
+    menu = _open_menu(app, "Difficulty")
+    if level not in menu:
+        raise RuntimeError(f"difficulty menu did not show {level}")
+    app.do(f"select {level}")
+    time.sleep(0.05)
+    after = app.names()
+    if "Start" in after and "Cancel" in after:
+        app.do("invoke Start")
+    app.wait(lambda: app.ask("get Difficulty").split("|")[1:2] == [level], f"level did not switch to {level}", 30)
 
 
 def _cell_empty(names):
@@ -238,9 +255,13 @@ def _run_op(app, op, rng, counters):
         return True
 
     if op == "lock":
-        app.click("1")
+        digits = [n for n, en in names.items() if en and re.match(r"^[1-9](,|$)", n)]
+        if not digits:
+            return False
+        btn = digits[0]
+        app.do(f"toggle {btn}")
         time.sleep(0.02)
-        app.key("escape")
+        app.do(f"toggle {btn}")
         counters[op] += 1
         return True
 
@@ -283,12 +304,8 @@ def _run_op(app, op, rng, counters):
         return False
 
     if op == "level_menu":
-        menu = _open_menu(app, "Difficulty")
-        if "Easy" not in menu:
-            raise RuntimeError("difficulty menu did not open Easy")
         level = rng.choice(("Easy", "Medium", "Hard", "Expert", "Master"))
-        app.click(level)
-        time.sleep(0.05)
+        _select_level(app, level)
         counters[op] += 1
         return True
 
@@ -296,12 +313,13 @@ def _run_op(app, op, rng, counters):
         menu = _open_menu(app, "Difficulty")
         if "Puzzle of the day" not in menu:
             raise RuntimeError("difficulty menu did not show Puzzle of the day")
-        app.click("Puzzle of the day")
-        time.sleep(0.06)
+        app.do("expand Puzzle of the day")
+        time.sleep(0.05)
         cal = app.names()
-        if not any(k in cal for k in ("Previous month", "Next month", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")):
+        if "Previous month" not in cal:
             raise RuntimeError("Puzzle of the day did not open the calendar")
-        _dismiss_overlay(app)
+        app.do("collapse Difficulty")
+        time.sleep(0.03)
         counters[op] += 1
         return True
 
@@ -309,12 +327,17 @@ def _run_op(app, op, rng, counters):
         menu = _open_menu(app, "Difficulty")
         if "Enter your own…" not in menu:
             raise RuntimeError("difficulty menu did not show Enter your own")
-        app.click("Enter your own…")
+        app.do("invoke Enter your own…")
         time.sleep(0.05)
         own = app.names()
-        if not any(k in own for k in ("Start", "Cancel", "Done")):
+        if "Your own puzzle" not in own and "Start" in own and "Cancel" in own:
+            app.do("invoke Start")
+            time.sleep(0.05)
+            own = app.names()
+        if "Your own puzzle" not in own:
             raise RuntimeError("Enter your own did not enter own-puzzle mode")
-        _dismiss_overlay(app)
+        app.do("invoke Cancel")
+        time.sleep(0.04)
         counters[op] += 1
         return True
 
@@ -322,73 +345,74 @@ def _run_op(app, op, rng, counters):
         menu = _open_menu(app, "More")
         if "Settings" not in menu:
             raise RuntimeError("More menu did not show Settings")
-        app.key("escape")
+        app.do("collapse More")
+        time.sleep(0.03)
         counters[op] += 1
         return True
 
     if op == "fill_notes":
         menu = _open_menu(app, "More")
         if menu.get("Fill in all notes"):
-            app.click("Fill in all notes")
+            app.do("invoke Fill in all notes")
             time.sleep(0.04)
-            counters[op] += 1
-            return True
-        app.key("escape")
+        else:
+            app.do("collapse More")
         counters[op] += 1
         return True
 
     if op == "start_again":
         menu = _open_menu(app, "More")
         if menu.get("Start this puzzle again"):
-            app.click("Start this puzzle again")
-            time.sleep(0.04)
-            _dismiss_overlay(app)
-            counters[op] += 1
-            return True
-        app.key("escape")
+            app.do("invoke Start this puzzle again")
+            time.sleep(0.05)
+            ask = app.names()
+            if "Start" not in ask or "Cancel" not in ask:
+                raise RuntimeError("Start this puzzle again did not open confirmation dialog")
+            app.do("invoke Cancel")
+        else:
+            app.do("collapse More")
         counters[op] += 1
         return True
 
     if op == "statistics_dialog":
         menu = _open_menu(app, "More")
         if "Statistics" in menu:
-            app.click("Statistics")
+            app.do("invoke Statistics")
             time.sleep(0.05)
             dlg = app.names()
-            if not any("Statistics" in k or "Easy" in k for k in dlg):
+            if "Statistics" not in dlg:
                 raise RuntimeError("Statistics dialog did not open")
-            _dismiss_overlay(app)
+            app.do("close Statistics")
             counters[op] += 1
             return True
-        app.key("escape")
+        app.do("collapse More")
         return False
 
     if op == "help_dialog":
         menu = _open_menu(app, "More")
         if "How to play" in menu:
-            app.click("How to play")
+            app.do("invoke How to play")
             time.sleep(0.05)
-            dlg = app.names()
-            if not any("How to play" in k or "arrow" in k.lower() or "keyboard" in k.lower() for k in dlg):
-                raise RuntimeError("How to play dialog did not open")
-            _dismiss_overlay(app)
+            if "Fill every row" not in app.ask("get Fill every row*"):
+                raise RuntimeError("How to play dialog did not show Fill every row")
+            app.do("close How to play")
             counters[op] += 1
             return True
-        app.key("escape")
+        app.do("collapse More")
         return False
 
     if op == "settings_dialog":
         menu = _open_menu(app, "More")
         if "Settings" in menu:
-            app.click("Settings")
+            app.do("invoke Settings")
             time.sleep(0.05)
             dlg = app.names()
             if "Show the timer" not in dlg:
                 raise RuntimeError("Settings dialog did not show Show the timer")
-            _dismiss_overlay(app)
+            app.do("close Settings")
             counters[op] += 1
             return True
-        app.key("escape")
+        app.do("collapse More")
         return False
 
     if op == "resize":
@@ -421,14 +445,15 @@ def _hide_clock(app):
     menu = _open_menu(app, "More")
     if "Settings" not in menu:
         return
-    app.click("Settings")
+    app.do("invoke Settings")
     time.sleep(0.05)
     info = app.ask("get Show the timer")
     parts = info.split("|")
     if len(parts) >= 4 and parts[3] == "1":
         app.do("toggle Show the timer")
         time.sleep(0.03)
-    _dismiss_overlay(app)
+    app.do("close Settings")
+    time.sleep(0.03)
 
 
 def _bring_canonical(app, force_easy=False):
@@ -438,21 +463,20 @@ def _bring_canonical(app, force_easy=False):
         got = app.ask("get Difficulty")
         parts = got.split("|")
         if len(parts) >= 2 and parts[1] != "Easy":
-            menu = _open_menu(app, "Difficulty")
-            if "Easy" in menu:
-                app.click("Easy")
-                time.sleep(0.06)
+            _select_level(app, "Easy")
         _hide_clock(app)
     app.size(*CANONICAL_SIZE)
     time.sleep(0.05)
 
 
 def _sample_counts(app):
-    """Median of SAMPLE_COUNT snapshots for memory and handle counts."""
+    """Settle transient save/paint buffers, then take median of SAMPLE_COUNT snapshots."""
+    app.send(0)
+    time.sleep(0.5)
     samples = []
     for _ in range(SAMPLE_COUNT):
         samples.append(app.counts())
-        time.sleep(0.02)
+        time.sleep(0.15)
     keys = ("private bytes", "kernel handles", "GDI objects", "USER objects")
     return {k: int(statistics.median(s[k] for s in samples)) for k in keys}
 
@@ -593,11 +617,18 @@ def inside(options):
         try:
             app.wait(lambda: "Notes" in app.names(), "no puzzle came", 60)
             _bring_canonical(app, force_easy=True)
-            # Fixed prelude: execute every catalog operation once before random driving.
-            for op in OPERATIONS:
-                _run_op(app, op, rng, counters)
-                if op in ("digit", "erase", "colour", "undo", "redo"):
-                    saves_done += 1
+            # Fixed prelude runs only on the full endurance soak; --control compares the 4 binaries
+            # under identical alternating Colour/Undo saves and 200-repaint looks without switching
+            # levels and restarting background stock refills past the 45s baseline.
+            if not options.control:
+                for op in OPERATIONS:
+                    _run_op(app, op, rng, counters)
+                    if op in ("digit", "erase", "colour", "undo", "redo"):
+                        saves_done += 1
+
+            if options.control:
+                for _ in range(1000):
+                    app.repaint()
 
             start = time.monotonic()
             next_look = start + look_interval_s
@@ -609,12 +640,20 @@ def inside(options):
                 cell = _cell_empty(app.names())
                 if cell:
                     app.click(cell[2])
+            next_save = start
+            control_undo = False
 
             while time.monotonic() < deadline:
-                # For --control runs ensure >= 100 saves and fast frame/key coverage.
+                # Repaint continuously so buffers warm before the 45s baseline (and planted-memory
+                # leaks cleanly), while pacing alternating Colour/Undo saves (~5/s) so planted-handle
+                # leaks >+150% without saturating the OS handle table and skewing p10 frame times.
                 if options.control:
-                    app.key("C")
-                    saves_done += 1
+                    now = time.monotonic()
+                    if now >= next_save and (next_look - now) >= 0.5:
+                        app.key("Z" if control_undo else "C")
+                        control_undo = not control_undo
+                        saves_done += 1
+                        next_save = now + 0.2
                     app.repaint()
                     frames_done += 1
                 else:
@@ -630,7 +669,8 @@ def inside(options):
 
                 now = time.monotonic()
                 if now >= next_look or now >= deadline:
-                    _bring_canonical(app, force_easy=not options.control)
+                    if not options.control:
+                        _bring_canonical(app, force_easy=True)
                     counts = _sample_counts(app)
                     ft, ran = _measure_frames(app, busy)
                     frames_done += ran
@@ -781,11 +821,19 @@ def run_control(build_dir, seed):
             if code == 2:
                 return 2
             wrong = (res or {}).get("wrong", [(res or {}).get("error", "unknown")])
+            looks = ((res or {}).get("found") or {}).get("looks", [])
             if want_substring is None:
                 if code != 0:
-                    failed.append(f"{label} failed unexpectedly: {wrong}")
+                    print(f"control FAIL (aborting): {label} failed unexpectedly: {wrong}", file=sys.stderr)
+                    for row in looks:
+                        print(
+                            f"  t={row['elapsed_s']}s priv={row['private bytes']} "
+                            f"hdl={row['kernel handles']} p10={row['frame_p10_ms']} p95={row['frame_p95_ms']}",
+                            file=sys.stderr,
+                        )
+                    return 1
                 else:
-                    print(f"control PASS: {label}")
+                    print(f"control PASS: {label}", flush=True)
             else:
                 matched = any(want_substring in w for w in wrong)
                 others = [w for w in wrong if want_substring not in w]
@@ -793,8 +841,14 @@ def run_control(build_dir, seed):
                     failed.append(
                         f"{label}: expected only {want_substring!r}, got code={code} wrong={wrong}"
                     )
+                    for row in looks:
+                        print(
+                            f"  [{label}] t={row['elapsed_s']}s priv={row['private bytes']} "
+                            f"hdl={row['kernel handles']} p10={row['frame_p10_ms']} p95={row['frame_p95_ms']}",
+                            file=sys.stderr,
+                        )
                 else:
-                    print(f"control PASS: {label} failed by {want_substring!r} alone")
+                    print(f"control PASS: {label} failed by {want_substring!r} alone", flush=True)
         if failed:
             print("\n".join(failed), file=sys.stderr)
             return 1

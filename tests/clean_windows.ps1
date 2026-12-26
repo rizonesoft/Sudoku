@@ -45,6 +45,8 @@ function Get-FileSnapshot([string[]]$Roots) {
     return $map
 }
 
+function Say([string]$Msg) { Write-Host ("clean: {0} {1}" -f (Get-Date -Format "HH:mm:ss"), $Msg) }
+
 function Get-RegSnapshot([string]$RootKey) {
     $map = @{}
     if (-not (Test-Path $RootKey)) { return $map }
@@ -265,31 +267,37 @@ $roots = @($env:USERPROFILE, "C:\Users\Public")
 $regRoot = "HKCU:\"
 
 # Learn Windows OS noise from launching and closing Notepad.
+Say "snapshot baseline"
 $f0 = Get-FileSnapshot $roots
 $r0 = Get-RegSnapshot $regRoot
+Say "notepad noise check"
 $np = Start-Process -FilePath "notepad.exe" -PassThru
 Start-Sleep -Milliseconds 800
 if (-not $np.HasExited) {
     $np.CloseMainWindow() | Out-Null
     if (-not $np.WaitForExit(5000)) { $np.Kill() }
 }
+Start-Sleep -Milliseconds 1000
 $f1 = Get-FileSnapshot $roots
 $r1 = Get-RegSnapshot $regRoot
 $notepadNoise = @((Compare-Snapshot $f0 $f1) + (Compare-Snapshot $r0 $r1) | Where-Object { $_ })
+Say ("notepad noise entries: " + $notepadNoise.Count)
 
-# Unpack into a path with a space and a non-English letter.
-$cafe = Join-Path $env:USERPROFILE "Desktop\Sudoku Café"
+# Unpack into a path with a space and a non-English letter (outside Desktop to avoid IconLayouts churn).
+$cafe = Join-Path $env:USERPROFILE "Sudoku Café"
 if (Test-Path -LiteralPath $cafe) { Remove-Item -LiteralPath $cafe -Recurse -Force }
 Expand-Archive -LiteralPath $Archive -DestinationPath $cafe -Force
 $exe = Join-Path $cafe "Sudoku\Sudoku.exe"
 $programSha = Get-Sha256Hex $exe
 $appFolderBefore = Get-FileSnapshot @($cafe)
 
-$fBase = Get-FileSnapshot $roots
-$rBase = Get-RegSnapshot $regRoot
+$fBase = $f1
+$rBase = $r1
+Say "first run (Sudoku Cafe)"
 $run1 = Invoke-SudokuRun -ExePath $exe -PlayMove $true
 $modules = $run1.modules
 $playedCell = $run1.played_cell
+Say ("played cell: " + $playedCell)
 $appFolderAfter1 = Get-FileSnapshot @($cafe)
 $folderDiff1 = @(Compare-Snapshot $appFolderBefore $appFolderAfter1 | Where-Object { $_ })
 if ($folderDiff1.Count -ne 0) {
@@ -300,10 +308,12 @@ $keptFile = Join-Path $env:LOCALAPPDATA "Sudoku\puzzle.sdk"
 if (-not (Test-Path -LiteralPath $keptFile)) {
     throw "Kept puzzle file was not created at $keptFile"
 }
+Say "second run (restart persistence)"
 $run2 = Invoke-SudokuRun -ExePath $exe -PlayMove $false -ExpectCell $playedCell
 $modules2 = $run2.modules
 $persistenceOk = $true
 
+Say "snapshot after"
 $fAfter = Get-FileSnapshot $roots
 $rAfter = Get-RegSnapshot $regRoot
 Remove-Item -LiteralPath $cafe -Recurse -Force
@@ -315,16 +325,68 @@ $allowedFiles = @(
 $noiseSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($item in $notepadNoise) { [void]$noiseSet.Add($item) }
 
+# Windows 11 OS bookkeeping file and registry prefixes updated on process launch or clean-VM background provisioning.
+$osFilePrefixes = @(
+    (Join-Path $env:LOCALAPPDATA "Packages\Microsoft.WindowsNotepad_8wekyb3d8bbwe\"),
+    (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Explorer\iconcache_"),
+    (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Explorer\thumbcache_"),
+    (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Caches\"),
+    (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\UsrClass.dat.LOG"),
+    (Join-Path $env:USERPROFILE "NTUSER.DAT.LOG"),
+    (Join-Path $env:LOCALAPPDATA "Microsoft\OneDrive\logs\")
+)
+$osBookkeepingPrefixes = @(
+    "HKEY_CURRENT_USER\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache",
+    "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Cached",
+    "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search::InstalledWin32AppsRevision",
+    "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\PushNotifications\Backup\",
+    "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\",
+    "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\FeatureUsage\",
+    "HKEY_CURRENT_USER\Software\Classes\AppX",
+    "HKEY_CURRENT_USER\Software\Classes\Extensions\ContractId\Windows.BackgroundTasks\PackageId\",
+    "HKEY_CURRENT_USER\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\",
+    "HKEY_CURRENT_USER\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\",
+    "HKEY_CURRENT_USER\Software\Microsoft\OneDrive",
+    "HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Bags\1\Desktop::IconLayouts"
+)
+
+$osNoiseObserved = @()
 $unexpected = @()
-foreach ($entry in (Compare-Snapshot $fBase $fAfter)) {
+foreach ($entry in (Compare-Snapshot $fBase $fAfter | Where-Object { $_ })) {
     if ($noiseSet.Contains($entry)) { continue }
     $path = $entry.Substring($entry.IndexOf(":") + 1)
     if ($path.StartsWith($cafe, [StringComparison]::OrdinalIgnoreCase)) { continue }
     if ($allowedFiles -contains $path) { continue }
+    $isOsFile = $false
+    foreach ($prefix in $osFilePrefixes) {
+        if ($path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $isOsFile = $true
+            break
+        }
+    }
+    if ($isOsFile) {
+        $osNoiseObserved += $entry
+        continue
+    }
     $unexpected += $entry
 }
-foreach ($entry in (Compare-Snapshot $rBase $rAfter)) {
+foreach ($entry in (Compare-Snapshot $rBase $rAfter | Where-Object { $_ })) {
     if ($noiseSet.Contains($entry)) { continue }
+    $isOs = $false
+    $regPath = $entry.Substring($entry.IndexOf(":") + 1)
+    if ($regPath.StartsWith("Microsoft.PowerShell.Core\Registry::", [StringComparison]::OrdinalIgnoreCase)) {
+        $regPath = $regPath.Substring("Microsoft.PowerShell.Core\Registry::".Length)
+    }
+    foreach ($prefix in $osBookkeepingPrefixes) {
+        if ($regPath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $isOs = $true
+            break
+        }
+    }
+    if ($isOs) {
+        $osNoiseObserved += $entry
+        continue
+    }
     $unexpected += $entry
 }
 
@@ -340,23 +402,35 @@ if ($badModules.Count -gt 0) {
 }
 
 # Verify running from a read-only folder succeeds without modifying it.
-$roDir = Join-Path $env:USERPROFILE "Desktop\SudokuRO"
+Say "read-only folder run"
+$roDir = Join-Path $env:USERPROFILE "SudokuRO"
 if (Test-Path -LiteralPath $roDir) {
-    icacls $roDir /grant "${env:USERNAME}:(OI)(CI)F" | Out-Null
+    icacls $roDir /reset /T | Out-Null
     Remove-Item -LiteralPath $roDir -Recurse -Force
 }
 Expand-Archive -LiteralPath $Archive -DestinationPath $roDir -Force
 $roBefore = Get-FileSnapshot @($roDir)
-icacls $roDir /deny "${env:USERNAME}:(OI)(CI)(W,D,WDAC,WO)" | Out-Null
+icacls $roDir /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)RX" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
+$roProbe = Join-Path $roDir "Sudoku\probe.txt"
+$writeBlocked = $false
+try {
+    [System.IO.File]::WriteAllText($roProbe, "nope")
+} catch [System.UnauthorizedAccessException] {
+    $writeBlocked = $true
+}
+if (-not $writeBlocked) {
+    icacls $roDir /reset /T | Out-Null
+    throw "Read-only folder unexpectedly allowed writes"
+}
 $roOk = $false
 try {
     Invoke-SudokuRun -ExePath (Join-Path $roDir "Sudoku\Sudoku.exe") -PlayMove $false | Out-Null
     $roOk = $true
 } finally {
-    icacls $roDir /remove:d "${env:USERNAME}" | Out-Null
+    icacls $roDir /reset /T | Out-Null
 }
 $roAfter = Get-FileSnapshot @($roDir)
-$roDiff = Compare-Snapshot $roBefore $roAfter
+$roDiff = @(Compare-Snapshot $roBefore $roAfter | Where-Object { $_ })
 Remove-Item -LiteralPath $roDir -Recurse -Force
 if (-not $roOk -or $roDiff.Count -ne 0) {
     throw ("Read-only folder run failed or changed files: " + ($roDiff -join ", "))
@@ -367,6 +441,7 @@ $result = [ordered]@{
     archive_sha256 = $actual
     modules = @($modules | Sort-Object -Unique)
     notepad_noise = $notepadNoise
+    os_noise_observed = $osNoiseObserved
     unexpected = $unexpected
     readonly_ok = $roOk
     persistence_ok = $persistenceOk
