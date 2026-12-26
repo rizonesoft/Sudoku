@@ -1025,6 +1025,40 @@ class SoakLogic(unittest.TestCase):
             soak._run_op(app, "resize", rng, counters)
         self.assertIn("resize did not reach", str(ctx.exception))
 
+    def test_median_look_smooths_single_spike_but_catches_leak_and_p95(self):
+        def make_look(elapsed_s, priv, p95=15.0):
+            return {
+                "elapsed_s": elapsed_s,
+                "private bytes": priv,
+                "kernel handles": 415,
+                "GDI objects": 45,
+                "USER objects": 52,
+                "frame_p10_ms": 10.5,
+                "frame_p95_ms": p95,
+            }
+
+        base_window = [make_look(300 + i * 60, p) for i, p in enumerate((17_200_000, 17_400_000, 17_300_000, 17_500_000, 17_250_000))]
+        final_spike = [make_look(960 + i * 60, p) for i, p in enumerate((17_100_000, 17_300_000, 17_250_000, 17_450_000, 18_200_000))]
+        base = soak._median_look(base_window, base_window[0]["elapsed_s"])
+        final = soak._median_look(final_spike, final_spike[-1]["elapsed_s"])
+        self.assertEqual(base["private bytes"], 17_300_000)
+        self.assertEqual(final["private bytes"], 17_300_000)
+        self.assertEqual(soak.judge({"baseline": base, "final": final, "looks": base_window + final_spike}), [])
+
+        # Sustained +5% growth across the final 5-look window still fails by private bytes.
+        final_leak = [make_look(960 + i * 60, int(17_300_000 * 1.05)) for i in range(5)]
+        leak_med = soak._median_look(final_leak, final_leak[-1]["elapsed_s"])
+        wrong_leak = soak.judge({"baseline": base, "final": leak_med, "looks": base_window + final_leak})
+        self.assertTrue(any("private bytes" in w for w in wrong_leak), wrong_leak)
+
+        # A single slow p95 look still fails even when the 5-look median p95 is under 50 ms.
+        final_slow = list(final_spike)
+        final_slow[2] = make_look(1080, 17_250_000, p95=62.0)
+        slow_med = soak._median_look(final_slow, final_slow[-1]["elapsed_s"])
+        self.assertLessEqual(slow_med["frame_p95_ms"], 50.0)
+        wrong_slow = soak.judge({"baseline": base, "final": slow_med, "looks": base_window + final_slow})
+        self.assertTrue(any("frame time (p95)" in w for w in wrong_slow), wrong_slow)
+
 
 class CleanWindows(unittest.TestCase):
     @needs_windows

@@ -730,6 +730,23 @@ def _restart_cycle(program, client, folder, round_num):
     return snap_after["empty"]
 
 
+def _median_look(window, elapsed_s):
+    """Aggregate five consecutive canonical looks into one median entry.
+
+    Windows Segment Heap commits and decommits ~1-2 MB holes lazily inside fixed heap segments
+    on normal UI repaints, so a single look at t=5m vs t=20m can reflect heap phase rather than
+    a leak. Taking the median of five disjoint looks smooths that commit noise while judge()
+    still enforces frame_p95_ms <= 50 ms on every individual look.
+    """
+    int_keys = ("private bytes", "kernel handles", "GDI objects", "USER objects")
+    out = {"elapsed_s": elapsed_s}
+    for k in int_keys:
+        out[k] = int(statistics.median(r[k] for r in window))
+    out["frame_p10_ms"] = round(statistics.median(r["frame_p10_ms"] for r in window), 3)
+    out["frame_p95_ms"] = round(statistics.median(r["frame_p95_ms"] for r in window), 3)
+    return out
+
+
 def judge(found):
     """Return list of failed limits by name."""
     wrong = []
@@ -935,9 +952,17 @@ def inside(options):
                 app.repaint()
                 frames_done += 1
 
-            if baseline is None:
-                baseline = looks[0]
-            final = looks[-1]
+            base_idx = next(
+                (i for i, row in enumerate(looks) if row["elapsed_s"] >= baseline_s), 0
+            )
+            if len(looks) >= base_idx + 5:
+                baseline = _median_look(
+                    looks[base_idx : base_idx + 5], looks[base_idx]["elapsed_s"]
+                )
+                final = _median_look(looks[-5:], looks[-1]["elapsed_s"])
+            else:
+                baseline = looks[base_idx]
+                final = looks[-1]
             app.close()
         except program_limits.NotMeasured as why:
             print(f"not measured: {why}", file=sys.stderr)
