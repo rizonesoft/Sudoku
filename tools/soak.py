@@ -449,10 +449,10 @@ def _run_op(app, op, rng, counters):
         if menu.get("Fill in all notes"):
             app.do("invoke Fill in all notes")
             time.sleep(0.04)
-        else:
-            app.do("collapse More")
-        counters[op] += 1
-        return True
+            counters[op] += 1
+            return True
+        app.do("collapse More")
+        return False
 
     if op == "start_again":
         menu = _open_menu(app, "More")
@@ -463,10 +463,10 @@ def _run_op(app, op, rng, counters):
             if "Start" not in ask or "Cancel" not in ask:
                 raise RuntimeError("Start this puzzle again did not open confirmation dialog")
             app.do("invoke Cancel")
-        else:
-            app.do("collapse More")
-        counters[op] += 1
-        return True
+            counters[op] += 1
+            return True
+        app.do("collapse More")
+        return False
 
     if op == "statistics_dialog":
         menu = _open_menu(app, "More")
@@ -529,7 +529,34 @@ def _run_op(app, op, rng, counters):
         return True
 
     if op == "wheel":
-        app.wheel(rng.choice((-1, 1)))
+        cell = _cell_empty(names)
+        cell_name = (
+            cell[2]
+            if cell
+            else next((n for n in names if CELL_RE.match(n)), None)
+        )
+        if not cell_name:
+            return False
+        app.size(450, 420)
+        app.send(0)
+        before_box = app.ask("box " + cell_name)
+        app.wheel(-3)
+        app.send(0)
+        after_box = app.ask("box " + cell_name)
+        if after_box == before_box:
+            app.wheel(3)
+            app.send(0)
+            after_box = app.ask("box " + cell_name)
+        app.size(*CANONICAL_SIZE)
+        app.send(0)
+        app.repaint()
+        pw, ph = app.page()
+        if abs(pw - CANONICAL_SIZE[0]) > 1 or abs(ph - CANONICAL_SIZE[1]) > 1:
+            raise RuntimeError(
+                f"wheel did not restore {CANONICAL_SIZE[0]}x{CANONICAL_SIZE[1]}: got {pw}x{ph}"
+            )
+        if after_box == before_box:
+            raise RuntimeError(f"wheel did not scroll the page ({cell_name!r} stayed at {before_box!r})")
         counters[op] += 1
         return True
 
@@ -538,10 +565,19 @@ def _run_op(app, op, rng, counters):
 
         user = ctypes.WinDLL("user32", use_last_error=True)
         user.ShowWindow(app.window, 6)  # SW_MINIMIZE
-        time.sleep(0.03)
+        min_end = time.monotonic() + 2.0
+        minimised = False
+        while time.monotonic() < min_end:
+            if user.IsIconic(app.window):
+                minimised = True
+                break
+            time.sleep(0.02)
+        if not minimised:
+            raise RuntimeError("window did not minimise")
         user.ShowWindow(app.window, 9)  # SW_RESTORE
         rect = wintypes.RECT()
         wait_end = time.monotonic() + 2.0
+        restored = False
         while time.monotonic() < wait_end:
             if (
                 not user.IsIconic(app.window)
@@ -549,8 +585,11 @@ def _run_op(app, op, rng, counters):
                 and rect.right > 0
                 and rect.bottom > 0
             ):
+                restored = True
                 break
             time.sleep(0.02)
+        if not restored:
+            raise RuntimeError("window did not restore after minimise")
         app.send(0)
         app.repaint()
         time.sleep(0.03)
@@ -585,6 +624,26 @@ def _bring_canonical(app, force_easy=False):
     app.size(*CANONICAL_SIZE)
     app.send(0)
     time.sleep(0.05)
+    pw, ph = app.page()
+    if abs(pw - CANONICAL_SIZE[0]) > 1 or abs(ph - CANONICAL_SIZE[1]) > 1:
+        raise RuntimeError(
+            f"canonical state size {pw}x{ph} is not {CANONICAL_SIZE[0]}x{CANONICAL_SIZE[1]}"
+        )
+    names = app.names()
+    if (
+        "Notes" not in names
+        or "Undo" not in names
+        or "Resume" in names
+        or "Previous month" in names
+        or "Cancel" in names
+    ):
+        raise RuntimeError(f"canonical state is not a clean board: {sorted(names)[:20]}")
+    if force_easy:
+        diff = app.ask("get Difficulty").split("|")[1:2]
+        if diff != ["Easy"]:
+            raise RuntimeError(f"canonical state difficulty is {diff!r}, expected ['Easy']")
+        if names.get("Undo"):
+            raise RuntimeError("canonical state is not a fresh puzzle (Undo is enabled)")
 
 
 def _wait_quiet(app, timeout_s=10.0):
@@ -688,9 +747,13 @@ def judge(found):
         wrong.append(
             f"frame time (p10) grew from {base['frame_p10_ms']} ms to {final['frame_p10_ms']} ms"
         )
-    if final["frame_p95_ms"] > FRAME_P95_MS:
+    checked_looks = found.get("looks") or [final]
+    slow_looks = [r for r in checked_looks if r.get("frame_p95_ms", 0) > FRAME_P95_MS]
+    if slow_looks:
+        worst = max(slow_looks, key=lambda r: r["frame_p95_ms"])
+        when = f" at t={worst['elapsed_s']}s" if "elapsed_s" in worst else ""
         wrong.append(
-            f"frame time (p95) was {final['frame_p95_ms']} ms, limit {FRAME_P95_MS} ms"
+            f"frame time (p95) was {worst['frame_p95_ms']} ms{when}, limit {FRAME_P95_MS} ms"
         )
     if found.get("min_ops_enforced"):
         for op in OPERATIONS:
@@ -795,10 +858,21 @@ def inside(options):
                         if control_undo:
                             if app.names().get("Undo"):
                                 app.do("invoke Undo")
+                                app.wait(
+                                    lambda: app.names().get("Redo", False),
+                                    "control Undo did not enable Redo",
+                                    5,
+                                )
+                                saves_done += 1
                         else:
                             app.key("C")
+                            app.wait(
+                                lambda: app.names().get("Undo", False),
+                                "control Colour did not enable Undo",
+                                5,
+                            )
+                            saves_done += 1
                         control_undo = not control_undo
-                        saves_done += 1
                         next_save = now + 0.4
                     app.repaint()
                     frames_done += 1
@@ -839,9 +913,23 @@ def inside(options):
                     restarts_done += 1
                     next_restart = now + restart_interval_s
 
-            # Ensure control runs reach their guaranteed frame/save minimums.
+            # Ensure control runs reach their guaranteed frame/save minimums with verified saves.
             while options.control and saves_done < MIN_CONTROL_SAVES:
-                app.key("C")
+                if control_undo and app.names().get("Undo"):
+                    app.do("invoke Undo")
+                    app.wait(
+                        lambda: app.names().get("Redo", False),
+                        "control Undo did not enable Redo",
+                        5,
+                    )
+                else:
+                    app.key("C")
+                    app.wait(
+                        lambda: app.names().get("Undo", False),
+                        "control Colour did not enable Undo",
+                        5,
+                    )
+                control_undo = not control_undo
                 saves_done += 1
             while options.control and frames_done < MIN_CONTROL_FRAMES:
                 app.repaint()
@@ -1041,7 +1129,7 @@ def main(argv=None):
     if code == 2 or not res or "found" not in res:
         return code
     found, wrong = res["found"], res["wrong"]
-    if options.json:
+    if options.json and not wrong:
         options.json.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(found, indent=2))
     print("\n".join(wrong) or "within every limit")

@@ -333,10 +333,10 @@ def main():
     found["commit"] = commit
     found["command"] = " ".join(sys.argv)
     found["measured_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if options.json:
+    wrong = judge(found)
+    if options.json and not wrong:
         options.json.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(found, indent=2))
-    wrong = judge(found)
     print("\n".join(wrong) or "within every limit")
     return 1 if wrong else 0
 

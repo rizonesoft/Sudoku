@@ -10,7 +10,9 @@ and tests/clean_windows.ps1. Never takes a VM held by another run.
 import argparse
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -76,6 +78,39 @@ def default_archive_and_sha(root=ROOT):
     return archive, sha
 
 
+def resolve_expected_digest(
+    archive, sha256_file=None, record_path=None, allow_unrecorded=False, root=ROOT
+):
+    """Resolve the trusted archive SHA-256 from docs/releases/<version>.md by default."""
+    archive = Path(archive)
+    sidecar = Path(sha256_file) if sha256_file else None
+    sidecar_digest = None
+    if sidecar is not None and sidecar.is_file():
+        parts = sidecar.read_text(encoding="utf-8").strip().split()
+        if parts and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+            sidecar_digest = parts[0].lower()
+
+    if allow_unrecorded:
+        if not sidecar_digest:
+            raise ValueError(f"missing or invalid sha256 file: {sidecar}")
+        return sidecar_digest
+
+    app = json.loads((Path(root) / "app.json").read_text(encoding="utf-8"))
+    rec = Path(record_path) if record_path else Path(root) / f"docs/releases/{app['version']}.md"
+    if not rec.is_file():
+        raise ValueError(f"release record is missing: {rec} (pass --allow-unrecorded before recording)")
+    text = rec.read_text(encoding="utf-8")
+    match = re.search(r"^- Archive SHA-256: `([0-9a-f]{64})`$", text, re.M)
+    if not match:
+        raise ValueError(f"release record {rec} is missing Archive SHA-256")
+    trusted = match.group(1).lower()
+    if sidecar_digest and sidecar_digest != trusted:
+        raise ValueError(
+            f"sidecar sha256 {sidecar_digest} does not match release record {trusted}"
+        )
+    return trusted
+
+
 def _is_forbidden_control_entry(entry):
     low = entry.lower()
     return any(
@@ -133,7 +168,34 @@ def _run_vm(in_dir, out_dir, ps_args, settings, hard_sec=270):
         ]
     else:
         cmd = ps_cmd
-    done = subprocess.run(cmd, stdin=subprocess.DEVNULL, check=False, timeout=hard_sec + 120)
+    popen_kwargs = {
+        "stdin": subprocess.DEVNULL,
+        "start_new_session": os.name != "nt",
+    }
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    proc = subprocess.Popen(cmd, **popen_kwargs)
+    try:
+        returncode = proc.wait(timeout=hard_sec + 120)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                check=False,
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        raise
+    done = subprocess.CompletedProcess(cmd, returncode)
     res_file = out_dir / "result.json"
     meta = json.loads(res_file.read_text(encoding="utf-8")) if res_file.is_file() else {}
     return done, meta
@@ -176,15 +238,25 @@ def run_control(settings, wait_sec=120):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def run_once(archive, sha256_file, settings):
+def run_once(archive, sha256_file, settings, record_path=None, allow_unrecorded=False):
     if not settings.get("name") or not settings.get("path"):
         print("not now: no [winvm] settings found in .conclave/local.toml", file=sys.stderr)
         return NOT_NOW, None
-    if not archive.is_file() or not sha256_file.is_file():
-        print(f"error: missing archive or sha256 file ({archive}, {sha256_file})", file=sys.stderr)
+    if not archive.is_file():
+        print(f"error: missing archive file ({archive})", file=sys.stderr)
         return 1, None
     if not VM_SCRIPT.is_file():
         print(f"error: missing {VM_SCRIPT}", file=sys.stderr)
+        return 1, None
+    try:
+        expected_digest = resolve_expected_digest(
+            archive,
+            sha256_file=sha256_file,
+            record_path=record_path,
+            allow_unrecorded=allow_unrecorded,
+        )
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
         return 1, None
 
     work = win_temp() / f"sudoku-clean-{os.getpid()}-{int(time.time())}"
@@ -193,10 +265,18 @@ def run_once(archive, sha256_file, settings):
     in_dir.mkdir(parents=True, exist_ok=True)
     try:
         shutil.copyfile(archive, in_dir / archive.name)
-        shutil.copyfile(sha256_file, in_dir / sha256_file.name)
+        (in_dir / "expected.sha256").write_text(
+            f"{expected_digest}  {archive.name}\n", encoding="utf-8"
+        )
         shutil.copyfile(ROOT / "tests/clean_windows.ps1", in_dir / "clean_windows.ps1")
 
-        done, meta = _run_vm(in_dir, out_dir, "", settings, hard_sec=270)
+        done, meta = _run_vm(
+            in_dir,
+            out_dir,
+            f"-Archive C:\\job\\in\\{archive.name} -Sha256File C:\\job\\in\\expected.sha256",
+            settings,
+            hard_sec=360,
+        )
         if done.returncode in (NOT_NOW, 4) or meta.get("outcome") == "not-now":
             print(f"not now: {meta.get('reason', 'VM is busy or unavailable')}", file=sys.stderr)
             return NOT_NOW, None
@@ -247,12 +327,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--archive", type=Path, default=default_zip)
     parser.add_argument("--sha256", type=Path, default=default_sha)
+    parser.add_argument("--record", type=Path)
+    parser.add_argument("--allow-unrecorded", action="store_true")
     parser.add_argument("--json", type=Path)
     parser.add_argument("--wait", action="store_true")
     args = parser.parse_args(argv)
     settings = read_winvm_settings()
     while True:
-        code, result = run_once(args.archive, args.sha256, settings)
+        code, result = run_once(
+            args.archive,
+            args.sha256,
+            settings,
+            record_path=args.record,
+            allow_unrecorded=args.allow_unrecorded,
+        )
         if code != NOT_NOW or not args.wait:
             break
         time.sleep(RETRY_SECONDS)

@@ -225,8 +225,46 @@ class Packaging(unittest.TestCase):
             self.assertEqual((release / "Sudoku.zip").read_bytes(), good_bytes)
             self.assertEqual((release / "Sudoku.zip.sha256").read_text(encoding="utf-8"), good_sha)
 
+            # Simulated short checksum write leaves the old pair untouched.
+            real_write_fsync = package._write_and_fsync
+
+            def short_sha_write(path, data):
+                if path.name.endswith(".sha256"):
+                    real_write_fsync(path, data[:10])
+                else:
+                    real_write_fsync(path, data)
+
+            with mock.patch.object(package, "_write_and_fsync", side_effect=short_sha_write):
+                with self.assertRaises(package.PackageError) as ctx:
+                    package.publish_pair(release, "Sudoku.zip", good_bytes, good_sha, entries)
+            self.assertIn("sidecar", str(ctx.exception))
+            self.assertEqual((release / "Sudoku.zip").read_bytes(), good_bytes)
+
+            # Unrelated file in --out-dir is refused and left untouched.
+            unrelated = release / "notes.txt"
+            unrelated.write_text("keep me", encoding="utf-8")
+            with self.assertRaises(package.PackageError) as ctx:
+                package.publish_pair(release, "Sudoku.zip", good_bytes, good_sha, entries)
+            self.assertIn("unrelated files", str(ctx.exception))
+            self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep me")
+            unrelated.unlink()
+
+            # Held/failing exchange leaves the old pair untouched and next run succeeds.
+            with mock.patch.object(package, "_exchange_dir", side_effect=PermissionError("busy")):
+                with self.assertRaises(PermissionError):
+                    package.publish_pair(release, "Sudoku.zip", good_bytes, good_sha, entries)
+            self.assertEqual((release / "Sudoku.zip").read_bytes(), good_bytes)
+
+            # Interrupted Windows backup swap recovers cleanly on next publish_pair / check.
+            backup = release.with_name(f".{release.name}.old")
+            release.rename(backup)
+            self.assertFalse(release.exists())
+            package.recover_interrupted_publish(release)
+            self.assertTrue(release.exists())
+            self.assertEqual((release / "Sudoku.zip").read_bytes(), good_bytes)
+
             # Simulated write failure (e.g. full disk) leaves the old pair untouched.
-            with mock.patch.object(Path, "write_bytes", side_effect=OSError("No space left")):
+            with mock.patch.object(package, "_write_and_fsync", side_effect=OSError("No space left")):
                 with self.assertRaises(OSError):
                     package.publish_pair(release, "Sudoku.zip", good_bytes, good_sha, entries)
             self.assertEqual((release / "Sudoku.zip").read_bytes(), good_bytes)
@@ -262,6 +300,22 @@ class Packaging(unittest.TestCase):
             package.make_deterministic_zip({"Sudoku/Sudoku.exe": exe_bytes}, zip_path)
             exe_sha = package.sha256_bytes(exe_bytes)
             src_commit = "c" * 40
+            soak_base = {
+                "private bytes": 15000000,
+                "kernel handles": 420,
+                "GDI objects": 45,
+                "USER objects": 55,
+                "frame_p10_ms": 10.0,
+                "frame_p95_ms": 15.0,
+            }
+            soak_final = {
+                "private bytes": 15100000,
+                "kernel handles": 421,
+                "GDI objects": 45,
+                "USER objects": 55,
+                "frame_p10_ms": 10.1,
+                "frame_p95_ms": 15.2,
+            }
             soak_doc = {
                 "program_sha256": exe_sha,
                 "commit": src_commit,
@@ -270,22 +324,11 @@ class Packaging(unittest.TestCase):
                 "frames": 1000,
                 "saves": 100,
                 "restarts": 10,
-                "baseline": {
-                    "private bytes": 15000000,
-                    "kernel handles": 420,
-                    "GDI objects": 45,
-                    "USER objects": 55,
-                    "frame_p10_ms": 10.0,
-                    "frame_p95_ms": 15.0,
-                },
-                "final": {
-                    "private bytes": 15100000,
-                    "kernel handles": 421,
-                    "GDI objects": 45,
-                    "USER objects": 55,
-                    "frame_p10_ms": 10.1,
-                    "frame_p95_ms": 15.2,
-                },
+                "min_ops_enforced": True,
+                "operations": {op: 10 for op in soak.OPERATIONS},
+                "looks": [soak_base] * 14 + [soak_final],
+                "baseline": soak_base,
+                "final": soak_final,
             }
             measure_doc = {
                 "program_sha256": exe_sha,
@@ -309,7 +352,8 @@ class Packaging(unittest.TestCase):
             }
             clean_doc = {
                 "program_sha256": exe_sha,
-                "modules": ["Sudoku.exe", "C:\\Windows\\System32\\ntdll.dll"],
+                "archive_sha256": package.sha256_file(zip_path),
+                "modules": ["C:\\Sudoku\\Sudoku.exe", "C:\\Windows\\System32\\ntdll.dll"],
                 "readonly_ok": True,
                 "persistence_ok": True,
                 "unexpected": [],
@@ -320,6 +364,20 @@ class Packaging(unittest.TestCase):
             p_soak.write_text(json.dumps(soak_doc), encoding="utf-8")
             p_meas.write_text(json.dumps(measure_doc), encoding="utf-8")
             p_clean.write_text(json.dumps(clean_doc), encoding="utf-8")
+
+            # Wrong archive_sha256 in clean JSON is refused.
+            bad_clean = Path(tmp) / "bad_clean.json"
+            bad_clean.write_text(json.dumps({**clean_doc, "archive_sha256": "0" * 64}), encoding="utf-8")
+            with self.assertRaises(package.PackageError) as ctx:
+                package.record_release(p_soak, p_meas, bad_clean, repo_dir=repo, out_dir=release)
+            self.assertIn("clean result is for archive", str(ctx.exception))
+
+            # Abbreviated/failed soak JSON is refused.
+            bad_soak = Path(tmp) / "bad_soak.json"
+            bad_soak.write_text(json.dumps({**soak_doc, "minutes": 3}), encoding="utf-8")
+            with self.assertRaises(package.PackageError) as ctx:
+                package.record_release(bad_soak, p_meas, p_clean, repo_dir=repo, out_dir=release)
+            self.assertIn("minutes", str(ctx.exception))
 
             package.record_release(p_soak, p_meas, p_clean, repo_dir=repo, out_dir=release)
 
@@ -527,6 +585,56 @@ class Packaging(unittest.TestCase):
                     package.check_release(repo_dir=repo, out_dir=release)
             self.assertIn("rebuilt program from anonymous source", str(ctx.exception))
 
+            # Uncommitted release-input change escapes HEAD diff unless status is checked too.
+            (repo / "src").mkdir()
+            (repo / "src/dirty.c").write_text("int d;\n", encoding="utf-8")
+            with self.assertRaises(package.PackageError) as ctx:
+                package.check_release(repo_dir=repo, out_dir=release)
+            self.assertIn("src/dirty.c", str(ctx.exception))
+
+    def test_collect_deps_refuses_unowned_arbitrary_extension(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp) / "sdk"
+            repo = Path(tmp) / "repo"
+            build = Path(tmp) / "build"
+            for d in (sdk, repo, build):
+                d.mkdir()
+            fake_out = "\n".join(
+                [
+                    "CMakeFiles/Sudoku.dir/src/main.c.obj: #deps 4, deps mtime 1 (VALID)",
+                    f"    {repo / 'assets/fonts/SeleniumUI-Regular.ttf'}",
+                    f"    {repo / 'identity/icon-64.png'}",
+                    f"    {repo / 'vendor/secret.bin'}",
+                ]
+            )
+            fake_res = subprocess.CompletedProcess(["ninja"], 0, stdout=fake_out, stderr="")
+            with (
+                mock.patch.object(package.shutil, "which", return_value="ninja"),
+                mock.patch.object(package.subprocess, "run", return_value=fake_res),
+            ):
+                deps = package._collect_sudoku_deps(build, repo, sdk)
+            self.assertIn("vendor/secret.bin", deps)
+            self.assertIsNone(package._owner_for_source("vendor/secret.bin", sdk, repo))
+
+    def test_read_sdk_commit_at_uses_target_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            old_sdk = "1" * 40
+            new_sdk = "2" * 40
+            (repo / "sdk.json").write_text(json.dumps({"commit": old_sdk}), encoding="utf-8")
+            subprocess.run(["git", "add", "sdk.json"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "old"], cwd=repo, check=True)
+            old_head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+            (repo / "sdk.json").write_text(json.dumps({"commit": new_sdk}), encoding="utf-8")
+            subprocess.run(["git", "add", "sdk.json"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "new"], cwd=repo, check=True)
+            self.assertEqual(package.read_sdk_commit_at(repo, old_head), old_sdk)
+            self.assertEqual(package.read_sdk_commit(repo), new_sdk)
+
 
 class SoakLogic(unittest.TestCase):
     def _base(self):
@@ -558,6 +666,83 @@ class SoakLogic(unittest.TestCase):
         p95 = {"baseline": self._base(), "final": {**self._base(), "frame_p95_ms": 60.0}}
         self.assertEqual(len(soak.judge(p95)), 1)
         self.assertIn("p95", soak.judge(p95)[0])
+
+        # Intermediate look exceeding 50 ms p95 must fail even when final look recovers.
+        mid_p95 = {
+            "baseline": self._base(),
+            "final": self._base(),
+            "looks": [
+                {**self._base(), "elapsed_s": 60.0},
+                {**self._base(), "elapsed_s": 120.0, "frame_p95_ms": 80.0},
+                {**self._base(), "elapsed_s": 180.0},
+            ],
+        }
+        wrong_mid = soak.judge(mid_p95)
+        self.assertEqual(len(wrong_mid), 1)
+        self.assertIn("80.0 ms", wrong_mid[0])
+        self.assertIn("t=120.0s", wrong_mid[0])
+
+    def test_disabled_menu_ops_do_not_increment_and_wheel_verifies_scroll(self):
+        import random
+
+        class StubApp:
+            def __init__(self):
+                self.did = []
+                self.scroll_y = 100
+                self.ignore_wheel = False
+                self.cur_size = soak.CANONICAL_SIZE
+
+            def send(self, msg):
+                pass
+
+            def wait(self, pred, msg, timeout):
+                if not pred():
+                    raise RuntimeError(msg)
+
+            def names(self):
+                return {
+                    "Notes": True,
+                    "Undo": False,
+                    "More": True,
+                    "Settings": True,
+                    "Fill in all notes": False,
+                    "Start this puzzle again": False,
+                    "Row 1, column 1, empty": True,
+                }
+
+            def do(self, cmd):
+                self.did.append(cmd)
+
+            def size(self, w, h):
+                self.cur_size = (w, h)
+
+            def page(self):
+                return self.cur_size
+
+            def ask(self, cmd):
+                if cmd.startswith("box "):
+                    return f"10 {self.scroll_y} 50 {self.scroll_y + 40}"
+                return ""
+
+            def wheel(self, n):
+                if not self.ignore_wheel:
+                    self.scroll_y += n * 20
+
+            def repaint(self):
+                pass
+
+        app = StubApp()
+        counters = {op: 0 for op in soak.OPERATIONS}
+        self.assertFalse(soak._run_op(app, "fill_notes", random.Random(0), counters))
+        self.assertEqual(counters["fill_notes"], 0)
+        self.assertFalse(soak._run_op(app, "start_again", random.Random(0), counters))
+        self.assertEqual(counters["start_again"], 0)
+        self.assertTrue(soak._run_op(app, "wheel", random.Random(0), counters))
+        self.assertEqual(counters["wheel"], 1)
+        app.ignore_wheel = True
+        with self.assertRaises(RuntimeError) as ctx:
+            soak._run_op(app, "wheel", random.Random(0), counters)
+        self.assertIn("wheel did not scroll", str(ctx.exception))
 
     def test_save_error_and_board_snapshot(self):
         with self.assertRaises(RuntimeError):
@@ -841,7 +1026,15 @@ class CleanWindows(unittest.TestCase):
 
         ps_exe = clean_windows.powershell_exe()
         ps_script = native(ROOT / "tests/clean_windows.ps1")
-        for kind in ("new-file", "overwrite-file", "remove-file", "change-reg"):
+        for kind in (
+            "new-file",
+            "overwrite-file",
+            "remove-file",
+            "change-reg",
+            "empty-reg-key",
+            "ps-value",
+            "case-reg",
+        ):
             done = subprocess.run(
                 [
                     ps_exe,
@@ -886,6 +1079,55 @@ class CleanWindows(unittest.TestCase):
                 r"new:C:\Users\tester\AppData\Local\Packages\Microsoft.WidgetsPlatformRuntime_8wekyb3d8bbwe\Settings\roaming.lock"
             )
         )
+
+    def test_resolve_expected_digest_rejects_replaced_archive_and_sidecar(self):
+        sys.path.insert(0, str(ROOT / "tests"))
+        import clean_windows
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs/releases").mkdir(parents=True)
+            (root / "app.json").write_text(json.dumps({"version": "0.9.0"}), encoding="utf-8")
+            trusted = "a" * 64
+            replaced = "b" * 64
+            (root / "docs/releases/0.9.0.md").write_text(
+                f"# Release 0.9.0\n\n- Archive SHA-256: `{trusted}`\n", encoding="utf-8"
+            )
+            sidecar = root / "Sudoku.zip.sha256"
+            sidecar.write_text(f"{replaced}  Sudoku.zip\n", encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                clean_windows.resolve_expected_digest(
+                    root / "Sudoku.zip", sha256_file=sidecar, root=root
+                )
+            self.assertIn("does not match release record", str(ctx.exception))
+            self.assertEqual(
+                clean_windows.resolve_expected_digest(
+                    root / "Sudoku.zip", sha256_file=sidecar, allow_unrecorded=True, root=root
+                ),
+                replaced,
+            )
+
+    def test_run_vm_kills_process_tree_on_timeout(self):
+        sys.path.insert(0, str(ROOT / "tests"))
+        import clean_windows
+
+        fake_proc = mock.Mock()
+        fake_proc.pid = 424242
+        fake_proc.wait.side_effect = [subprocess.TimeoutExpired(["vm"], 1), 0]
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(clean_windows, "powershell_exe", return_value="powershell.exe"),
+                mock.patch.object(clean_windows, "win_path", return_value="C:\\vm.ps1"),
+                mock.patch.object(clean_windows.shutil, "which", return_value=None),
+                mock.patch.object(clean_windows.subprocess, "Popen", return_value=fake_proc),
+                mock.patch.object(clean_windows.os, "killpg") as mock_killpg,
+            ):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    clean_windows._run_vm(
+                        Path(tmp), Path(tmp), "", {"name": "vm", "path": "p"}, hard_sec=1
+                    )
+            if os.name != "nt":
+                mock_killpg.assert_called_once()
 
 
 if __name__ == "__main__":

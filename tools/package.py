@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -71,6 +72,21 @@ def read_sdk_commit(repo_dir):
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise PackageError(f"invalid SDK commit in {path}: {commit!r}")
     return commit
+
+
+def read_sdk_commit_at(repo_dir, commit):
+    res = subprocess.run(
+        ["git", "show", f"{commit}:sdk.json"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    data = json.loads(res.stdout)
+    sdk_commit = data.get("commit", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", sdk_commit):
+        raise PackageError(f"invalid SDK commit in {commit}:sdk.json: {sdk_commit!r}")
+    return sdk_commit
 
 
 def check_changelog_version(repo_dir, version):
@@ -152,7 +168,7 @@ def _owner_for_source(source, sdk_dir, repo_dir):
         return "Unicode data", [
             ("licenses/UNICODE-LICENSE-V3.txt", Path(sdk_dir) / "licenses/UNICODE-LICENSE-V3.txt")
         ]
-    if norm.startswith(("sdk/src/", "sdk/ui/", "sdk/parts/", "sdk/abi/")):
+    if norm.startswith(("sdk/src/", "sdk/ui/", "sdk/parts/", "sdk/abi/", "sdk/include/")):
         return "Impossible SDK", [
             ("licenses/ImpossibleSDK.txt", Path(sdk_dir) / "LICENSE"),
             ("licenses/WinUI.txt", Path(sdk_dir) / "licenses/WinUI.txt"),
@@ -223,20 +239,22 @@ def _collect_sudoku_deps(build_dir, repo_dir, sdk_dir):
         if not keep:
             continue
         dep = line.strip()
-        if any(dep.endswith(ext) for ext in (".ttf", ".png", ".ico", ".manifest", ".rc")):
-            p = Path(dep)
-            for base, prefix in (
-                (Path(repo_dir).resolve(), ""),
-                (Path(sdk_dir).resolve(), "sdk/"),
-                (Path(build_dir).resolve(), "build/"),
-            ):
-                try:
-                    deps.append(prefix + p.resolve().relative_to(base).as_posix())
-                    break
-                except ValueError:
-                    continue
-            else:
-                deps.append(dep)
+        norm_dep = dep.replace("\\", "/")
+        if "/llvm-mingw-" in norm_dep and norm_dep.endswith((".h", ".def")):
+            continue
+        p = Path(dep)
+        for base, prefix in (
+            (Path(repo_dir).resolve(), ""),
+            (Path(sdk_dir).resolve(), "sdk/"),
+            (Path(build_dir).resolve(), "build/"),
+        ):
+            try:
+                deps.append(prefix + p.resolve().relative_to(base).as_posix())
+                break
+            except ValueError:
+                continue
+        else:
+            deps.append(dep)
     found = sorted(set(deps))
     if not any("SeleniumUI-" in d and d.endswith(".ttf") for d in found):
         raise PackageError("ninja -t deps did not report embedded SeleniumUI font dependencies")
@@ -380,6 +398,14 @@ def verify_zip_entries(zip_path, expected_entries):
                 raise PackageError(f"zip verification failed for {name}")
 
 
+def recover_interrupted_publish(release_dir):
+    """Restore the previous release directory if a Windows exchange was interrupted mid-swap."""
+    release_dir = Path(release_dir)
+    backup = release_dir.with_name(f".{release_dir.name}.old")
+    if not release_dir.exists() and backup.exists():
+        os.rename(backup, release_dir)
+
+
 def _exchange_dir(made, kept):
     if not kept.exists():
         os.rename(made, kept)
@@ -391,6 +417,8 @@ def _exchange_dir(made, kept):
             code = ctypes.get_errno()
             raise OSError(code, os.strerror(code), str(kept))
     else:
+        # WORKAROUND: Windows lacks atomic directory RENAME_EXCHANGE on NTFS; backup + rename is
+        # paired with recover_interrupted_publish() so a kill between renames restores backup.
         backup = kept.with_name(f".{kept.name}.old")
         if backup.exists():
             shutil.rmtree(backup)
@@ -403,19 +431,40 @@ def _exchange_dir(made, kept):
         shutil.rmtree(backup, ignore_errors=True)
 
 
+def _write_and_fsync(path, data):
+    with open(path, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
 def publish_pair(release_dir, zip_name, zip_bytes, sha_text, expected_entries):
     """Atomically publish zip and .sha256 together; leave old pair intact on any error."""
     release_dir = Path(release_dir)
+    recover_interrupted_publish(release_dir)
+    allowed = {zip_name, f"{zip_name}.sha256"}
+    if release_dir.exists():
+        extra = sorted(p.name for p in release_dir.iterdir() if p.name not in allowed)
+        if extra:
+            raise PackageError(
+                f"output directory {release_dir} contains unrelated files: {', '.join(extra)}"
+            )
     work = release_dir.parent / WORK_DIR_NAME
     work.mkdir(parents=True, exist_ok=True)
+    for old in work.iterdir():
+        if time.time() - old.stat().st_mtime > 3600:
+            shutil.rmtree(old, ignore_errors=True)
     made = Path(tempfile.mkdtemp(dir=work))
     try:
         zip_path = made / zip_name
         sha_path = made / f"{zip_name}.sha256"
-        zip_path.write_bytes(zip_bytes)
-        sha_path.write_text(sha_text, encoding="utf-8")
-        # Re-read and verify full archive contents before publishing.
-        if sha256_file(zip_path) != sha_text.split()[0]:
+        _write_and_fsync(zip_path, zip_bytes)
+        _write_and_fsync(sha_path, sha_text.encode("utf-8"))
+        # Re-read BOTH the written checksum sidecar and full archive before publishing.
+        written_sha = sha_path.read_text(encoding="utf-8")
+        if written_sha != sha_text:
+            raise PackageError("written .sha256 sidecar did not match expected text")
+        if sha256_file(zip_path) != written_sha.split()[0]:
             raise PackageError("written archive digest does not match .sha256")
         verify_zip_entries(zip_path, expected_entries)
         os.chmod(made, 0o755)
@@ -483,7 +532,7 @@ def package_release(repo_dir=ROOT, sdk_dir=None, commit="HEAD", out_dir=None):
     full_commit = subprocess.run(
         ["git", "rev-parse", commit], cwd=repo_dir, capture_output=True, text=True, check=True
     ).stdout.strip()
-    sdk_commit = read_sdk_commit(repo_dir)
+    sdk_commit = read_sdk_commit_at(repo_dir, full_commit)
     sdk_repo = Path(sdk_dir) if sdk_dir else (Path(repo_dir).parent / "SDK")
     release_dir = Path(out_dir) if out_dir else (Path(repo_dir) / "build/release")
 
@@ -531,9 +580,71 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
             raise PackageError(
                 f"{label} result is for program {got!r}, not archived {exe_sha}"
             )
+    if clean.get("archive_sha256") != zip_sha:
+        raise PackageError(
+            f"clean result is for archive {clean.get('archive_sha256')!r}, not {zip_sha}"
+        )
     source_commit = measure.get("commit") or soak.get("commit")
     if not source_commit or not re.fullmatch(r"[0-9a-f]{40}", source_commit):
         raise PackageError("measurement JSON is missing a valid 40-char source commit")
+
+    sys.path.insert(0, str(ROOT / "tools"))
+    import measure as measure_mod
+    import soak as soak_mod
+
+    if soak.get("commit") != source_commit:
+        raise PackageError(
+            f"soak commit {soak.get('commit')!r} does not match measure commit {source_commit!r}"
+        )
+    if measure.get("commit") != source_commit:
+        raise PackageError(
+            f"measure commit {measure.get('commit')!r} does not match {source_commit!r}"
+        )
+    if (soak.get("minutes") or 0) < soak_mod.DEFAULT_MINUTES:
+        raise PackageError(
+            f"soak ran only {soak.get('minutes')} minutes, need >= {soak_mod.DEFAULT_MINUTES}"
+        )
+    if soak.get("min_ops_enforced") is not True:
+        raise PackageError("soak JSON did not enforce minimum operation coverage")
+    if (soak.get("restarts") or 0) < 1:
+        raise PackageError("soak JSON recorded no restart persistence checks")
+    if len(soak.get("looks") or []) < 15:
+        raise PackageError(
+            f"soak JSON has only {len(soak.get('looks') or [])} looks, need >= 15"
+        )
+    soak_wrong = soak_mod.judge(soak)
+    if soak_wrong:
+        raise PackageError(f"soak results failed limits: {'; '.join(soak_wrong)}")
+
+    if (
+        len(measure.get("starts") or []) < measure_mod.STARTS
+        or len(measure.get("pages") or []) < measure_mod.STARTS
+    ):
+        raise PackageError(
+            f"measure JSON needs >= {measure_mod.STARTS} starts and pages"
+        )
+    measure_wrong = measure_mod.judge(measure)
+    if measure_wrong:
+        raise PackageError(f"measure results failed limits: {'; '.join(measure_wrong)}")
+
+    if clean.get("readonly_ok") is not True:
+        raise PackageError("clean Windows result did not pass read-only folder check")
+    if clean.get("persistence_ok") is not True:
+        raise PackageError("clean Windows result did not pass persistence check")
+    if clean.get("unexpected") != []:
+        raise PackageError(
+            f"clean Windows result has unexpected changes: {clean.get('unexpected')!r}"
+        )
+    modules = clean.get("modules") or []
+    if not modules or any(
+        not (
+            m.lower().endswith("\\sudoku.exe") or m.lower().startswith("c:\\windows\\")
+        )
+        for m in modules
+    ):
+        raise PackageError(
+            f"clean Windows result has invalid loaded modules: {modules!r}"
+        )
 
     slow_start = sorted(measure["starts"])[-2]
     slow_page = sorted(measure["pages"])[-2]
@@ -686,13 +797,61 @@ def _download_tarball(url, dest_dir, expected_commit=None):
     return entries[0]
 
 
+def _validate_record_metrics(rec_path):
+    """Verify recorded metrics in docs/releases/<version>.md satisfy release limits."""
+    text = Path(rec_path).read_text(encoding="utf-8")
+    sys.path.insert(0, str(ROOT / "tools"))
+    import measure as measure_mod
+    import soak as soak_mod
+
+    m_start = re.search(r"^- Slowest-but-one window start: ([0-9.]+) ms", text, re.M)
+    m_page = re.search(r"^- Slowest-but-one puzzle ready: ([0-9.]+) ms", text, re.M)
+    m_rest = re.search(r"^- Rest CPU seconds \(new / kept\): ([0-9.]+) / ([0-9.]+)$", text, re.M)
+    m_soak = re.search(r"^Seed `[^`]+`, ([0-9.]+) minutes,", text, re.M)
+    if m_start and float(m_start.group(1)) > measure_mod.START_MS:
+        raise PackageError(f"recorded window start {m_start.group(1)} ms exceeds {measure_mod.START_MS} ms")
+    if m_page and float(m_page.group(1)) > measure_mod.PAGE_MS:
+        raise PackageError(f"recorded puzzle ready {m_page.group(1)} ms exceeds {measure_mod.PAGE_MS} ms")
+    if m_rest and (float(m_rest.group(1)) > 0.01 or float(m_rest.group(2)) > 0.01):
+        raise PackageError(f"recorded rest CPU {m_rest.group(1)}/{m_rest.group(2)} s exceeds 0.01 s")
+    if m_soak and float(m_soak.group(1)) < soak_mod.DEFAULT_MINUTES:
+        raise PackageError(f"recorded soak duration {m_soak.group(1)} min < {soak_mod.DEFAULT_MINUTES} min")
+    rows = {}
+    for key in (
+        "private bytes",
+        "kernel handles",
+        "GDI objects",
+        "USER objects",
+        "frame_p10_ms",
+        "frame_p95_ms",
+    ):
+        rm = re.search(rf"^\| {re.escape(key)} \| ([0-9.]+) \| ([0-9.]+) \|$", text, re.M)
+        if rm:
+            rows[key] = (float(rm.group(1)), float(rm.group(2)))
+    if len(rows) == 6:
+        base = {k: v[0] for k, v in rows.items()}
+        final = {k: v[1] for k, v in rows.items()}
+        wrong = soak_mod.judge({"baseline": base, "final": final, "looks": [base, final]})
+        if wrong:
+            raise PackageError(f"recorded endurance metrics failed limits: {'; '.join(wrong)}")
+    for check_line in (
+        "- Read-only folder unchanged: True",
+        "- Persistence after restart: True",
+        "- Unexpected profile or registry changes: 0",
+    ):
+        if m_start and check_line not in text:
+            raise PackageError(f"release record missing passing check: {check_line}")
+
+
 def check_release(repo_dir=ROOT, out_dir=None):
     _, version = read_app_json(repo_dir)
     rec_path = Path(repo_dir) / "docs/releases" / f"{version}.md"
     if not rec_path.is_file():
         raise PackageError(f"release record is missing: {rec_path}")
     rec = parse_record(rec_path)
+    _validate_record_metrics(rec_path)
     release_dir = Path(out_dir) if out_dir else (Path(repo_dir) / "build/release")
+    recover_interrupted_publish(release_dir)
     zip_path = release_dir / rec["archive_name"]
     sha_path = release_dir / f"{rec['archive_name']}.sha256"
     if not zip_path.is_file() or not sha_path.is_file():
@@ -717,11 +876,29 @@ def check_release(repo_dir=ROOT, out_dir=None):
         text=True,
         check=True,
     )
-    stale = [
-        line
-        for line in diff.stdout.splitlines()
-        if line and not any(line.startswith(p) for p in POST_RELEASE_PREFIXES)
-    ]
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    dirty_paths = []
+    for raw in status.stdout.splitlines():
+        if not raw:
+            continue
+        entry = raw[3:]
+        if " -> " in entry:
+            dirty_paths.extend(entry.split(" -> "))
+        else:
+            dirty_paths.append(entry)
+    stale = sorted(
+        {
+            line
+            for line in [*diff.stdout.splitlines(), *dirty_paths]
+            if line and not any(line.startswith(p) for p in POST_RELEASE_PREFIXES)
+        }
+    )
     if stale:
         raise PackageError(
             f"release inputs changed since {rec['source_commit'][:7]}: {', '.join(stale)}"
