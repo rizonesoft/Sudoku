@@ -207,6 +207,17 @@ def _cell_empty(names):
     return None
 
 
+def _cell_editable_filled(names):
+    for name in names:
+        match = CELL_RE.match(name)
+        if not match:
+            continue
+        low = match.group(3).lower()
+        if "empty" not in low and "fixed" not in low and "given" not in low:
+            return int(match.group(1)), int(match.group(2)), name
+    return None
+
+
 def _click_cell(app, name):
     """Scroll a cell into view if obscured or offscreen, click it, and wait until selected."""
     where = app.ask("where " + name)
@@ -265,7 +276,40 @@ def _run_op(app, op, rng, counters):
         return True
 
     if op == "erase":
+        cell = _cell_editable_filled(names)
+        if not cell:
+            empty = _cell_empty(names)
+            enabled_digits = [
+                n[0] for n, en in names.items() if en and re.match(r"^[1-9](,|$)", n)
+            ]
+            if not empty or not enabled_digits:
+                return False
+            _click_cell(app, empty[2])
+            d = rng.choice(enabled_digits)
+            app.key(d)
+            prefix = f"Row {empty[0]}, column {empty[1]}, "
+            app.wait(
+                lambda: any(
+                    n.startswith(prefix) and "empty" not in n.lower() for n in app.names()
+                ),
+                f"typing {d} before erase did not fill {empty[2]!r}",
+                5,
+            )
+            after = app.names()
+            filled = next(
+                n for n in after if n.startswith(prefix) and "empty" not in n.lower()
+            )
+            cell = (empty[0], empty[1], filled)
+        _click_cell(app, cell[2])
         app.key("delete")
+        prefix = f"Row {cell[0]}, column {cell[1]}, "
+        app.wait(
+            lambda: any(
+                n.startswith(prefix) and "empty" in n.lower() for n in app.names()
+            ),
+            f"erase did not empty {cell[2]!r}",
+            5,
+        )
         counters[op] += 1
         return True
 
@@ -290,6 +334,7 @@ def _run_op(app, op, rng, counters):
 
     if op == "colour":
         app.key("C")
+        app.wait(lambda: app.names().get("Undo", False), "colour did not enable Undo", 5)
         counters[op] += 1
         return True
 
@@ -305,12 +350,25 @@ def _run_op(app, op, rng, counters):
         return True
 
     if op == "undo":
-        app.key("Z")
+        if not names.get("Undo"):
+            return False
+        app.do("invoke Undo")
+        app.wait(lambda: app.names().get("Redo", False), "Undo did not enable Redo", 5)
         counters[op] += 1
         return True
 
     if op == "redo":
-        app.key("Y")
+        if not names.get("Redo"):
+            if not names.get("Undo"):
+                return False
+            app.do("invoke Undo")
+            app.wait(
+                lambda: app.names().get("Redo", False),
+                "Undo before Redo did not enable Redo",
+                5,
+            )
+        app.do("invoke Redo")
+        app.wait(lambda: app.names().get("Undo", False), "Redo did not enable Undo", 5)
         counters[op] += 1
         return True
 
@@ -455,10 +513,18 @@ def _run_op(app, op, rng, counters):
         w, h = rng.choice(((380, 560), (540, 760), CANONICAL_SIZE))
         app.size(w, h)
         app.send(0)
+        pw, ph = app.page()
+        if abs(pw - w) > 1 or abs(ph - h) > 1:
+            raise RuntimeError(f"resize did not reach {w}x{h}: got {pw}x{ph}")
         time.sleep(0.03)
         app.size(*CANONICAL_SIZE)
         app.send(0)
         app.repaint()
+        pw, ph = app.page()
+        if abs(pw - CANONICAL_SIZE[0]) > 1 or abs(ph - CANONICAL_SIZE[1]) > 1:
+            raise RuntimeError(
+                f"resize did not restore {CANONICAL_SIZE[0]}x{CANONICAL_SIZE[1]}: got {pw}x{ph}"
+            )
         counters[op] += 1
         return True
 
@@ -698,7 +764,8 @@ def inside(options):
                     app.repaint()
 
             if options.control:
-                for _ in range(1000):
+                _wait_quiet(app)
+                for _ in range(FRAME_LOOKS):
                     app.repaint()
 
             start = time.monotonic()
@@ -715,18 +782,23 @@ def inside(options):
             control_undo = False
 
             while time.monotonic() < deadline:
-                # Repaint continuously so buffers warm before the 45s baseline (and planted-memory
-                # leaks cleanly), while pacing alternating Colour/Undo saves (~5/s) so planted-handle
-                # leaks >+150% without saturating the OS handle table and skewing p10 frame times.
+                # Pace repaints (~18-20 fps) to avoid Intel PL2-to-PL1 thermal throttling across
+                # the 3-minute control run while still producing ~4,200 frames and alternating
+                # Colour / invoke Undo saves so planted-memory and planted-handle trip cleanly.
                 if options.control:
                     now = time.monotonic()
                     if now >= next_save and (next_look - now) >= 0.5:
-                        app.key("Z" if control_undo else "C")
+                        if control_undo:
+                            if app.names().get("Undo"):
+                                app.do("invoke Undo")
+                        else:
+                            app.key("C")
                         control_undo = not control_undo
                         saves_done += 1
                         next_save = now + 0.2
                     app.repaint()
                     frames_done += 1
+                    time.sleep(0.04)
                 else:
                     remaining = deadline - time.monotonic()
                     under = [o for o in OPERATIONS if counters[o] < MIN_OP_COUNT]

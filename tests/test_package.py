@@ -512,6 +512,194 @@ class SoakLogic(unittest.TestCase):
         soak._wait_quiet(app, timeout_s=5.0)
         self.assertEqual(app.calls, 4)
 
+    def test_ignored_input_fails_by_name(self):
+        import random
+
+        class DeafApp:
+            def names(self):
+                return {"Row 1, column 1, empty": True, "1, 9 left": True, "Undo": False}
+
+            def ask(self, cmd):
+                if cmd.startswith("where "):
+                    return "seen|Row 1, column 1, empty"
+                if cmd.startswith("get "):
+                    return "Row 1, column 1, empty||1|-1|-1|1"
+                return ""
+
+            def click(self, name):
+                pass
+
+            def key(self, k):
+                pass
+
+            def wait(self, pred, msg, timeout):
+                if not pred():
+                    raise RuntimeError(msg)
+
+        counters = {op: 0 for op in soak.OPERATIONS}
+        with self.assertRaises(RuntimeError) as ctx:
+            soak._run_op(DeafApp(), "digit", random.Random(1), counters)
+        self.assertIn("ignored input", str(ctx.exception))
+
+    def test_lost_puzzle_on_restart_fails_by_name(self):
+        import types
+
+        class FakeSudoku:
+            instances = 0
+
+            def __init__(self, program, client, folder):
+                FakeSudoku.instances += 1
+                self.run = FakeSudoku.instances
+                self.edited = False
+
+            def names(self):
+                if self.run == 1:
+                    if self.edited:
+                        return {
+                            "Notes": True,
+                            "Row 1, column 1, 5, fixed": True,
+                            "Row 1, column 2, 1": True,
+                        }
+                    return {
+                        "Notes": True,
+                        "Row 1, column 1, 5, fixed": True,
+                        "Row 1, column 2, empty": True,
+                    }
+                return {
+                    "Notes": True,
+                    "Row 1, column 1, 7, fixed": True,
+                    "Row 1, column 2, empty": True,
+                }
+
+            def ask(self, cmd):
+                if cmd.startswith("where "):
+                    return "seen|Row 1, column 2, empty"
+                if cmd.startswith("get "):
+                    return "Row 1, column 2, empty||1|-1|-1|1"
+                return ""
+
+            def click(self, name):
+                pass
+
+            def key(self, k):
+                self.edited = True
+
+            def wait(self, pred, msg, timeout):
+                if not pred():
+                    raise RuntimeError(msg)
+
+            def close(self):
+                pass
+
+            def stop(self):
+                pass
+
+        fake_drive = types.SimpleNamespace(Sudoku=FakeSudoku)
+        with mock.patch.dict(sys.modules, {"drive": fake_drive}):
+            with self.assertRaises(RuntimeError) as ctx:
+                soak._restart_cycle(Path("Sudoku.exe"), Path("uia.exe"), Path("home"), 0)
+        self.assertIn("lost puzzle on restart", str(ctx.exception))
+
+    def test_undo_redo_erase_colour_resize_verify_effects(self):
+        import random
+
+        class OpApp:
+            def __init__(self):
+                self.actions = []
+                self.has_undo = False
+                self.has_redo = False
+                self.filled = True
+                self.cur_size = soak.CANONICAL_SIZE
+                self.ignore_resize = False
+
+            def names(self):
+                cell = (
+                    "Row 1, column 2, 4" if self.filled else "Row 1, column 2, empty"
+                )
+                return {
+                    "Row 1, column 1, 5, fixed": True,
+                    cell: True,
+                    "1, 9 left": True,
+                    "Undo": self.has_undo,
+                    "Redo": self.has_redo,
+                }
+
+            def ask(self, cmd):
+                if cmd.startswith("where "):
+                    return "seen|" + cmd[6:]
+                if cmd.startswith("get "):
+                    return cmd[4:] + "||1|-1|-1|1"
+                return ""
+
+            def click(self, name):
+                self.actions.append(f"click:{name}")
+
+            def key(self, k):
+                self.actions.append(f"key:{k}")
+                if k == "C":
+                    self.has_undo = True
+                    self.has_redo = False
+                elif k == "delete":
+                    self.filled = False
+                    self.has_undo = True
+                else:
+                    self.filled = True
+
+            def do(self, cmd):
+                self.actions.append(cmd)
+                if cmd == "invoke Undo":
+                    self.has_undo = False
+                    self.has_redo = True
+                elif cmd == "invoke Redo":
+                    self.has_undo = True
+                    self.has_redo = False
+
+            def size(self, w, h):
+                self.actions.append(f"size:{w}x{h}")
+                if not self.ignore_resize:
+                    self.cur_size = (w, h)
+
+            def page(self):
+                return self.cur_size
+
+            def send(self, msg):
+                pass
+
+            def repaint(self):
+                pass
+
+            def wait(self, pred, msg, timeout):
+                if not pred():
+                    raise RuntimeError(msg)
+
+        app = OpApp()
+        rng = random.Random(2)
+        counters = {op: 0 for op in soak.OPERATIONS}
+
+        self.assertTrue(soak._run_op(app, "colour", rng, counters))
+        self.assertIn("key:C", app.actions)
+        self.assertTrue(soak._run_op(app, "undo", rng, counters))
+        self.assertIn("invoke Undo", app.actions)
+        self.assertTrue(soak._run_op(app, "redo", rng, counters))
+        self.assertIn("invoke Redo", app.actions)
+
+        # Redo with Redo initially disabled and Undo enabled invokes Undo then Redo.
+        app.actions.clear()
+        self.assertTrue(app.has_undo and not app.has_redo)
+        self.assertTrue(soak._run_op(app, "redo", rng, counters))
+        self.assertEqual(app.actions, ["invoke Undo", "invoke Redo"])
+
+        app.actions.clear()
+        self.assertTrue(soak._run_op(app, "erase", rng, counters))
+        self.assertIn("key:delete", app.actions)
+        self.assertFalse(app.filled)
+
+        self.assertTrue(soak._run_op(app, "resize", rng, counters))
+        app.ignore_resize = True
+        with self.assertRaises(RuntimeError) as ctx:
+            soak._run_op(app, "resize", rng, counters)
+        self.assertIn("resize did not reach", str(ctx.exception))
+
 
 class CleanWindows(unittest.TestCase):
     @needs_windows
