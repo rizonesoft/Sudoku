@@ -829,7 +829,7 @@ class Pictures(unittest.TestCase):
             ["banner"],
         )
         sums = re.findall(
-            r"^\| `([\w-]+\.png)` \| `(\w{64})` \|$",
+            r"^- `([\w-]+\.png)`: <!-- family sum \1 -->`(\w{64})`<!-- /family -->$",
             guide("identity/README.md"),
             re.MULTILINE,
         )
