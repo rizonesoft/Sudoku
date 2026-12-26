@@ -765,7 +765,14 @@ def inside(options):
 
             if options.control:
                 _wait_quiet(app)
-                for _ in range(FRAME_LOOKS):
+                cell = _cell_empty(app.names())
+                if cell:
+                    _click_cell(app, cell[2])
+                for _ in range(40):
+                    app.key("C")
+                    if app.names().get("Undo"):
+                        app.do("invoke Undo")
+                for _ in range(400):
                     app.repaint()
 
             start = time.monotonic()
@@ -774,10 +781,6 @@ def inside(options):
             baseline = None
             deadline = start + total_s
 
-            if options.control:
-                cell = _cell_empty(app.names())
-                if cell:
-                    _click_cell(app, cell[2])
             next_save = start
             control_undo = False
 
@@ -795,7 +798,7 @@ def inside(options):
                             app.key("C")
                         control_undo = not control_undo
                         saves_done += 1
-                        next_save = now + 0.2
+                        next_save = now + 0.4
                     app.repaint()
                     frames_done += 1
                     time.sleep(0.04)
