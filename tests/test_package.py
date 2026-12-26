@@ -1445,20 +1445,28 @@ class CleanWindows(unittest.TestCase):
         self.assertIn("[SudokuWin32]::SetForegroundWindow($hwnd)", noise_fn)
         self.assertIn("[SudokuWin32]::NativeClick(", noise_fn)
         self.assertIn("[SudokuWin32]::NativeKey([uint16]0x41)", noise_fn)
-        self.assertIn('$probeRot13 = ConvertTo-Rot13 "probe.exe"', ps_text)
+        self.assertIn('(ConvertTo-Rot13 "probe.exe")', ps_text)
+        self.assertIn('(ConvertTo-Rot13 "notepad.exe")', ps_text)
+        self.assertIn('(ConvertTo-Rot13 "WindowsNotepad")', ps_text)
         self.assertIn(
-            r'Explorer\\UserAssist\\(\{[^}]+\})\\Count::.*" + [regex]::Escape($probeRot13)',
+            r'$uaControlPattern = "Explorer\\UserAssist\\(\{[^}]+\})\\Count::.*(" + (($uaControlTokens | ForEach-Object { [regex]::Escape($_) }) -join "|") + ")"',
             ps_text,
         )
         self.assertIn("$allowedUserAssist.Contains($regPath)", ps_text)
         ua_block = ps_text.split("$allowedUserAssist =", 1)[1].split("$osNoiseObserved =", 1)[0]
         self.assertIn("${uaPrefix}<KEY>", ua_block)
+        self.assertIn("${uaPrefix}${uaSessionRot13}", ua_block)
         self.assertIn("${uaPrefix}${exeRot13}", ua_block)
         self.assertIn("${uaPrefix}${roExeRot13}", ua_block)
         uv_list = ua_block.split("foreach ($uv in @(", 1)[1].split("))", 1)[0]
         self.assertEqual(
             [line.strip().strip(",") for line in uv_list.splitlines() if line.strip()],
-            ['"${uaPrefix}<KEY>"', '"${uaPrefix}${exeRot13}"', '"${uaPrefix}${roExeRot13}"'],
+            [
+                '"${uaPrefix}<KEY>"',
+                '"${uaPrefix}${uaSessionRot13}"',
+                '"${uaPrefix}${exeRot13}"',
+                '"${uaPrefix}${roExeRot13}"',
+            ],
         )
 
     def test_control_filter_normalizes_onedrive_rotating_logs_only(self):

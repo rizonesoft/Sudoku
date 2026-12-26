@@ -754,21 +754,27 @@ if ($sawMuiCache) {
         "${muiPrefix}LangID"
     )) { [void]$allowedMui.Add($mv) }
 }
-$probeRot13 = ConvertTo-Rot13 "probe.exe"
+$uaControlTokens = @(
+    (ConvertTo-Rot13 "probe.exe"),
+    (ConvertTo-Rot13 "notepad.exe"),
+    (ConvertTo-Rot13 "WindowsNotepad")
+)
 $observedUaGuids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-$uaProbePattern = "Explorer\\UserAssist\\(\{[^}]+\})\\Count::.*" + [regex]::Escape($probeRot13)
+$uaControlPattern = "Explorer\\UserAssist\\(\{[^}]+\})\\Count::.*(" + (($uaControlTokens | ForEach-Object { [regex]::Escape($_) }) -join "|") + ")"
 foreach ($item in $notepadNoise) {
-    if ($item -match $uaProbePattern) {
+    if ($item -match $uaControlPattern) {
         [void]$observedUaGuids.Add($Matches[1])
     }
 }
 $allowedUserAssist = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $exeRot13 = ConvertTo-Rot13 $exe
 $roExeRot13 = ConvertTo-Rot13 $roExe
+$uaSessionRot13 = ConvertTo-Rot13 "UEME_CTLSESSION"
 foreach ($guid in $observedUaGuids) {
     $uaPrefix = "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\${guid}\Count::"
     foreach ($uv in @(
         "${uaPrefix}<KEY>",
+        "${uaPrefix}${uaSessionRot13}",
         "${uaPrefix}${exeRot13}",
         "${uaPrefix}${roExeRot13}"
     )) { [void]$allowedUserAssist.Add($uv) }
