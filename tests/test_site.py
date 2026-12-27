@@ -52,7 +52,9 @@ def git(cwd, *words, check=False):
 
 
 def published():
-    """Whether HEAD matches origin/main with a clean working tree."""
+    """Whether HEAD matches origin/main with a clean working tree outside CI Build."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        return False
     if not shutil.which("git") or git(ROOT, "status", "--porcelain") != "":
         return False
     main = git(ROOT, "ls-remote", program_pages.facts(ROOT)["repository"], "refs/heads/main")
@@ -272,6 +274,8 @@ class Site(unittest.TestCase):
 
     def test_source_vs_live_separation(self):
         """Offline checks pass before first publish and during legitimate pending updates."""
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.assertFalse(published())
         self.assertEqual(self.found(ROOT, pictures=False, online=False, live_status=404), "")
         self.assertIn("404", self.found(ROOT, pictures=False, online=True, live_status=404))
         old_index = self.found(
