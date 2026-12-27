@@ -71,6 +71,10 @@ codex = ["astra"]
 # effort, then one lens per round until a round is clean), replace this block
 # with the rotation block shown in kits/reviewer/README.md of the SDK. Delete
 # the whole [schedule] to review every round at the reviewer's own effort.
+[[fallback]]
+cli = "opencode"
+model = "openai/gpt-6.3-astra"
+
 [schedule]
 policy = "three-pass"
 pass_cap = 33
