@@ -79,6 +79,33 @@ Then the answer is "not measured", with exit code 2, and never a pass. Exit code
 ## Release record
 <!-- D01 T01 §26 -->
 
-Each release archive has its own committed record in `docs/releases/<version>.md` written by `tools/package.py --record`, so recording a release updates only that single page. The record binds the source commit, SDK commit, archive SHA-256, and `Sudoku.exe` SHA-256 to start time (window painted and answering under 300 ms, kept puzzle restored under 2000 ms), memory at 100% and 300% (private bytes and private working set under 40 MB each), rest CPU (0.0 s over 10 s), 20-minute endurance soak numbers, and clean Windows 11 verification including the observed kept puzzle path.
+Each release archive has its own committed record in `docs/releases/<version>.md` written by `tools/package.py --record`, so recording a release updates only that single page. The figures below come from commit `3dcb00915fff4f9475c2443ac3439206d270e481` (SDK `f21a5a4623dde1c4db5f29cf93af096d4afb7ae5`, archive `0cd5cfaf231b1b7b5f5fe1b2cee4b3ea3a6ccd57604ee349ae35b2199d2c3d54`, program `a6d4696ec05b360b66c50cca3330738ed3377d4e4e91cc4a711fb9f5c56285b1`).
+
+### Start, memory, and rest
+
+Measured on Windows 11, build 26300.10253, 11th Gen Intel(R) Core(TM) i5-11600K @ 3.90GHz, 63.8 GB RAM.
+
+Command: `tools/measure.py --program /mnt/r/scratch/s26-archive/Sudoku/Sudoku.exe --archive --commit 3dcb00915fff4f9475c2443ac3439206d270e481 --json /mnt/r/scratch/s26-measure.json`
+
+- Slowest-but-one window start: 177.7 ms (limit 300 ms)
+- Slowest-but-one puzzle ready: 498.6 ms (limit 2000 ms)
+- New puzzle 100% private bytes / working set: 12.06 MB / 8.84 MB
+- New puzzle 300% private bytes / working set: 26.83 MB / 23.35 MB
+- Kept puzzle 100% private bytes / working set: 12.01 MB / 8.81 MB
+- Kept puzzle 300% private bytes / working set: 26.78 MB / 23.33 MB
+- Rest CPU seconds (new / kept): 0.0 / 0.0
+
+### Endurance
+
+Seed `20261226`, 20.0 minutes, 4000 frames, 345 saves, 9 restarts.
+
+| Metric | Baseline | Final |
+| --- | --- | --- |
+| private bytes | 15151104 | 15151104 |
+| kernel handles | 413 | 411 |
+| GDI objects | 45 | 45 |
+| USER objects | 52 | 51 |
+| frame_p10_ms | 11.559 | 10.825 |
+| frame_p95_ms | 15.203 | 14.835 |
 
 The current release record is [docs/releases/0.9.0.md](releases/0.9.0.md).
