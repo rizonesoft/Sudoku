@@ -1683,13 +1683,13 @@ Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each an
 2. Publish. Done when: the live site is the built one.
 3. Find drift and repair it. Done when: planted drift is repaired or named.
 
-- [ ] Give `app.json` the line, topics, address, highlights and pictures that the kit reads. Done when: the kit's build passes, and fails for a missing one. Cheaper substitute: facts typed into a page.
-- [ ] Build home page and docs from `README.md` and `docs/` with the kit. Done when: light, dark, phone, keyboard, social card, sitemap and 404 pass the kit's own checks. Cheaper substitute: one page.
-- [ ] Publish with `.github/workflows/site.yml` on a push to `main`. Done when: `https://sudoku.impossibleos.co/` gives the built files byte for byte, over HTTPS. Cheaper substitute: the github.io address.
-- [ ] Run the kit's drift check in the build and in GitHub's. Done when: a changed generated part of the README, an old picture, a dead link, another description on GitHub and a changed live file each fail by name. Cheaper substitute: a check of links.
-- [ ] Repair on a schedule with the kit's workflow. Done when: planted drift of a generated part is committed and published again without a hand, prose is left as it was and becomes an issue, and a family list that cannot be fetched leaves the last good one. Cheaper substitute: a mail.
-- [ ] Tell lanes `impossible/apps`, `impossible/brand` and `impossible/watcher` that the address answers. Done when: the family list has Sudoku, and its site links the others and is linked by them. Cheaper substitute: links from here alone.
-- [ ] Set the address of the GitHub page with `gh repo edit` after the site has answered. Done when: `gh repo view --json homepageUrl` gives `https://sudoku.impossibleos.co/`, and `tools/readme.py --github` asks for it from then on. Cheaper substitute: a line in the README.
+- [x] Give `app.json` the line, topics, address, highlights and pictures that the kit reads. Done when: the kit's build passes, and fails for a missing one. Cheaper substitute: facts typed into a page.
+- [x] Build home page and docs from `README.md` and `docs/` with the kit. Done when: light, dark, phone, keyboard, social card, sitemap and 404 pass the kit's own checks. Cheaper substitute: one page.
+- [x] Publish with `.github/workflows/site.yml` on a push to `main`. Done when: `https://sudoku.impossibleos.co/` gives the built files byte for byte, over HTTPS. Cheaper substitute: the github.io address.
+- [x] Run the kit's drift check in the build and in GitHub's. Done when: a changed generated part of the README, an old picture, a dead link, another description on GitHub and a changed live file each fail by name. Cheaper substitute: a check of links.
+- [x] Repair on a schedule with the kit's workflow. Done when: planted drift of a generated part is committed and published again without a hand, prose is left as it was and becomes an issue, and a family list that cannot be fetched leaves the last good one. Cheaper substitute: a mail.
+- [x] Tell lanes `impossible/apps`, `impossible/brand` and `impossible/watcher` that the address answers. Done when: the family list has Sudoku, and its site links the others and is linked by them. Cheaper substitute: links from here alone.
+- [x] Set the address of the GitHub page with `gh repo edit` after the site has answered. Done when: `gh repo view --json homepageUrl` gives `https://sudoku.impossibleos.co/`, and `tools/readme.py --github` asks for it from then on. Cheaper substitute: a line in the README.
 - [ ] Commit: `site: sudoku.impossibleos.co`
 
 **Test checkpoint:** `python3 -m unittest tests.test_site` runs the drift check of the pinned SDK's kit on this repository and its live address and exits 0, and each planted drift fails by name.
