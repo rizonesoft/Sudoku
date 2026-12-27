@@ -15,14 +15,14 @@ permissions:
 jobs:
   repair:
     if: github.event_name != 'push'
-    uses: rizonesoft/ImpossibleSDK/.github/workflows/program-repair.yml@main
+    uses: rizonesoft/ImpossibleSDK/.github/workflows/program-repair.yml@039ba2e995509e225c1699ed88171bd79b054a6c
     permissions:
       contents: write
       issues: write
   site:
     needs: repair
-    if: ${{ !failure() && !cancelled() }}
-    uses: rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@main
+    if: ${{ !cancelled() }}
+    uses: rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@039ba2e995509e225c1699ed88171bd79b054a6c
     permissions:
       contents: read
       pages: write

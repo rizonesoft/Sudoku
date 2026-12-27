@@ -34,8 +34,9 @@ import program_site
 
 ADDRESS = "https://sudoku.impossibleos.co/"
 SOURCE = "https://github.com/rizonesoft/Sudoku"
-REPAIR_WORKFLOW = "rizonesoft/ImpossibleSDK/.github/workflows/program-repair.yml@main"
-SITE_WORKFLOW = "rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@main"
+SDK_COMMIT = json.loads((ROOT / "sdk.json").read_text(encoding="utf-8"))["commit"]
+REPAIR_WORKFLOW = f"rizonesoft/ImpossibleSDK/.github/workflows/program-repair.yml@{SDK_COMMIT}"
+SITE_WORKFLOW = f"rizonesoft/ImpossibleSDK/.github/workflows/program-site.yml@{SDK_COMMIT}"
 CAN_CAPTURE = os.name == "nt" or private_desktop._is_wsl()
 
 
@@ -156,8 +157,8 @@ def validate_site_workflow(text):
         faults.append(f"site permissions must be contents: read, pages: write, id-token: write; got {site.get('permissions')!r}")
     if site.get("needs") != "repair":
         faults.append(f"site must wait for repair, got {site.get('needs')!r}")
-    if site.get("if") != "${{ !failure() && !cancelled() }}":
-        faults.append(f"site must use safe non-failure condition, got {site.get('if')!r}")
+    if site.get("if") != "${{ !cancelled() }}":
+        faults.append(f"site must run even when repair fails (if: ${{{{ !cancelled() }}}}), got {site.get('if')!r}")
     if "steps" in site:
         faults.append("site must not define steps")
     return faults
@@ -488,10 +489,15 @@ class Site(unittest.TestCase):
                 if not pushed_once:
                     pushed_once.append(True)
                     (other / "SIDE.txt").write_text("competing commit\n", encoding="utf-8")
+                    other_readme = other / "README.md"
+                    other_readme.write_text(
+                        other_readme.read_text(encoding="utf-8") + "\nCompeting contributor prose must survive.\n",
+                        encoding="utf-8",
+                    )
                     for cmd_o in (
                         ["git", "config", "user.name", "Other"],
                         ["git", "config", "user.email", "other@example.invalid"],
-                        ["git", "add", "SIDE.txt"],
+                        ["git", "add", "SIDE.txt", "README.md"],
                         ["git", "commit", "-qm", "competing"],
                         ["git", "push", "-q", "origin", "main"],
                     ):
@@ -509,6 +515,7 @@ class Site(unittest.TestCase):
             repaired_readme = git(worker, "show", "origin/main:README.md")
             self.assertIn("no release yet.**", repaired_readme)
             self.assertIn(prose_line.strip(), repaired_readme)
+            self.assertIn("Competing contributor prose must survive.", repaired_readme)
             self.assertEqual(git(worker, "show", "origin/main:SIDE.txt"), "competing commit")
             # Second run changes nothing.
             self.assertEqual(program_repair.repair(worker, proof=[sys.executable, "-c", "pass"]), [])
@@ -563,9 +570,22 @@ class Site(unittest.TestCase):
             text.replace("if: github.event_name != 'push'\n", ""),
             text.replace(REPAIR_WORKFLOW, "other/repo/.github/workflows/evil.yml@main"),
             text.replace(SITE_WORKFLOW, "other/repo/.github/workflows/evil.yml@main"),
+            text.replace(REPAIR_WORKFLOW, REPAIR_WORKFLOW.replace(f"@{SDK_COMMIT}", "@main")),
+            text.replace(SITE_WORKFLOW, SITE_WORKFLOW.replace(f"@{SDK_COMMIT}", "@main")),
+            text.replace("if: ${{ !cancelled() }}", "if: ${{ !failure() && !cancelled() }}"),
+            text.replace("    if: ${{ !cancelled() }}\n", ""),
             text + "\n  extra:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
         ):
             self.assertTrue(validate_site_workflow(bad), bad)
+        # Unavailable live site (HTTP 503) marks repair unknown (exit 1), while site.yml still republishes.
+        _, unknown = program_pages.check(
+            ROOT,
+            built=BUILD,
+            pictures=False,
+            online=True,
+            get=self.answers(ROOT, live_status=503),
+        )
+        self.assertTrue(unknown)
         # Verify the pinned SDK reusable workflows retain ordering, tip check, and live compare.
         sdk_site = (KIT.parent / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
         self.assertTrue("queue: max" in sdk_site or "cancel-in-progress: false" in sdk_site)
@@ -575,42 +595,71 @@ class Site(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main' && github.event_name != 'pull_request'", sdk_repair)
 
     def test_hostile_inputs_refused_or_escaped(self):
-        # Guide Markdown hostile inputs are refused or escaped as inert text.
-        for payload in (
+        payloads = (
+            ("script", "<script>alert(1)</script>"),
+            ("iframe", '<iframe src="https://evil.example/"></iframe>'),
+            ("image", '<img src="https://evil.example/x.png" alt="x">'),
+            ("javascript", "[evil](javascript:alert(1))"),
+            ("traversal", "[escape](../../etc/passwd)"),
+        )
+        forbidden_html = (
             "<script>alert(1)</script>",
-            '<iframe src="https://evil.example/"></iframe>',
-            '<img src="https://evil.example/x.png" alt="x">',
-            "[evil](javascript:alert(1))",
-            "[escape](../../etc/passwd)",
-        ):
-            root = self.copy()
-            guide = root / "docs/guide/playing.md"
-            guide.write_text(guide.read_text(encoding="utf-8") + f"\n\n{payload}\n", encoding="utf-8")
-            try:
-                files = program_pages.site(root)
-            except program_pages.PageError:
-                continue
-            page = files["docs/playing.html"]
-            self.assertNotIn("<script>alert(1)</script>", page)
-            self.assertNotIn('<iframe src="https://evil.example/">', page)
-            self.assertNotIn('src="https://evil.example/x.png"', page)
-            self.assertNotIn('href="javascript:alert(1)"', page)
-            self.assertNotIn("../../etc/passwd", page)
+            '<iframe src="https://evil.example/">',
+            'src="https://evil.example/x.png"',
+            'href="javascript:alert(1)"',
+            'href="../../etc/passwd"',
+        )
 
-        # Hostile app.json highlight is refused by PageError (or escaped if accepted).
-        root = self.copy()
-        app = json.loads((root / "app.json").read_text(encoding="utf-8"))
-        app["page"]["highlights"][0] = "<script>alert(1)</script>"
-        (root / "app.json").write_text(json.dumps(app), encoding="utf-8")
-        with self.assertRaises(program_pages.PageError) as ctx:
-            program_pages.site(root)
-        self.assertTrue(ctx.exception.faults)
+        def assert_html_inert(page, label):
+            for bad in forbidden_html:
+                self.assertNotIn(bad, page, f"{label} rendered active payload {bad!r}")
 
-        # README hostile local path traversal is flagged.
-        root = self.copy()
-        readme_path = root / "README.md"
-        readme_path.write_text(readme_path.read_text(encoding="utf-8") + "\n[bad](../../etc/passwd)\n", encoding="utf-8")
-        self.assertRegex(self.found(root, online=False), r"leads nowhere: \.\./\.\./etc/passwd")
+        # All 5 hostile payloads in docs/guide/playing.md are refused or escaped as inert text.
+        for kind, payload in payloads:
+            with self.subTest(source="guide", payload=kind):
+                root = self.copy()
+                guide = root / "docs/guide/playing.md"
+                guide.write_text(guide.read_text(encoding="utf-8") + f"\n\n{payload}\n", encoding="utf-8")
+                try:
+                    files = program_pages.site(root)
+                except program_pages.PageError:
+                    continue
+                assert_html_inert(files["docs/playing.html"], f"guide/{kind}")
+
+        # All 5 hostile payloads in app.json page.highlights[0] are refused or escaped as inert text.
+        for kind, payload in payloads:
+            with self.subTest(source="app.json", payload=kind):
+                root = self.copy()
+                app = json.loads((root / "app.json").read_text(encoding="utf-8"))
+                app["page"]["highlights"][0] = payload
+                (root / "app.json").write_text(json.dumps(app), encoding="utf-8")
+                try:
+                    files = program_pages.site(root)
+                except program_pages.PageError as ctx:
+                    self.assertTrue(ctx.faults)
+                    continue
+                assert_html_inert(files["index.html"], f"app.json/{kind}")
+
+        # All 5 hostile payloads in README.md prose are flagged by check or escaped as inert text.
+        for kind, payload in payloads:
+            with self.subTest(source="README.md", payload=kind):
+                root = self.copy()
+                readme_path = root / "README.md"
+                readme_path.write_text(readme_path.read_text(encoding="utf-8") + f"\n{payload}\n", encoding="utf-8")
+                if kind == "traversal":
+                    self.assertRegex(self.found(root, online=False), r"leads nowhere: \.\./\.\./etc/passwd")
+                else:
+                    try:
+                        found = self.found(root, online=False)
+                        files = program_pages.site(root)
+                    except program_pages.PageError:
+                        continue
+                    if not found:
+                        assert_html_inert(files["index.html"], f"README.md/{kind}")
+                    self.assertTrue(
+                        found or all(bad not in files["index.html"] for bad in forbidden_html),
+                        f"README.md/{kind} neither flagged nor inert",
+                    )
 
         # Built Sudoku site loads zero resources from any foreign host.
         files = program_pages.site(ROOT)
@@ -689,16 +738,36 @@ class Site(unittest.TestCase):
                         page.wait_for_url(f"**/docs/{guide_name}.html")
                         self.assertIn(expected, page.inner_text("main"))
 
-                    # Theme toggle persists across navigation.
+                    # Theme toggle must exist and cycle system -> opposite -> system across navigation.
                     toggle = page.locator("#theme")
-                    if toggle.count():
-                        before = page.evaluate("() => document.documentElement.dataset.theme || ''")
-                        toggle.click()
-                        after = page.evaluate("() => document.documentElement.dataset.theme || ''")
-                        self.assertNotEqual(before, after)
-                        page.goto(f"{base}/", wait_until="load")
-                        self.assertEqual(page.evaluate("() => document.documentElement.dataset.theme || ''"), after)
+                    self.assertEqual(toggle.count(), 1)
+                    read_theme = "() => [document.documentElement.dataset.theme || '', localStorage.getItem('im-theme')]"
+                    self.assertEqual(page.evaluate(read_theme), ["", None])
+                    toggle.click()
+                    self.assertEqual(page.evaluate(read_theme), ["dark", "dark"])
+                    page.goto(f"{base}/", wait_until="load")
+                    self.assertEqual(page.evaluate(read_theme), ["dark", "dark"])
+                    page.locator("#theme").click()
+                    self.assertEqual(page.evaluate(read_theme), ["", None])
+                    page.goto(f"{base}/docs/playing.html", wait_until="load")
+                    self.assertEqual(page.evaluate(read_theme), ["", None])
                     context.close()
+
+                    dark_ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme="dark")
+                    dpage = dark_ctx.new_page()
+                    dpage.goto(f"{base}/", wait_until="load")
+                    dtoggle = dpage.locator("#theme")
+                    self.assertEqual(dtoggle.count(), 1)
+                    self.assertEqual(dpage.evaluate(read_theme), ["", None])
+                    dtoggle.click()
+                    self.assertEqual(dpage.evaluate(read_theme), ["light", "light"])
+                    dpage.goto(f"{base}/docs/playing.html", wait_until="load")
+                    self.assertEqual(dpage.evaluate(read_theme), ["light", "light"])
+                    dpage.locator("#theme").click()
+                    self.assertEqual(dpage.evaluate(read_theme), ["", None])
+                    dpage.goto(f"{base}/", wait_until="load")
+                    self.assertEqual(dpage.evaluate(read_theme), ["", None])
+                    dark_ctx.close()
 
                     # 320px viewport reflow check across all pages.
                     narrow = browser.new_context(viewport={"width": 320, "height": 640})

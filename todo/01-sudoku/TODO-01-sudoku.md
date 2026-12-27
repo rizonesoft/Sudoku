@@ -1642,6 +1642,8 @@ Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and 
 
 **Corrected 2026-12-27:** The pinned SDK (`f21a5a46`, `tools/new_app.py:102-131`) consolidates both jobs (`repair` and `site`) into one `.github/workflows/site.yml` file with `site: needs: repair` so scheduled repairs publish immediately with `GITHUB_TOKEN`, while preserving every authority boundary: default read-only permissions, minimal per-job permissions, `repair` gated on `main` only and never `pull_request`, zero inline `steps:`, calling only the two SDK reusable workflows.
 
+**Corrected 2026-12-27:** Under the pinned SDK (`039ba2e995509e225c1699ed88171bd79b054a6c`), `program-repair.yml` (`pin` job) runs on `windows-latest`, builds `Sudoku-capture.exe`, and regenerates and commits stale `docs/screenshots` alongside generated `README.md` parts once the full Windows proof passes (never altering human prose outside `<!-- page:* -->`); GitHub metadata drift and dead prose links still go into one issue. `.github/workflows/site.yml` pins both reusable workflows to the exact commit in `sdk.json` (`@<commit>`) and runs `site` under `if: ${{ !cancelled() }}` so an unavailable live site (e.g. HTTP 503) never blocks scheduled republication.
+
 Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each and make sure the existing pages are correct, up to date, and properly interlinked. Give each a subdomain" and "For all of this, implement drift detection and automatic repair."
 
 **What is there:** GitHub Pages is on for this repository with the build type workflow, and `sudoku.impossibleos.co` is claimed and points to it. Nothing is published there.
