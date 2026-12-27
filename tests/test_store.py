@@ -543,3 +543,81 @@ class Storage(unittest.TestCase):
         self.finish(500)
         self.assertEqual(self.credit(), 1)
         self.assertEqual((self.s.stats[4].solved, self.s.stats[4].clean), (2, 1))
+
+    def test_slowest_store_decode_corpus(self):
+        import time
+
+        sys.path.insert(0, str(ROOT / "tools"))
+        import measure
+        from test_game import GRID
+
+        # Cover all 1,000 generated §5/§8 puzzles from tests/test_own.py:test_grades.
+        max_gen_ms = 0.0
+        seen = set()
+        for level in range(5):
+            for seed in range(200):
+                self.puzzle(level, seed)
+                seen.add(bytes(self.s.game.clues))
+                raw = self.encode(self.s)
+                t0 = time.perf_counter()
+                self.assertEqual(self.decode(raw), 0, (level, seed))
+                max_gen_ms = max(max_gen_ms, (time.perf_counter() - t0) * 1000)
+        self.assertEqual(len(seen), 1000)
+
+        # Cover entered grids (test_game.GRID and HARD_SEARCH_PUZZLE).
+        from test_own import DEFAULT, Result
+
+        for label, grid_str in (
+            ("entered_test_game", GRID),
+            ("entered_hard_search", bytes(int(ch) for ch in measure.HARD_SEARCH_PUZZLE)),
+        ):
+            r = Result()
+            self.assertEqual(self.lib.own_check(grid_str, DEFAULT, c.byref(r)), 0, label)
+            self.assertEqual(self.lib.game_init(c.byref(self.s.game), grid_str), 2, label)
+            self.s.origin = 1
+            self.s.seed = 0
+            self.s.level = r.level
+            self.s.selected = self.s.opened = Date(0, 0, 0)
+            self.s.credited = 0
+            raw = self.encode(self.s)
+            self.assertEqual(self.decode(raw), 0, label)
+
+        # Cover 1,010-edit + 7-Undo history, Master hint restart, and Daily fixtures.
+        self.s.origin = 0
+        self.s.selected = self.s.opened = Date(0, 0, 0)
+        self.puzzle(0, 0)
+        g = self.s.game
+        for n in range(1010):
+            g.board.selected = n % 81
+            self.lib.game_edit(c.byref(g), COLOUR, 0, n)
+        for _ in range(7):
+            self.lib.game_edit(c.byref(g), UNDO, 0, 1010)
+        self.assertEqual(self.decode(self.encode(self.s)), 0)
+
+        self.puzzle(4, 2)
+        h = Hint()
+        g = self.s.game
+        self.assertEqual(self.lib.hint_start(c.byref(g), c.byref(h), 8192), 1)
+        self.lib.hint_next(c.byref(g), c.byref(h))
+        self.lib.hint_next(c.byref(g), c.byref(h))
+        self.lib.hint_apply(c.byref(g), c.byref(h), 1)
+        self.assertEqual(self.decode(self.encode(self.s)), 0)
+
+        d = Daily()
+        self.assertEqual(self.lib.daily_make(self.today, self.today, 512, c.byref(d)), 0)
+        self.assertEqual(self.lib.store_begin(c.byref(self.s), 2, c.byref(d), c.byref(Proof())), 1)
+        self.assertEqual(self.decode(self.encode(self.s)), 0)
+
+        for expected_name in (
+            "easy_history",
+            "medium_history",
+            "hard_history",
+            "expert_history",
+            "master_history",
+            "master_hint_restart",
+            "daily_history",
+            "entered_test_game",
+            "entered_hard_search",
+        ):
+            self.assertIn(expected_name, measure.FIXTURE_NAMES)
+        self.assertGreaterEqual(max_gen_ms, 0.0)

@@ -36,6 +36,21 @@ BUSY_CPU_PCT = 60.0
 HARD_SEARCH_PUZZLE = (
     "070031090000070000005000400500300000086000001000002074090000300004006002000000010"
 )
+# Entered-puzzle fixture shared with tests/test_game.py:GRID and tests/test_own.py.
+ENTERED_TEST_GRID = (
+    "500000000000009200360408050007090000010002500040000080000000940200007005070600000"
+)
+FIXTURE_NAMES = (
+    "easy_history",
+    "medium_history",
+    "hard_history",
+    "expert_history",
+    "master_history",
+    "master_hint_restart",
+    "daily_history",
+    "entered_test_game",
+    "entered_hard_search",
+)
 
 
 def _board_signature(names):
@@ -119,7 +134,11 @@ def one_start(program, client, home, kept, expected_sig=None):
         )
         if expected_sig is not None:
             names = app.names()
-            if not names.get("Undo", False) or _board_signature(names) != expected_sig:
+            if (
+                not names.get("Undo", False)
+                or not names.get("Redo", False)
+                or _board_signature(names) != expected_sig
+            ):
                 raise drive.Failed("kept puzzle was not restored; fell back to another puzzle")
         ready = (time.perf_counter() - app.started) * 1000
         return app, shown, ready
@@ -129,8 +148,12 @@ def one_start(program, client, home, kept, expected_sig=None):
 
 
 def _finish_history(app, drive_mod):
-    """Record 1,000 undoable colour steps, return board signature, and close."""
-    app.key("C", 1000)
+    """Record 1,010 undoable colour steps and 7 Undo steps (matching test_store.py:test_history)."""
+    app.key("C", 1010)
+    app.wait(lambda: app.names().get("Undo", False), "Colour did not enable Undo", 10)
+    for _ in range(7):
+        app.do("invoke Undo")
+    app.wait(lambda: app.names().get("Redo", False), "Undo did not enable Redo", 10)
     sig = _board_signature(app.names())
     app.close()
     size = app.kept.stat().st_size
@@ -141,21 +164,69 @@ def _finish_history(app, drive_mod):
     return app.kept, sig
 
 
-def _build_easy_history(program, client, home):
-    """§8 Easy puzzle with 1,000 undoable steps."""
+def _switch_level(app, level_name):
+    app.wait(lambda: "Difficulty" in app.names(), "no puzzle came", 60)
+    app.do("expand Difficulty")
+    app.wait(lambda: level_name in app.names(), "Difficulty menu did not open", 5)
+    app.do(f"invoke {level_name}")
+    app.wait(lambda: "Notes" in app.names(), f"{level_name} puzzle did not open", 60)
+    if "Start" in app.names() and "Cancel" in app.names():
+        app.do("invoke Start")
+        app.wait(lambda: "Notes" in app.names(), f"{level_name} replacement did not finish", 60)
+
+
+def _build_level_history(program, client, home, level_name):
+    """§8 generated puzzle at the named difficulty with 1,010 edits and 7 Undos."""
     import drive
 
     home.mkdir()
     app = drive.Sudoku(program, client, home)
     try:
-        app.wait(lambda: "Undo" in app.names(), "no puzzle came", 60)
+        if level_name != "Easy":
+            _switch_level(app, level_name)
+        else:
+            app.wait(lambda: "Undo" in app.names(), "no puzzle came", 60)
         return _finish_history(app, drive)
     finally:
         app.stop()
 
 
-def _build_master_history(program, client, home):
-    """§8 Master puzzle with 1,000 undoable steps."""
+def _build_master_hint_history(program, client, home):
+    """§8 Master puzzle with a hint step applied, erased/undone, and full history (test_store.py:test_restart)."""
+    import drive
+
+    home.mkdir()
+    app = drive.Sudoku(program, client, home)
+    try:
+        _switch_level(app, "Master")
+        if app.names().get("Hint", False):
+            app.do("invoke Hint")
+            for _ in range(6):
+                cur = app.names()
+                acted = False
+                for label in ("Why?", "Show digit", "Place it", "Remove notes"):
+                    if cur.get(label, False):
+                        app.do(f"invoke {label}")
+                        acted = True
+                        break
+                if not acted:
+                    break
+            cur = app.names()
+            if cur.get("Close", False):
+                app.do("invoke Close")
+            elif "Why?" in cur or "Show digit" in cur or "Place it" in cur or "Remove notes" in cur:
+                app.key("escape")
+        if app.names().get("Erase", False):
+            app.do("invoke Erase")
+        if app.names().get("Undo", False):
+            app.do("invoke Undo")
+        return _finish_history(app, drive)
+    finally:
+        app.stop()
+
+
+def _build_daily_history(program, client, home):
+    """§8 Daily puzzle opened from the menu with full history (test_store.py:test_daily)."""
     import drive
 
     home.mkdir()
@@ -163,19 +234,24 @@ def _build_master_history(program, client, home):
     try:
         app.wait(lambda: "Difficulty" in app.names(), "no puzzle came", 60)
         app.do("expand Difficulty")
-        app.wait(lambda: "Master" in app.names(), "Difficulty menu did not open", 5)
-        app.do("invoke Master")
-        app.wait(lambda: "Notes" in app.names(), "Master puzzle did not open", 60)
+        app.wait(lambda: "Puzzle of the day" in app.names(), "Difficulty menu did not open", 5)
+        app.do("invoke Puzzle of the day")
+        app.wait(
+            lambda: app.names().get("Notes", False)
+            or ("Start" in app.names() and "Cancel" in app.names()),
+            "Daily puzzle did not open",
+            60,
+        )
         if "Start" in app.names() and "Cancel" in app.names():
             app.do("invoke Start")
-            app.wait(lambda: "Notes" in app.names(), "Master replacement did not finish", 60)
+        app.wait(lambda: app.names().get("Notes", False), "Daily replacement did not finish", 60)
         return _finish_history(app, drive)
     finally:
         app.stop()
 
 
-def _build_hard_entered_history(program, client, home):
-    """§5 hard 706-branch search puzzle entered via Enter your own, plus 1,000 undoable steps."""
+def _build_entered_history(program, client, home, grid_text):
+    """§5 entered puzzle fixture via Enter your own, plus 1,010 edits and 7 Undos."""
     import drive
 
     home.mkdir()
@@ -193,32 +269,15 @@ def _build_hard_entered_history(program, client, home):
         if "Your own puzzle" not in app.names():
             app.do("invoke Start")
             app.wait(lambda: "Your own puzzle" in app.names(), "own-puzzle mode did not open", 10)
-        for idx, ch in enumerate(HARD_SEARCH_PUZZLE):
+        for idx, ch in enumerate(grid_text):
             if ch == "0":
                 continue
             r, c = divmod(idx, 9)
-            cell_name = f"Row {r + 1}, column {c + 1}, empty"
-            where = app.ask("where " + cell_name)
-            if where.startswith("out of sight|") or where.partition("|")[2] != cell_name:
-                app.ask("scroll " + cell_name)
-                app.repaint()
-            app.click(cell_name)
-            app.wait(
-                lambda n=cell_name: app.ask("get " + n).split("|")[5:6] == ["1"],
-                f"clicking {cell_name!r} did not select it",
-                5,
-            )
-            app.key(ch)
-            prefix = f"Row {r + 1}, column {c + 1}, {ch}"
-            app.wait(
-                lambda p=prefix: any(n.startswith(p) for n in app.names()),
-                f"entering clue {ch} at r{r + 1}c{c + 1} failed",
-                5,
-            )
+            app.do(f"set {ch}|Row {r + 1}, column {c + 1}*")
         app.do("invoke Start")
         app.wait(
             lambda: "Your own puzzle" not in app.names() and app.names().get("Notes", False),
-            "hard search puzzle did not start",
+            "entered puzzle did not start",
             60,
         )
         return _finish_history(app, drive)
@@ -228,7 +287,7 @@ def _build_hard_entered_history(program, client, home):
 
 def full_history(program, client, home):
     """Kept for callers expecting a single full-history Easy fixture path."""
-    path, _sig = _build_easy_history(program, client, home)
+    path, _sig = _build_level_history(program, client, home, "Easy")
     return path
 
 
@@ -319,20 +378,29 @@ def inside(options):
         client = Path(folder) / "uia-client.exe"
         shutil.copyfile(options.program, program)
         shutil.copyfile(options.client, client)
-        easy_path, easy_sig = _build_easy_history(
-            program, client, Path(folder) / "fixture-easy"
+        candidates = []
+        for level_name in ("Easy", "Medium", "Hard", "Expert", "Master"):
+            key = f"{level_name.lower()}_history"
+            p, s = _build_level_history(
+                program, client, Path(folder) / f"fixture-{key}", level_name
+            )
+            candidates.append((key, p, s))
+        p, s = _build_master_hint_history(
+            program, client, Path(folder) / "fixture-master-hint-restart"
         )
-        master_path, master_sig = _build_master_history(
-            program, client, Path(folder) / "fixture-master"
+        candidates.append(("master_hint_restart", p, s))
+        p, s = _build_daily_history(
+            program, client, Path(folder) / "fixture-daily-history"
         )
-        hard_path, hard_sig = _build_hard_entered_history(
-            program, client, Path(folder) / "fixture-hard"
+        candidates.append(("daily_history", p, s))
+        p, s = _build_entered_history(
+            program, client, Path(folder) / "fixture-entered-test-game", ENTERED_TEST_GRID
         )
-        candidates = [
-            ("easy_history", easy_path, easy_sig),
-            ("master_history", master_path, master_sig),
-            ("hard_search_history", hard_path, hard_sig),
-        ]
+        candidates.append(("entered_test_game", p, s))
+        p, s = _build_entered_history(
+            program, client, Path(folder) / "fixture-entered-hard-search", HARD_SEARCH_PUZZLE
+        )
+        candidates.append(("entered_hard_search", p, s))
 
         def _probe(name, path, sig):
             p_home = Path(folder) / f"probe-{name}"

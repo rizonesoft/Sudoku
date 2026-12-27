@@ -853,9 +853,8 @@ def inside(options):
                 for _ in range(3):
                     for op in OPERATIONS:
                         recent_ops = (recent_ops + [op])[-15:]
-                        _run_op(app, op, rng, counters)
-                        if op in ("digit", "erase", "colour", "undo", "redo"):
-                            saves_done += 1
+                        ran = _run_op(app, op, rng, counters)
+                        saves_done += save_increment(op, ran)
                 _bring_canonical(app, force_easy=True)
                 _wait_quiet(app)
                 for _ in range(FRAME_LOOKS):

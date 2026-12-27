@@ -53,10 +53,10 @@ def windows_python():
 
 def run_windows(command, **options):
     sdk = launcher()
-    env = os.environ.copy()
+    env = (options.pop("env", None) or os.environ).copy()
     if os.name != "nt":
         # The SDK's WSL bridge invokes python.exe by name.
-        env["PATH"] = str(Path(windows_python()).parent) + os.pathsep + env["PATH"]
+        env["PATH"] = str(Path(windows_python()).parent) + os.pathsep + env.get("PATH", "")
     return sdk["run"](command, env=env, force_private=True, **options)
 
 

@@ -23,6 +23,8 @@ from tools.windows_test import (
     native,
     needs_windows,
     released,
+    run_windows,
+    windows_python,
 )
 
 BUILD = Path(
@@ -409,6 +411,7 @@ class NotMeasured(unittest.TestCase):
         restored_names = {s: True for s in sig}
         restored_names["Notes"] = True
         restored_names["Undo"] = True
+        restored_names["Redo"] = True
 
         class FakeSudoku:
             def __init__(self, program, client, home, quick=False):
@@ -466,18 +469,29 @@ class NotMeasured(unittest.TestCase):
                     )
 
     def test_select_slowest_kept_picks_slowest_fixture(self):
-        candidates = [
-            ("easy_history", Path("easy.sdk"), ("e",)),
-            ("master_history", Path("master.sdk"), ("m",)),
-            ("hard_search_history", Path("hard.sdk"), ("h",)),
-        ]
-        timings = {"easy_history": 210.4, "master_history": 390.8, "hard_search_history": 275.1}
+        self.assertEqual(
+            measure.FIXTURE_NAMES,
+            (
+                "easy_history",
+                "medium_history",
+                "hard_history",
+                "expert_history",
+                "master_history",
+                "master_hint_restart",
+                "daily_history",
+                "entered_test_game",
+                "entered_hard_search",
+            ),
+        )
+        candidates = [(n, Path(f"{n}.sdk"), (n,)) for n in measure.FIXTURE_NAMES]
+        timings = {n: 200.0 + i * 10.0 for i, n in enumerate(measure.FIXTURE_NAMES)}
+        timings["daily_history"] = 512.5
         name, path, sig, table = measure.select_slowest_kept(
             candidates, lambda n, _p, _s: timings[n]
         )
-        self.assertEqual(name, "master_history")
-        self.assertEqual(path, Path("master.sdk"))
-        self.assertEqual(sig, ("m",))
+        self.assertEqual(name, "daily_history")
+        self.assertEqual(path, Path("daily_history.sdk"))
+        self.assertEqual(sig, ("daily_history",))
         self.assertEqual(table, timings)
 
     def test_busy_starts_not_measured(self):
@@ -718,6 +732,110 @@ class OwnPuzzle(unittest.TestCase):
                 self.assertEqual(kept.read_bytes(), b"the puzzle of a person")
                 self.assertEqual(kept.stat().st_mtime_ns, 10**18)
                 self.assertEqual(os.listdir(kept.parent), ["puzzle.sdk"])
+
+    def test_isolation_lock_contention_proves_process_uses_isolated_lock(self):
+        probe_script = r"""
+import ctypes, os, subprocess, sys, tempfile, time
+from ctypes import wintypes as w
+from pathlib import Path
+
+root, exe_path = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(root / "tools"))
+import drive
+
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+k.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+k.CreateFileW.restype = w.HANDLE
+k.CloseHandle.argtypes = [w.HANDLE]
+u = ctypes.WinDLL("user32", use_last_error=True)
+u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+u.IsWindowVisible.argtypes = [w.HWND]
+
+def find_window(pid):
+    found = []
+    cls = ctypes.create_unicode_buffer(64)
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def cb(hwnd, _lp):
+        owner = w.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        u.GetClassNameW(hwnd, cls, 64)
+        if owner.value == pid and cls.value == "ImpossibleSDK.Window" and u.IsWindowVisible(hwnd):
+            found.append(hwnd)
+            return False
+        return True
+    u.EnumWindows(cb, 0)
+    return found[0] if found else None
+
+with tempfile.TemporaryDirectory(prefix="sudoku-lock-probe-") as tmp:
+    iso = Path(tmp)
+    sdir = iso / "Sudoku"
+    sdir.mkdir()
+    lock_path = sdir / "puzzle.sdk.lock"
+    kept_path = sdir / "puzzle.sdk"
+    # Hold the isolated lock exclusively (dwShareMode=0).
+    h_lock = k.CreateFileW(str(lock_path), 0xC0000000, 0, None, 2, 0x80, None)
+    invalid = ctypes.c_void_p(-1).value
+    assert h_lock and h_lock != invalid, f"CreateFileW failed: {ctypes.get_last_error()}"
+    env = {**os.environ, "LOCALAPPDATA": str(iso), "USERPROFILE": str(iso)}
+    proc = subprocess.Popen([str(exe_path)], env=env, cwd=str(iso))
+    try:
+        # Verify live process PEB env matches iso while blocked on lock.
+        live_env = drive.read_process_env(int(proc._handle))
+        want = drive._norm_win_path(iso)
+        for key in ("LOCALAPPDATA", "USERPROFILE"):
+            got = live_env.get(key, "")
+            assert drive._norm_win_path(got) == want, f"{key}={got!r} != {want!r}"
+        # While lock is held exclusively, Sudoku.exe must NOT create puzzle.sdk.
+        time.sleep(0.8)
+        assert not kept_path.exists(), "puzzle.sdk created despite exclusive lock held!"
+        # Release the exclusive lock and confirm Sudoku.exe creates puzzle.sdk and opens.
+        k.CloseHandle(h_lock)
+        h_lock = None
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not kept_path.exists():
+            time.sleep(0.05)
+        assert kept_path.exists(), "puzzle.sdk was not created after releasing isolated lock!"
+        deadline = time.monotonic() + 15
+        hwnd = None
+        while time.monotonic() < deadline and hwnd is None:
+            hwnd = find_window(proc.pid)
+            time.sleep(0.05)
+        assert hwnd is not None, "window did not appear after lock release"
+        u.PostMessageW(hwnd, 0x0010, 0, 0)
+        assert proc.wait(15) == 0
+        assert drive.lock_state(lock_path) != "held", "lock remained held after close"
+    finally:
+        if h_lock:
+            k.CloseHandle(h_lock)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(5)
+print("LOCK_CONTENTION_OK")
+"""
+        with tempfile.TemporaryDirectory(
+            dir=capture_root(), ignore_cleanup_errors=True
+        ) as folder:
+            kept = Path(folder) / "Sudoku/puzzle.sdk"
+            kept.parent.mkdir()
+            kept.write_bytes(b"the puzzle of a person")
+            os.utime(kept, ns=(10**18, 10**18))
+            env = {**os.environ, "LOCALAPPDATA": native(folder)}
+            if os.name != "nt":
+                env["WSLENV"] = f"{env.get('WSLENV', '')}:LOCALAPPDATA".strip(":")
+            done = run_windows(
+                [windows_python(), "-B", "-c", probe_script, native(ROOT), native(BUILD / "Sudoku.exe")],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(done.returncode, 0, f"{done.stdout}\n{done.stderr}")
+            self.assertIn("LOCK_CONTENTION_OK", done.stdout)
+            self.assertEqual(kept.read_bytes(), b"the puzzle of a person")
+            self.assertEqual(kept.stat().st_mtime_ns, 10**18)
+            self.assertEqual(os.listdir(kept.parent), ["puzzle.sdk"])
 
 
 if __name__ == "__main__":

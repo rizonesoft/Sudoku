@@ -40,6 +40,37 @@ POST_RELEASE_PREFIXES = (
 )
 BUILD_CMD = "python3 ../SDK/tools/app_build.py . --no-test --any-sdk"
 DOC_CHANGELOG_RE = re.compile(r"^##\s+(\d+\.\d+\.\d+)\b", re.MULTILINE)
+README_KEPT_RE = re.compile(r"%LOCALAPPDATA%\\[^\s]+puzzle\.sdk")
+
+
+def verify_archive_readme(zip_path, version, expected_kept_path):
+    """Read Sudoku/README.txt directly out of zip_path and verify required sections and kept path."""
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        try:
+            text = zf.read("Sudoku/README.txt").decode("utf-8")
+        except KeyError as err:
+            raise PackageError(f"{zip_path} is missing Sudoku/README.txt") from err
+    required = (
+        "Extract the Sudoku folder",
+        f"docs/releases/{version}.md",
+        "publisher is unknown",
+        "read-only folder",
+        "Nothing is sent anywhere",
+        "How to remove Sudoku",
+        "SOURCE.txt",
+        REPO_URL,
+    )
+    for phrase in required:
+        if phrase not in text:
+            raise PackageError(f"Sudoku/README.txt in {zip_path} is missing required text: {phrase!r}")
+    match = README_KEPT_RE.search(text)
+    if not match:
+        raise PackageError(f"Sudoku/README.txt in {zip_path} is missing kept puzzle path")
+    if match.group(0) != expected_kept_path:
+        raise PackageError(
+            f"Sudoku/README.txt kept puzzle path {match.group(0)!r} does not match {expected_kept_path!r}"
+        )
+    return text
 
 
 class PackageError(Exception):
@@ -793,7 +824,9 @@ def record_release(soak_path, measure_path, clean_path, repo_dir=ROOT, out_dir=N
         "frame_p95_ms",
     ):
         lines.append(f"| {key} | {soak['baseline'][key]} | {soak['final'][key]} |")
-    kept_path = clean.get("kept_path") or r"%LOCALAPPDATA%\Sudoku\puzzle.sdk"
+    kept_path = clean.get("kept_path")
+    if not isinstance(kept_path, str) or not re.fullmatch(README_KEPT_RE.pattern, kept_path):
+        raise PackageError("clean Windows result is missing kept_path")
     lines += [
         "",
         "## Clean Windows 11",
@@ -823,6 +856,7 @@ def parse_record(rec_path):
         ("Archive", "archive_name"),
         ("Archive SHA-256", "archive_sha256"),
         ("Program SHA-256", "program_sha256"),
+        ("Kept puzzle path", "kept_path"),
     ):
         match = re.search(rf"^- {re.escape(label)}: `([^`]+)`$", text, re.MULTILINE)
         if not match:
@@ -899,6 +933,52 @@ def _validate_record_metrics(rec_path):
             raise PackageError(f"release record missing passing check: {check_line}")
 
 
+def update_performance_doc(repo_dir=ROOT):
+    """Update the ## Release record section of docs/performance.md from docs/releases/<version>.md."""
+    _, version = read_app_json(repo_dir)
+    rec_path = Path(repo_dir) / "docs/releases" / f"{version}.md"
+    if not rec_path.is_file():
+        raise PackageError(f"release record is missing: {rec_path}")
+    rec = parse_record(rec_path)
+    rec_text = rec_path.read_text(encoding="utf-8")
+    perf_path = Path(repo_dir) / "docs/performance.md"
+    if not perf_path.is_file():
+        raise PackageError(f"performance document is missing: {perf_path}")
+    perf_text = perf_path.read_text(encoding="utf-8")
+    marker = "## Release record\n"
+    if marker not in perf_text:
+        raise PackageError(f"{perf_path} is missing {marker.strip()!r} section")
+    prefix = perf_text.split(marker, 1)[0]
+    start_section = rec_text.split("## Start, memory, and rest\n", 1)[1].split(
+        "\n## Endurance\n", 1
+    )[0].strip()
+    endurance_section = rec_text.split("## Endurance\n", 1)[1].split(
+        "\n## Clean Windows 11\n", 1
+    )[0].strip()
+    block = [
+        "## Release record",
+        "<!-- D01 T01 §26 -->",
+        "",
+        f"Each release archive has its own committed record in `docs/releases/<version>.md` written by `tools/package.py --record`, so recording a release updates only that single page. The figures below come from commit `{rec['source_commit']}` (SDK `{rec['sdk_commit']}`, archive `{rec['archive_sha256']}`, program `{rec['program_sha256']}`).",
+        "",
+        "### Start, memory, and rest",
+        "",
+        start_section,
+        "",
+        "### Endurance",
+        "",
+        endurance_section,
+        "",
+        f"The current release record is [docs/releases/{version}.md](releases/{version}.md).",
+        "",
+    ]
+    tmp_perf = perf_path.with_name(f".{perf_path.name}.tmp")
+    tmp_perf.write_text(prefix + "\n".join(block), encoding="utf-8")
+    os.replace(tmp_perf, perf_path)
+    print(f"updated {perf_path}")
+    return 0
+
+
 def check_release(repo_dir=ROOT, out_dir=None):
     _, version = read_app_json(repo_dir)
     rec_path = Path(repo_dir) / "docs/releases" / f"{version}.md"
@@ -960,6 +1040,7 @@ def check_release(repo_dir=ROOT, out_dir=None):
             f"release inputs changed since {rec['source_commit'][:7]}: {', '.join(stale)}"
         )
 
+    verify_archive_readme(zip_path, version, rec["kept_path"])
     with zipfile.ZipFile(zip_path, "r") as zf:
         source_txt = zf.read("Sudoku/SOURCE.txt").decode("utf-8")
     urls = re.findall(r"^(?:Sudoku|Impossible SDK) source: (\S+)$", source_txt, re.MULTILINE)
@@ -1012,6 +1093,7 @@ def main(argv=None):
     parser.add_argument("--commit", default="HEAD")
     parser.add_argument("--out-dir", type=Path)
     parser.add_argument("--record", action="store_true")
+    parser.add_argument("--update-performance", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--soak", type=Path)
     parser.add_argument("--measure", type=Path)
@@ -1022,6 +1104,8 @@ def main(argv=None):
             if not (args.soak and args.measure and args.clean):
                 parser.error("--record requires --soak, --measure, and --clean")
             return record_release(args.soak, args.measure, args.clean, out_dir=args.out_dir)
+        if args.update_performance:
+            return update_performance_doc()
         if args.check:
             return check_release(out_dir=args.out_dir)
         return package_release(commit=args.commit, out_dir=args.out_dir)
