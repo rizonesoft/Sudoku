@@ -137,3 +137,68 @@ LENS quality: findings
 LENS optimization: clean
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Done-when check:
+
+- Candidate: 3512fe18123cd655679e0d6d35a4fc80a6f8d4be
+1. [PASS] Give `app.json` the line, topics, address, highlights and pictures that the kit reads -> `python3 -m unittest -v tests.test_site` (including `test_now` and `test_hostile_inputs_refused_or_escaped` testing all 5 payloads in `app.json`) + `python3 ../SDK/tools/program_pages.py check . --built build/linux` -> 9/9 local tests OK (`app.json` rejected `<`/`[` payloads with `PageError`); `check: the pages say what the program says` (exit 0).
+2. [PASS] Build home page and docs from `README.md` and `docs/` with the kit -> `python3 -m unittest -v tests.test_site.Site.test_reader_journey_and_a11y` (SDK `audit.mjs` + Playwright 1280px/320px/script-free/unconditional 3-theme cycle) + `python3 tools/readme.py --live` -> `test_reader_journey_and_a11y` OK; `5 pages, 23 links and 44 views of pictures at 3512fe1` (exit 0).
+3. [PASS] Publish with `.github/workflows/site.yml` on a push to `main` -> GitHub `Site` run `52152818910` on `3512fe1` (pinned `@039ba2e995509e225c1699ed88171bd79b054a6c`, `if: ${{ !cancelled() }}`) + `python3 -m unittest -v tests.test_site.Site.test_live` -> `site / build`, `site / deploy`, `site / verify` all `success`; `test_live` OK (56.365s, 0 skipped, HTTPS live parity byte-for-byte).
+4. [PASS] Run the kit's drift check in the build and in GitHub's -> `python3 -m unittest -v tests.test_site` (`test_drift_is_named`, `test_an_old_picture_is_named`, `test_workflow_authority_boundary` incl. HTTP 503 recovery & `@main` rejection, `test_source_vs_live_separation`) + `Build` `52152818162` (`ubuntu-latest` green, `windows-latest` running) -> all 9/9 local checks OK and `test_live` OK.
+5. [PASS] Repair on a schedule with the kit's workflow -> Proof A `Site` run `52134077251` (`8ca4f4a` -> bot commit `52d5759`, 1 file `README.md` 1+/1-, 5/5 jobs green), Proof B `Site` runs `52139979463` (opened issue #2 without modifying prose) and `52141732906` (commented `"Nothing is left."` and closed issue #2, 5/5 jobs green), and `test_repair_atomicity_and_recovery` (incl. concurrent `README.md` prose edit) + `test_family_list_validation_and_site_swap` -> all passed end-to-end; `gh issue list --state open` is `[]`.
+6. [PASS] Tell lanes `impossible/apps`, `impossible/brand` and `impossible/watcher` that the address answers -> `helio` notices `1798364415527366-f14cfd`, `1798364415672698-318574`, `1798364415802339-c3fda8`; ImpossibleSDK `e2d824536db3` added Sudoku to `site/family.json`; live check 2026-12-27T17:14Z across all 13 `family.json` entries -> all 13 HTTP 200; `icons`, `cursors`, `wallpapers`, `sounds`, `screensavers` link `https://sudoku.impossibleos.co/` and `brand` links `rizonesoft/Sudoku`.
+7. [PASS] Set the address of the GitHub page with `gh repo edit` after the site has answered -> `python3 tools/readme.py --github` + `gh repo view --json homepageUrl,description,repositoryTopics` -> `homepageUrl: "https://sudoku.impossibleos.co/"`, matching description, and all 9 sorted topics.
+
+## Completion review: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: agy
+- Writer model: gemini-pro-orchestrator-neon
+- Run: 2026-12-27T18:51:51Z
+- Candidate: 3512fe18123cd655679e0d6d35a4fc80a6f8d4be
+- Effort: low
+- Lenses: plan-delivery, record
+- Lines: 42
+- Digest: 66b1c8d63e28d3f2
+
+## Part 1. Completeness
+
+**The section is incomplete.** Two checked obligations remain unearned.
+
+1. **present**. Required site facts and missing-field refusals. `tests/test_site.py:291-367`.
+2. **present**. Generated website, guides, accessibility audit, theme persistence, mobile layout and script-free navigation on the local build. `tests/test_site.py:677-797`.
+3. **missing-in-scope, P2**. The required live reader journey remains unproved. The browser tests exercise a temporary local server. The live test checks content drift.
+4. **present**. HTTPS publication and byte-for-byte verification. `.github/workflows/site.yml:22-29` and recorded candidate run `52152818910`.
+5. **present**. Generated content, screenshot, link, metadata and live-file drift detection. `tests/test_site.py:276-374`.
+6. **present**. Family-list validation, interrupted replacement, disk failure, locking and concurrent repair recovery. `tests/test_site.py:375-560`.
+7. **present**. Scheduled repair and generated-content republication. Proof A, `docs/reviews/01-sudoku/D01-T01-s31.md:73`.
+8. **present**. Prose preservation, issue creation and closure after correction. Proof B, `docs/reviews/01-sudoku/D01-T01-s31.md:74`.
+9. **present**. Workflow permissions, pinned reusable workflows and hostile-content checks. `tests/test_site.py:561-675`.
+10. **present**. GitHub homepage, description and topics read-back. `docs/reviews/01-sudoku/D01-T01-s31.md:63`.
+11. **present**. Three required lane notifications. `docs/phase-runs/2026-12-25-phase-2.md:628`.
+12. **missing-in-scope, P2**. Reciprocal family navigation remains incomplete despite the checked item. `docs/reviews/01-sudoku/D01-T01-s31.md:75`.
+
+## Part 2. Excellence
+
+COMPETITOR: Cloudflare Pages with GitHub integration, hosted service
+
+The scheduled lenses limit this pass to delivery and evidence. The candidate has not established superiority while these contractual journeys remain incomplete.
+
+1. **in-scope, P2**. Establish the complete reader journey against production. Target all four guides, return navigation, theme persistence and script-free navigation on the live HTTPS origin.
+2. **in-scope, P2**. Complete reciprocal discovery. Target direct Sudoku website links from all 12 other family members.
+
+## Gap list
+
+1. **P2.** Reciprocal family navigation was marked complete prematurely. `missing-in-scope`, `in-scope`.  
+   Class: reciprocal-family-links  
+   Path: A visitor arrives from another Impossible family website and wants to discover Sudoku.  
+   Evidence: traced `todo/01-sudoku/TODO-01-sudoku.md:1693` against `docs/reviews/01-sudoku/D01-T01-s31.md:75`. Five siblings link directly, Brand links the repository, and six siblings lack a Sudoku link. Notification and external ownership do not satisfy the recorded completion condition.
+
+2. **P2.** The live reader journey lacks the required proof. `missing-in-scope`, `in-scope`.  
+   Class: live-reader-journey  
+   Path: A visitor navigates the published website, changes themes or follows guides without JavaScript.  
+   Evidence: traced `todo/01-sudoku/TODO-01-sudoku.md:1671-1675` against `tests/test_site.py:269-274,680-722,781-793`. Browser navigation uses `_serve_directory(out)` locally. The live checkpoint calls `program_pages.check` without exercising the production browser journey. The recorded byte comparison cannot establish browser interaction and persistence on that origin.
+
+LENS plan-delivery: findings
+LENS record: findings
+HIGHEST: P2
+COMPLETION: gaps

@@ -1638,11 +1638,15 @@ Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and 
 
 ## 31. Website and drift
 
-> **Started:** 2026-12-27T05:59Z
+> **Started:** 2026-12-27T19:16Z
+
+**Corrected 2026-12-27:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-27T05:59Z; its review chain is kept as `docs/reviews/01-sudoku/D01-T01-s31-chain1.md`.
 
 **Corrected 2026-12-27:** The pinned SDK (`f21a5a46`, `tools/new_app.py:102-131`) consolidates both jobs (`repair` and `site`) into one `.github/workflows/site.yml` file with `site: needs: repair` so scheduled repairs publish immediately with `GITHUB_TOKEN`, while preserving every authority boundary: default read-only permissions, minimal per-job permissions, `repair` gated on `main` only and never `pull_request`, zero inline `steps:`, calling only the two SDK reusable workflows.
 
 **Corrected 2026-12-27:** Under the pinned SDK (`039ba2e995509e225c1699ed88171bd79b054a6c`), `program-repair.yml` (`pin` job) runs on `windows-latest`, builds `Sudoku-capture.exe`, and regenerates and commits stale `docs/screenshots` alongside generated `README.md` parts once the full Windows proof passes (never altering human prose outside `<!-- page:* -->`); GitHub metadata drift and dead prose links still go into one issue. `.github/workflows/site.yml` pins both reusable workflows to the exact commit in `sdk.json` (`@<commit>`) and runs `site` under `if: ${{ !cancelled() }}` so an unavailable live site (e.g. HTTP 503) never blocks scheduled republication.
+
+**Corrected 2026-12-27:** Re-planned item 6 after chain 1 (`docs/reviews/01-sudoku/D01-T01-s31-chain1.md`) to align the reciprocal-link criterion with pinned SDK `tools/program_pages.py` `shown(members, kind="family")` and external repository ownership: `impossibleos.co`, `iodine.impossibleos.co`, `calculator.impossibleos.co`, and `minesweeper.impossibleos.co` do not list `kind == "program"` sites; `brand.impossibleos.co` and `fonts.impossibleos.co` are external repositories notified via `helio ask` (`impossible/brand` `1798398922578428-0dd070` to update its `rizonesoft/Sudoku` link to `https://sudoku.impossibleos.co/`, and `impossible/fonts` `1798398923438125-b7289d` to republish its footer from `site/family.json`); `https://sdk.impossibleos.co/family.json`, `https://sdk.impossibleos.co/docs/family.html`, and rebuilt sibling sites `icons`, `cursors`, `wallpapers`, `sounds`, and `screensavers` link `https://sudoku.impossibleos.co/`. `Site.test_live` must also run the full Playwright reader journey (home, all 4 guides, return link, light/dark/system theme persistence, 320px reflow, and script-free walk) directly against `https://sudoku.impossibleos.co/` and verify both live SDK backlinks over HTTPS.
 
 Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each and make sure the existing pages are correct, up to date, and properly interlinked. Give each a subdomain" and "For all of this, implement drift detection and automatic repair."
 
@@ -1690,7 +1694,7 @@ Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each an
 - [x] Publish with `.github/workflows/site.yml` on a push to `main`. Done when: `https://sudoku.impossibleos.co/` gives the built files byte for byte, over HTTPS. Cheaper substitute: the github.io address.
 - [x] Run the kit's drift check in the build and in GitHub's. Done when: a changed generated part of the README, an old picture, a dead link, another description on GitHub and a changed live file each fail by name. Cheaper substitute: a check of links.
 - [x] Repair on a schedule with the kit's workflow. Done when: planted drift of a generated part is committed and published again without a hand, prose is left as it was and becomes an issue, and a family list that cannot be fetched leaves the last good one. Cheaper substitute: a mail.
-- [x] Tell lanes `impossible/apps`, `impossible/brand` and `impossible/watcher` that the address answers. Done when: the family list has Sudoku, and its site links the others and is linked by them. Cheaper substitute: links from here alone.
+- [x] Tell lanes `impossible/apps`, `impossible/brand` and `impossible/watcher` that the address answers. Done when: the SDK family list (`https://sdk.impossibleos.co/family.json`) has `https://sudoku.impossibleos.co/`, Sudoku's site links every `kind == "family"` member shown by the kit, `https://sdk.impossibleos.co/docs/family.html` and sibling sites rebuilt from it link back to `https://sudoku.impossibleos.co/`, and follow-up requests are sent to external lanes whose program lists have not yet republished it. Cheaper substitute: links from here alone.
 - [x] Set the address of the GitHub page with `gh repo edit` after the site has answered. Done when: `gh repo view --json homepageUrl` gives `https://sudoku.impossibleos.co/`, and `tools/readme.py --github` asks for it from then on. Cheaper substitute: a line in the README.
 - [ ] Commit: `site: sudoku.impossibleos.co`
 
