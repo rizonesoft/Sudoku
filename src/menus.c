@@ -186,7 +186,7 @@ static bool place(View *v, bool touch) {
     return true;
 }
 /* The row is in sight beside the arrows at the ends. */
-void menu_reveal(View *v, size_t row) {
+static void scroll_row(View *v, size_t row) {
     im_menu *m = &v->menus.menu;
     im_rect r = v->menus.rows[row].bounds, view = m->layout.viewport;
     im_fixed last = m->layout.extent - m->layout.height;
@@ -197,11 +197,21 @@ void menu_reveal(View *v, size_t row) {
     m->offset = m->offset > last ? last : m->offset;
     m->offset = m->offset < 0 ? 0 : m->offset;
 }
+void menu_reveal(View *v, size_t row) {
+    im_menu *m = &v->menus.menu;
+    im_fixed before = m->offset;
+    scroll_row(v, row);
+    if (m->offset != before) {
+        m->scrolled = true;
+        im_menu_restore_selection(m);
+    }
+}
 /* The keyboard is on this row. */
 void menu_focus(View *v, size_t row) {
-    menu_reveal(v, row);
+    scroll_row(v, row);
     v->menus.menu.focus = row;
     v->menus.menu.keyboard = true;
+    v->menus.menu.scrolled = false;
 }
 
 bool menu_open(View *v, Command owner, bool touch, bool keyboard) {

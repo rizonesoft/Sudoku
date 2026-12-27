@@ -1623,9 +1623,14 @@ static int low_window(void) {
     im_peer_id first = look("Fill in all notes");
     CHECK(m->menu.layout.extent > m->menu.layout.height && in_sight(first, top, bottom));
     CHECK(out_of_sight(last));
+    im_peer_info first_info;
+    CHECK(im_peer_get_info(t, first, &first_info) == IM_PEER_OK);
     CHECK(accessible_focus(&reader, last) && in_sight(last, top, bottom) && t->focused_peer == last);
     CHECK(out_of_sight(first) && im_peer_scroll_into_view(t, first) == IM_PEER_OK);
-    CHECK(in_sight(first, top, bottom) && t->focused_peer == last && frame());
+    CHECK(in_sight(first, top, bottom) && out_of_sight(last) && t->focused_peer == first_info.parent &&
+          frame());
+    CHECK(in_sight(first, top, bottom) && out_of_sight(last) && t->focused_peer == first_info.parent);
+    CHECK(accessible_focus(&reader, last) && in_sight(last, top, bottom) && t->focused_peer == last);
     CHECK(press_key(27, 0));
     view.client_height = 300 * IM_ONE;
     // A finger and a pen move the lines, and a client has them where they are now.

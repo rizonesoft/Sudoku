@@ -1011,9 +1011,11 @@ static bool leaves(void) {
     window_event(&v, &gone, &c);
     if (c || menu_frame(&v) || !menu_shown(&v))
         return false;
-    over.y -= 60;
+    im_rect first = shown(0, false);
+    over.x = (first.left + first.right) / (2 * IM_ONE);
+    over.y = (first.top + first.bottom) / (2 * IM_ONE);
     window_event(&v, &over, &c);
-    if (v.menus.menu.hover == SIZE_MAX)
+    if (v.menus.menu.hover != 0)
         return false;
     window_event(&v, &gone, &c);
     if (c || v.menus.menu.hover != SIZE_MAX)
