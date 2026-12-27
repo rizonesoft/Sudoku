@@ -27,7 +27,7 @@ Sudoku with a generator, a solver and hints that explain themselves, for Windows
 <!-- page:status -->
 
 > [!NOTE]
-> **Status: proof-a drift.** It is being built, and parts of it are missing.
+> **Status: no release yet.** It is being built, and parts of it are missing.
 
 <!-- /page:status -->
 
