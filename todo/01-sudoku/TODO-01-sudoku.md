@@ -1638,6 +1638,10 @@ Operator's request, 2026-12-22 20:53: "For Sudoku, Minesweeper, Calculator, and 
 
 ## 31. Website and drift
 
+> **Started:** 2026-12-27T05:59Z
+
+**Corrected 2026-12-27:** The pinned SDK (`f21a5a46`, `tools/new_app.py:102-131`) consolidates both jobs (`repair` and `site`) into one `.github/workflows/site.yml` file with `site: needs: repair` so scheduled repairs publish immediately with `GITHUB_TOKEN`, while preserving every authority boundary: default read-only permissions, minimal per-job permissions, `repair` gated on `main` only and never `pull_request`, zero inline `steps:`, calling only the two SDK reusable workflows.
+
 Operator's request, 2026-12-22 20:53: "We should create GitHub Pages for each and make sure the existing pages are correct, up to date, and properly interlinked. Give each a subdomain" and "For all of this, implement drift detection and automatic repair."
 
 **What is there:** GitHub Pages is on for this repository with the build type workflow, and `sudoku.impossibleos.co` is claimed and points to it. Nothing is published there.

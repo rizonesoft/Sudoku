@@ -1,0 +1,5 @@
+# What the tests need beside Python, for GitHub and for a computer of your own.
+--only-binary :all:
+numpy==2.3.5
+pillow==13.0.0
+playwright==1.66.1
