@@ -98,7 +98,7 @@ Sudoku with a generator, a solver and hints that explain themselves, for Windows
 ## How do you play?
 <!-- D01 T01 §14, §15, §16 -->
 
-Choose a square and press a digit. The arrow keys, a mouse, a finger and a pen all do. [How to play](docs/guide/playing.md) has every key, how a hint works and what Check tells you.
+Choose a square and press a digit. The arrow keys, a mouse, a finger and a pen all do. [How to play](docs/guide/missing-proof.md) has every key, how a hint works and what Check tells you.
 
 ## Where is my puzzle kept?
 <!-- D01 T01 §8 -->
