@@ -829,6 +829,17 @@ def receipts_before_writer_model(root):
     return _frozen(root, "before_writer_model")
 
 
+def _report_as_frozen(root, report, text):
+    """The commit the older receipts were frozen from when a findings file still reads as it did there, else None: the
+    digest in LEGACY_RECEIPTS covers the receipt alone, so only the text of that commit vouches for the lines under it."""
+    rev = json.loads(read_text(Path(root) / receipts_folder(root) / LEGACY_RECEIPTS)).get("before_writer_model_rev")
+    if not isinstance(rev, str) or not re.fullmatch(r"[0-9a-f]{40}", rev):
+        return None
+    then = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{report}"], capture_output=True, timeout=30)
+    same = then.returncode == 0 and then.stdout.decode("utf-8", "replace").replace("\r\n", "\n") == text.replace("\r\n", "\n")
+    return rev if same else None
+
+
 LIVE_RECEIPT_FILE = re.compile(r"^d(\d{2})-t(\d{2})-s([1-9]\d*)\.json$")
 
 
@@ -1011,9 +1022,10 @@ def capped_lines(dispatch, found, final):
     return out
 
 
-def _capped_implemented_shas(dispatch, item_body, ref_defs, root):
+def _capped_implemented_shas(dispatch, item_body, ref_defs, root, several=False):
     """Extract the single resolving commit SHA cited by an assembled `- Implemented:` item body, using the same
-    visibility, cardinality, and exact-commit rules as `review-dispatch.py`'s `validate_implemented_item`."""
+    visibility, cardinality, and exact-commit rules as `review-dispatch.py`'s `validate_implemented_item`. With
+    `several`, every commit it cites, all of them resolving: an older line could name the commit it replaced as well."""
     masked = dispatch._mask_filed_hidden_spans(item_body, ref_defs=ref_defs, mask_parens=True)
     semi = masked.find(";")
     if semi != -1:
@@ -1024,7 +1036,7 @@ def _capped_implemented_shas(dispatch, item_body, ref_defs, root):
     shas, _commit_toks, bad_shas, _visible_outer = dispatch._extract_implemented_shas(
         pre_raw, ref_defs=ref_defs, seen={}, repo_root=root
     )
-    if bad_shas or len(shas) != 1:
+    if bad_shas or (len(shas) != 1 and not several):
         return []
     return shas
 
@@ -1177,7 +1189,7 @@ def plan_record(root, report, ref, commits=None, start=None):
     section's own findings file (so another section's plan review cannot stand in for it), holds exactly one plan
     review returned by a reviewer of another model family, ending in the plan prompt's `PLAN:` and `OVERALL:` verdict
     lines, and its candidate is the commit the build began at (`start`) or an ancestor of it, except when the section has
-    a kept chain from `replan` (`kept_chain_files`), where its candidate must equal `start` (the correction commit)."""
+    a kept chain from `replan` (`kept_chain_files`), where its candidate must be `start` (the correction commit) or a plan-only refinement of it, never an earlier one."""
     require(isinstance(report, str), f"receipt plan is malformed: {ref}")
     require(not KEPT_CHAIN.search(report),
             f"{report} is a kept earlier review chain (`replan`): --plan names the section's own findings file: {ref}")
@@ -1205,24 +1217,30 @@ def plan_record(root, report, ref, commits=None, start=None):
     if start is not None:  # stamping: the plan was reviewed before the build began
         ancestor = _git(root, "merge-base", "--is-ancestor", candidate, start, timeout=30)
         plan_only = False
-        if ancestor.returncode != 0 and not kept_chain_files(root, ref):
+        if ancestor.returncode != 0:
             # Allow plan-only refinement commits between `start` and `candidate` (such as revising the section after
             # an incomplete plan-review attempt) when every changed file in `start..candidate` is inside `todo/` or
             # the receipts folder (findings and receipts, another section's too), with zero code or test files touched.
             fwd = _git(root, "merge-base", "--is-ancestor", start, candidate, timeout=30)
             if fwd.returncode == 0:
-                diff = _git(root, "diff", "--no-renames", "--name-only", f"{start}..{candidate}", timeout=30)
-                changed = [ln.strip() for ln in diff.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
-                plan_only = diff.returncode == 0 and bool(changed) and all(
+                # each commit's own files, not the two ends compared: code that came and went again was built all the same.
+                # A merge's own files are where it differs from the merge git makes itself: `-m` would list what each
+                # side built before they met, and `-c` would miss a merge that takes the other side's old file and so
+                # undoes code. For more than two parents git cannot say, so such a merge is never plan-only.
+                diff = _git(root, "log", "--remerge-diff", "--no-renames", "--name-only", "-z",
+                            "--format=", f"{start}..{candidate}", timeout=30)
+                octopus = _git(root, "rev-list", "--min-parents=3", f"{start}..{candidate}", timeout=30)
+                changed = [f for f in diff.stdout.decode("utf-8", "replace").split("\0") if f]
+                plan_only = diff.returncode == octopus.returncode == 0 and not octopus.stdout.strip() and bool(changed) and all(
                     f.startswith(("todo/", f"{receipts_folder(root)}/")) for f in changed
                 )
         require(ancestor.returncode == 0 or plan_only,
                 f"the plan review's candidate {candidate} is not the commit the build began "
                 f"at ({start}) or an ancestor of it: review the plan before the build: {ref}")
         if kept_chain_files(root, ref):
-            require(candidate == start,
-                    f"the re-planned section's plan review must review the correction commit ({start}), not an "
-                    f"earlier commit ({candidate}): {ref}")
+            require(candidate == start or plan_only,
+                    f"the re-planned section's plan review must review the correction commit ({start}) or a "
+                    f"plan-only commit after it, not an earlier commit ({candidate}): {ref}")
     return {"report": report, "candidate": candidate, "reviewer": entry["reviewer"], "model": entry["model"],
             "effort": entry["effort"], "lenses": entry["lenses"] or []}
 
@@ -1238,6 +1256,24 @@ def committed_pin(root, sha, ref):
         raise Refused(f"the reviewer pin at {sha} does not load: {exc}: {ref}") from None
     require("schedule" in pin, f"the reviewer pin at {sha} has no [schedule] to check the reviews against: {ref}")
     return pin
+
+
+def stood_in(entry, routed, writer, pin, root, sha, ref):
+    """Whether the pin's [fallback] reviewed this pass because the routed reviewer returned none: the findings name both.
+    A section that began before its pin had one is held to the pin at the stamped commit. Which of several stand-ins it was
+    does not matter: their order is a matter of cost, and a pin that gains one leaves the reviews already made standing."""
+    dispatch = review_dispatch()
+    fallbacks_for = getattr(dispatch.review_pin, "fallbacks_for", None)
+    if fallbacks_for is None:  # a reviewer kit from before a pin could name several
+        fallback_for = getattr(dispatch.review_pin, "fallback_for", lambda pin, writer: None)
+        def fallbacks_for(pin, writer):
+            return [entry for entry in (fallback_for(pin, writer),) if entry]
+    if routed not in [s["reviewer"] for s in entry["skipped"]]:
+        return False
+    if "fallback" not in pin:
+        pin = {**pin, "fallback": committed_pin(root, sha, ref).get("fallback")}
+    return entry["reviewer"] == dispatch.review_pin.FALLBACK and \
+        (entry["cli"], entry["model"]) in [(s["cli"], s["model"]) for s in fallbacks_for(pin, writer)]
 
 
 def pin_schedule(root, sha, ref):
@@ -2008,6 +2044,7 @@ def three_pass_ok(root, data, ref, found, stamping=False):
     redesign_fn = getattr(dispatch, "redesign_needed", None)
     terminal_fn = getattr(dispatch, "terminal_recurrence", None)
     before_strict = root is not None and receipts_before_strict_redesign(root).get(ref) == receipt_digest(data)
+    from_before = not stamping and receipts_before_writer_model(root).get(ref) == receipt_digest(data)
     supports_reject = False
     if redesign_fn is not None:
         import inspect
@@ -2060,7 +2097,7 @@ def three_pass_ok(root, data, ref, found, stamping=False):
         require(routed is not None, f"the {name} names writer {writer!r}, which the section's pin does not route: {ref}")
         want = (routed, pin["reviewers"][routed]["cli"], pin["reviewers"][routed]["model"])
         got = (entry["reviewer"], entry["cli"], entry["model"])
-        require(got == want, f"the {name} was reviewed by {got[0]} ({got[2]} via {got[1]}), not the reviewer "
+        require(got == want or stood_in(entry, routed, writer, pin, root, sha, ref), f"the {name} was reviewed by {got[0]} ({got[2]} via {got[1]}), not the reviewer "
                              f"{want[0]} ({want[2]} via {want[1]}) the section's pin routes {writer!r} to: {ref}")
     worst = dispatch.review_pin.declared_highest(chain[-1][1]["review"])
     below = "blocking" in schedule and not dispatch.review_pin.blocks(schedule, worst)
@@ -2113,13 +2150,20 @@ def three_pass_ok(root, data, ref, found, stamping=False):
         raw_text = (Path(root) / data["completion"]["report"]).read_bytes().decode("utf-8")
         doc_ref_defs = dispatch._collect_ref_defs(raw_text.splitlines())
         fixes, notes = [], []
+        # Before these rules a stamp named the reviewed commit itself, its fix came after it, and a fix line could name
+        # the commit it replaced as well. An older receipt that is unchanged since is held to what was asked then.
+        frozen = from_before and _report_as_frozen(root, data["completion"]["report"], raw_text)
+        end = frozen if frozen and sha == last else sha
         for nonblank, raw in dispatch._writer_tails_after(found, chain[-1][1]):
             lines = nonblank if raw is None else raw
             notes += [line for line in nonblank if FILED.match(line) or IMPLEMENTED.match(line)]
             for _first, body in dispatch._iter_implemented_items(lines):
                 shas = _capped_implemented_shas(dispatch, body, doc_ref_defs, root)
+                if not shas and frozen:
+                    shas = [full for full in _capped_implemented_shas(dispatch, body, doc_ref_defs, root, several=True)
+                            if full != last and is_ancestor(root, last, full) and is_ancestor(root, full, end)]
                 require(bool(shas) and all(
-                    full != last and is_ancestor(root, last, full) and is_ancestor(root, full, sha)
+                    full != last and is_ancestor(root, last, full) and is_ancestor(root, full, end)
                     for full in shas
                 ), f"the {verdict} section's fix ({_first!r}) is not a commit after the last reviewed one and at or "
                    f"before the stamped one: {ref}")
@@ -2142,7 +2186,7 @@ def three_pass_ok(root, data, ref, found, stamping=False):
             silent = [n for n in owed if not any(re.search(rf"\b(?:gap|finding) {n}\b", line, re.I) for line in notes)]
             require(not silent, f"completion verdict completed needs each finding of the last returned review named "
                                 f"as 'gap <N>' on an '- Implemented:' line (missing: {', '.join(silent)}): {ref}")
-            require(sha in fixes, f"completion verdict completed stamps the newest fix's commit, not {sha}: {ref}")
+            require(sha in fixes or end != sha, f"completion verdict completed stamps the newest fix's commit, not {sha}: {ref}")
             require(contract_kept(root, ref, last, sha),
                     f"the section's contract changed after the last review: {ref} (restore the reviewed text)")
     require(last == sha or (verdict in ("capped", "completed") and is_ancestor(root, last, sha)),
