@@ -1036,6 +1036,66 @@ class CommandLine(unittest.TestCase):
                 self.assertIn("audit_rate needs a finite number from 0 to 1", done.stderr)
 
 
+class Fallback(Cases):
+    SOUND = '\n[fallback]\ncli = "agy"\nmodel = "gemini-4-neon-high"\n'
+
+    def test_a_sound_fallback_loads_without_faults(self):
+        for base in (HEAD, ROTATION, THREE_PASS):
+            text = base + self.SOUND
+            self.assertEqual(load(text)["fallback"], {"cli": "agy", "model": "gemini-4-neon-high"})
+            self.assertEqual(review_pin.faults(data=text.encode("utf-8")), [])
+
+    def test_a_bad_cli_or_model_refuses_and_faults_reports_it(self):
+        for old, new, needle in (('cli = "agy"', 'cli = "bash"', "reviewer 'fallback' needs cli"),
+                                 ('"gemini-4-neon-high"', "123", "reviewer 'fallback' has a malformed model")):
+            with self.subTest(needle=needle):
+                text = HEAD + self.SOUND.replace(old, new)
+                self.refuses(text, needle)
+                (found,) = review_pin.faults(data=text.encode("utf-8"))
+                self.assertIn(needle, found)
+
+    TWO = '\n[[fallback]]\ncli = "opencode"\nmodel = "openai/gpt-6.3-astra"\n\n[[fallback]]\ncli = "agy"\nmodel = "gemini-4-neon-high"\n'
+
+    def test_several_stand_ins_load_in_their_order_each_for_the_writers_it_may_review(self):
+        for base in (HEAD, ROTATION, THREE_PASS):
+            pin = load(base + self.TWO)
+            self.assertEqual(review_pin.faults(data=(base + self.TWO).encode("utf-8")), [])
+            self.assertEqual([e["cli"] for e in review_pin.fallbacks_for(pin, "claude")], ["opencode", "agy"])
+            self.assertEqual([e["cli"] for e in review_pin.fallbacks_for(pin, "agy")], ["opencode"])
+            self.assertEqual([e["cli"] for e in review_pin.fallbacks_for(pin, "codex")], ["agy"])
+            self.assertEqual(review_pin.fallback_for(pin, "claude")["cli"], "opencode")
+
+    def test_opencode_reviews_with_openai_s_models_only_and_never_as_the_routed_reviewer(self):
+        for model in ("anthropic/claude-opus-5-6", "gpt-6.3-astra", "opencode/big-pickle", "openai/x#high"):
+            self.refuses(HEAD + self.TWO.replace("openai/gpt-6.3-astra", model), "must be one of OpenAI's")
+        gemini = self.TWO.replace("opencode", "opencode-gemini")
+        self.refuses(HEAD + gemini, "must be one of Google's")
+        self.refuses(HEAD + gemini.replace("openai/gpt-6.3-astra", "google/gemma-4"), "must be one of Google's")
+        load(HEAD + gemini.replace("openai/gpt-6.3-astra", "google/gemini-4-neon"))
+        routed = HEAD.replace('cli = "codex"', 'cli = "opencode"').replace('model = "gpt-', 'model = "openai/gpt-')
+        self.assertNotEqual(routed, HEAD)
+        self.refuses(routed, "it can only stand in")
+
+    def test_the_same_stand_in_twice_or_more_than_three_refuse(self):
+        one = '\n[[fallback]]\ncli = "agy"\nmodel = "gemini-4-neon-high"\n'
+        self.refuses(HEAD + one * 2, "names one reviewer twice")
+        self.refuses(HEAD + "".join(one.replace("neon-high", f"neon-{n}") for n in range(4)), "one to three")
+
+    def test_a_fallback_that_cannot_run_the_scheduled_efforts_refuses(self):
+        # The stamp holds every pass to the scheduled effort, so such a stand-in's review could never close a section.
+        orchestrator = THREE_PASS + self.SOUND.replace("gemini-4-neon-high", "gemini-pro-orchestrator")
+        self.refuses(orchestrator, "reviewer 'fallback'", "manages its own effort")
+        self.assertIn("manages its own effort", " ".join(review_pin.faults(data=orchestrator.encode("utf-8"))))
+        # A schedule at `max` (a Claude reviewer takes it) with a Codex stand-in that does not.
+        claude = THREE_PASS.replace('cli = "codex"\nmodel = "gpt-6.2-astra"', 'cli = "claude"\nmodel = "claude-opus-5-5"') \
+            .replace('claude = ["astra"]', 'codex = ["astra"]') \
+            .replace('[schedule.completion]\neffort = "medium"', '[schedule.completion]\neffort = "max"')
+        load(claude)
+        codex = claude + '\n[fallback]\ncli = "codex"\nmodel = "gpt-6.2-astra"\n'
+        self.refuses(codex, "[fallback]", "max")
+        self.assertIn("max", " ".join(review_pin.faults(data=codex.encode("utf-8"))))
+
+
 class SameFamily(Cases):
     """`same_family = ["codex"]`: Codex may review a Codex runner's work; no other writer may opt in."""
     CODEX = THREE_PASS.replace("schema_version = 1\n", 'schema_version = 1\nsame_family = ["codex"]\n', 1) \
