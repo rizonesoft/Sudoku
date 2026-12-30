@@ -71,9 +71,11 @@ codex = ["astra"]
 # effort, then one lens per round until a round is clean), replace this block
 # with the rotation block shown in kits/reviewer/README.md of the SDK. Delete
 # the whole [schedule] to review every round at the reviewer's own effort.
+# A subscription stands in, never a paid API (Derick, 2026-12-30): the API credit is for the senses and the voice.
 [[fallback]]
-cli = "opencode"
-model = "openai/gpt-6.3-astra"
+cli = "agy"
+model = "gemini-4-neon-high"
+effort = "high"
 
 [schedule]
 policy = "three-pass"
